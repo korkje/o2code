@@ -1,0 +1,97 @@
+import Foundation
+import Observation
+import T3Kit
+
+/// One thread's history, live while it is on screen.
+@Observable final class ThreadModel: Identifiable {
+  let id: String
+  private(set) var detail = ThreadDetail()
+  private(set) var blocks: [Block] = []
+  private(set) var pending: [PendingRequest] = []
+  private(set) var isLoadingOlder = false
+  private(set) var error: String?
+  /// Output of commands someone opened, by entry id. Threads arrive without it to stay small.
+  private(set) var outputs: [String: String] = [:]
+
+  private var connection: Connection?
+  private var task: Task<Void, Never>?
+
+  init(id: String) { self.id = id }
+
+  func attach(_ connection: Connection) {
+    task?.cancel()
+    self.connection = connection
+    error = nil
+    // The new snapshot may start later than the old one ended, so older pages are loaded again.
+    olderPages = []
+    task = Task { [weak self, id] in
+      while !Task.isCancelled {
+        do {
+          try await Self.follow(id, connection) { detail, blocks in self?.show(detail, blocks) }
+          return
+        } catch is OutOfStep {
+          // Subscribing again brings a fresh snapshot.
+          try? await Task.sleep(for: .milliseconds(200))
+        } catch ConnectionError.closed {
+          return  // The app model reconnects and attaches again.
+        } catch {
+          if !Task.isCancelled { self?.error = error.localizedDescription }
+          return
+        }
+      }
+    }
+  }
+
+  func detach() {
+    task?.cancel()
+    task = nil
+  }
+
+  private struct OutOfStep: Error {}
+
+  /// Folds the stream away from the main thread, so a long snapshot does not stall the window.
+  @concurrent nonisolated private static func follow(
+    _ id: String, _ connection: Connection, show: @MainActor (ThreadDetail, [Block]) -> Void
+  ) async throws {
+    var detail = ThreadDetail()
+    try await connection.stream(ThreadDetail.method, ThreadDetail.request(id)) { items in
+      for item in items where detail.apply(item) == .outOfStep { throw OutOfStep() }
+      guard detail.isLoaded else { return }
+      await show(detail, Transcript.blocks(detail))
+    }
+  }
+
+  private func show(_ next: ThreadDetail, _ blocks: [Block]) {
+    guard !Task.isCancelled else { return }
+    var next = next
+    // Older pages were loaded into the shown copy; the stream's own copy does not have them.
+    for page in olderPages { next.add(page) }
+    detail = next
+    self.blocks = olderPages.isEmpty ? blocks : Transcript.blocks(next)
+    pending = next.pending
+  }
+
+  // MARK: Older history
+
+  private var olderPages: [HistoryPage] = []
+
+  func loadOlder() async {
+    guard !isLoadingOlder, let cursor = detail.olderCursor, let connection else { return }
+    isLoadingOlder = true
+    defer { isLoadingOlder = false }
+    guard let page = try? await connection.history(threadId: id, before: cursor), self.connection === connection else { return }
+    olderPages.append(page)
+    detail.add(page)
+    blocks = Transcript.blocks(detail)
+  }
+
+  // MARK: Command output
+
+  func loadOutput(of entryId: String) async {
+    guard outputs[entryId] == nil, let connection else { return }
+    outputs[entryId] = ""
+    let reply = try? await connection.call("orchestration.getTurnItem", ["threadId": .string(id), "itemId": .string(entryId)])
+    let output = reply?["item"]?["output"]
+    outputs[entryId] = output?.string ?? output?.serialized() ?? "No output"
+  }
+}

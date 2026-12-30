@@ -89,6 +89,94 @@ func thread(_ name: String) throws -> ThreadDetail {
   }
 }
 
+@Suite struct RequestTests {
+  private func threads(_ rows: [String: [String: JSON]]) -> [String: ThreadSummary] {
+    var threads: [String: ThreadSummary] = [:]
+    for (id, more) in rows {
+      threads[id] = ThreadSummary(.object(["id": .string(id), "projectId": "p", "createdAt": "2026-01-01T00:00:00Z"].merging(more) { $1 }))
+    }
+    return threads
+  }
+
+  @Test func subagentApprovalReachesTheTopThread() {
+    let rows = threads([
+      "top": [:], "middle": ["lineage": ["relationshipToParent": "subagent", "parentThreadId": "top"]],
+      "child": [
+        "lineage": ["relationshipToParent": "subagent", "parentThreadId": "middle"], "status": "running",
+        "pendingRuntimeRequest": ["kind": "command", "createdAt": "2026-01-01T00:00:00Z"],
+      ],
+    ])
+    let top = ThreadSummary.passUpRequests(rows).first { $0.id == "top" }
+    #expect(top?.status == .approval && top?.askingChildId == "child")
+  }
+
+  @Test(arguments: [("running", false), ("completed", true)])
+  func onlyAnIdleParentPassesOnAQuestion(_ status: String, _ isPassedOn: Bool) {
+    let rows = threads([
+      "top": ["status": .string(status), "latestRunRequestedAt": "2026-01-03T00:00:00Z"],
+      "child": [
+        "lineage": ["relationshipToParent": "subagent", "parentThreadId": "top"], "status": "running",
+        "pendingRuntimeRequest": ["kind": "user_input", "createdAt": "2026-01-02T00:00:00Z"],
+      ],
+    ])
+    #expect((ThreadSummary.passUpRequests(rows).first { $0.id == "top" }?.askingChildId != nil) == isPassedOn)
+  }
+
+  @Test(arguments: [("2026-01-01T00:00:00Z", ThreadSummary.Shelf.snoozed), ("2026-01-03T00:00:00Z", .active)])
+  func onlyANewQuestionEndsASnooze(_ asked: String, _ shelf: ThreadSummary.Shelf) throws {
+    let row = try #require(threads(["a": [
+      "snoozedAt": "2026-01-02T00:00:00Z", "snoozedUntil": "2027-01-01T00:00:00Z",
+      "pendingRuntimeRequest": ["kind": "user_input", "createdAt": .string(asked)],
+    ]])["a"])
+    #expect(row.shelf(at: try #require(JSON.parseDate("2026-06-01T00:00:00Z"))) == shelf)
+  }
+
+  @Test func splitsAnApprovalPrompt() {
+    #expect(ThreadDetail.prompt("make deploy\ncwd /prod") == ("make deploy", "/prod"))
+    #expect(ThreadDetail.prompt("curl x\ncwd /a\nnetwork https x.dev") == ("curl x\nnetwork https x.dev", "/a"))
+    #expect(ThreadDetail.prompt("cwd /a") == ("cwd /a", nil))
+  }
+}
+
+@Suite struct CommandTests {
+  @Test func launchTakesItsTitleFromTheFirstWrittenLine() {
+    let request = Command.launch(
+      projectId: "p", text: "   \nActual task\nmore", model: .init(agentId: "a", model: "m"), mode: .auto, isPlanning: false, inNewWorktree: false)
+    #expect(request.payload["title"]?.string == "Actual task")
+  }
+
+  @Test func splitsMarkdownBetweenBlocksOnly() {
+    // A list or quote may continue what came before the blank line, so it stays with it.
+    let blocks = [
+      "# Title\n\n", "Text\nmore\n\n- one\n\n- two\n\n  still two\n\n1. three\n\n", "**Bold** start\n\n",
+      "```swift\na\n\nb\n~~~\n```\n\n> quote\n\n> more\n\n", "2026 was long\n\n", "| a |\n|---|\n| 1 |\n\n", "end",
+    ]
+    #expect(MarkdownChunks.split(blocks.joined()) == blocks)
+    #expect(MarkdownChunks.split("```\nopen\n\nstill code") == ["```\nopen\n\nstill code"])
+    #expect(MarkdownChunks.split("See [a].\n\n[a]: https://x.dev").count == 1)
+    #expect(MarkdownChunks.split("") == [])
+  }
+
+  @Test func readsADiff() {
+    let diff = Diff("""
+      diff --git a/a.txt b/b c.txt
+      similarity index 90%
+      rename from a.txt
+      rename to b c.txt
+      --- a/a.txt
+      +++ b/b c.txt
+      @@ -1,2 +1,2 @@
+       same
+      --- old
+      +new
+      \\ No newline at end of file
+      """)
+    #expect(diff.files.map(\.path) == ["b c.txt"])
+    #expect(diff.files.first?.lines.map(\.text) == ["@@ -1,2 +1,2 @@", "same", "-- old", "new"])
+    #expect(diff.files.first?.added == 1 && diff.files.first?.removed == 1)
+  }
+}
+
 @Suite struct ThreadTests {
   @Test func followsAStreamedAnswer() throws {
     let detail = try thread("streaming")
@@ -107,10 +195,71 @@ func thread(_ name: String) throws -> ThreadDetail {
     #expect(detail.apply(gap) == .outOfStep)
   }
 
+  private func row(_ id: String, _ ordinal: Int, run: String = "r", _ more: [String: JSON] = [:]) -> JSON {
+    let item: [String: JSON] = ["id": .string(id), "type": "assistant_message", "runId": .string(run), "ordinal": .number(Double(ordinal)), "text": .string(id)]
+    return ["visibility": "local", "item": .object(item.merging(more) { $1 })]
+  }
+
+  private func window(_ rows: [JSON], runs: [JSON] = [["id": "r", "status": "completed"]]) -> ThreadDetail {
+    var detail = ThreadDetail()
+    _ = detail.apply([
+      "kind": "snapshot", "snapshotSequence": 1, "hasMoreHistory": true, "historyCursor": "c", "latestLocalTurnOrdinal": 4,
+      "projection": ["visibleTurnItems": .array(rows), "runs": .array(runs)],
+    ])
+    return detail
+  }
+
+  @Test func putsAnOverlappingPageInOrder() {
+    var detail = window([row("1", 1), row("3", 3), row("4", 4)])
+    detail.add(HistoryPage(["items": .array([row("0", 0), row("1", 1), row("2", 2), row("3", 3)])]))
+    #expect(detail.entries.map(\.id) == ["0", "1", "2", "3", "4"])
+    #expect(detail.olderCursor == nil)
+  }
+
+  @Test func keepsALateEntryOfALoadedTurnOnly() {
+    var detail = window([row("1", 1), row("3", 3)])
+    for (sequence, late) in [row("2", 2), row("0", 0, run: "older")].enumerated() {
+      _ = detail.apply(["kind": "event", "sequence": .number(Double(sequence + 2)), "event": ["type": "turn-item.updated", "payload": late["item"]!]])
+    }
+    #expect(detail.entries.map(\.id) == ["1", "2", "3"])
+  }
+
+  @Test func refusesTextThatOverlaps() {
+    var detail = window([row("a", 1, ["text": "hello", "status": "running", "streaming": true])])
+    func delta(_ sequence: Int, _ offset: Int) -> JSON {
+      ["kind": "text-delta", "sequence": .number(Double(sequence)), "target": "turn-item", "id": "a", "offset": .number(Double(offset)), "chunk": "p"]
+    }
+    #expect(detail.apply(delta(2, 3)) == .outOfStep)
+    #expect(detail.apply(delta(3, 5)) == .applied)
+    #expect(detail.entries.first?.content == .assistant("hellop"))
+  }
+
+  @Test func holdsBackMessagesTheAgentDidNotGet() {
+    let message: [String: JSON] = ["type": "user_message", "inputIntent": "queued_turn"]
+    let detail = window(
+      [row("waits", 1, run: "q", message), row("dropped", 2, run: "c", message), row("delivered", 3, run: "s", message)],
+      runs: [["id": "q", "status": "queued"], ["id": "c", "status": "cancelled"], ["id": "s", "status": "cancelled", "startedAt": "2026-01-01T00:00:00Z"]])
+    #expect(detail.visibleEntries.map(\.id) == ["delivered"])
+  }
+
+  @Test func listsWaitingMessagesInQueueOrder() {
+    var detail = window([], runs: [
+      ["id": "b", "status": "queued", "userMessageId": "mb", "queuePosition": 2, "ordinal": 1],
+      ["id": "a", "status": "queued", "userMessageId": "ma", "queuePosition": 1, "ordinal": 2],
+    ])
+    for (sequence, id) in ["ma", "mb"].enumerated() {
+      _ = detail.apply(["kind": "event", "sequence": .number(Double(sequence + 2)), "event": [
+        "type": "message.updated", "payload": ["id": .string(id), "role": "user", "text": .string("text " + id)],
+      ]])
+    }
+    #expect(detail.queued == [.init(id: "a", text: "text ma"), .init(id: "b", text: "text mb")])
+  }
+
   @Test func offersTheChoicesOfAnApproval() throws {
     let request = try #require(try thread("approval").pending.first)
-    guard case .approval(let kind, let prompt, let reason, let decisions) = request.kind else { return #expect(Bool(false)) }
+    guard case .approval(let kind, let prompt, let folder, let reason, let decisions) = request.kind else { return #expect(Bool(false)) }
     #expect(kind == "command" && prompt == "pnpm db:migrate" && reason == "The migration changes the database.")
+    #expect(folder?.hasSuffix("/harbor") == true)
     #expect(decisions.map(\.id).contains("accept") && decisions.map(\.id).contains("decline"))
   }
 

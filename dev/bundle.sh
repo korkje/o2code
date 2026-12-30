@@ -1,0 +1,17 @@
+#!/bin/bash
+# Builds o2code.app in the repo root. `dev/bundle.sh install` also copies it to /Applications.
+#
+# Signs with a certificate from an Apple developer account when this Mac has one, else ad hoc.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+swift build -c release --product O2Code
+app=o2code.app
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$(swift build -c release --show-bin-path)/O2Code" "$app/Contents/MacOS/o2code"
+cp dev/Info.plist "$app/Contents/Info.plist"
+if [ -f dev/AppIcon.icns ]; then cp dev/AppIcon.icns "$app/Contents/Resources/"; fi
+identity=$(security find-identity -v -p codesigning | awk '/Developer ID Application|Apple Development/ {print $2; exit}')
+codesign --force --options runtime --sign "${identity:--}" "$app"
+echo "Built $PWD/$app (${identity:+signed}${identity:-signed ad hoc})" | sed -E 's/signed[0-9A-F]{40}/signed/'
+if [ "${1:-}" = install ]; then ditto "$app" "/Applications/$app"; echo "Installed /Applications/$app"; fi

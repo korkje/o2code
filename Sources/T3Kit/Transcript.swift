@@ -7,14 +7,15 @@ public enum Block: Identifiable, Equatable, Sendable {
   case work(id: String, entries: [Entry], duration: TimeInterval?, isRunning: Bool)
   case answer(Entry)
   case plan(Entry)
-  case changes(id: String, files: [Entry.File])
+  /// `turn` counts from 1 and names the diff to open.
+  case changes(id: String, files: [Entry.File], turn: Int?)
   case error(Entry)
   case notice(Entry)
 
   public var id: String {
     switch self {
     case .user(let entry), .answer(let entry), .plan(let entry), .error(let entry), .notice(let entry): entry.id
-    case .work(let id, _, _, _), .changes(let id, _): id
+    case .work(let id, _, _, _), .changes(let id, _, _): id
     }
   }
 }
@@ -79,7 +80,7 @@ public enum Transcript {
       }
     }
     flush()
-    if !changed.isEmpty, let id = entries.last?.id { blocks.append(.changes(id: "changes:\(id)", files: changed)) }
+    if !changed.isEmpty, let id = entries.last?.id { blocks.append(.changes(id: "changes:\(id)", files: changed, turn: run.map { Int($0.ordinal) })) }
   }
 
   /// "8s", "2m 14s", "1h 3m".

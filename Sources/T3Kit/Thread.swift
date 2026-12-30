@@ -116,20 +116,17 @@ public struct Entry: Identifiable, Equatable, Sendable {
     return nil
   }
 
-  /// Appends streamed text. False when it does not continue what is already here.
-  mutating func append(_ chunk: String, at offset: Int, done: Bool) -> Bool {
-    func join(_ text: String) -> String? {
-      let count = text.utf16.count
-      if count == offset { return text + chunk }
-      return count > offset ? String(decoding: Array(text.utf16.prefix(offset)), as: UTF16.self) + chunk : nil
-    }
+  /// Appends streamed text. False when it does not continue exactly what is already here.
+  mutating func append(_ chunk: String, at offset: Int, done: Bool, date: Date?) -> Bool {
+    guard isStreaming, status == "running" else { return false }
+    func join(_ text: String) -> String? { text.utf16.count == offset ? text + chunk : nil }
     switch content {
     case .assistant(let text): guard let next = join(text) else { return false }; content = .assistant(next)
     case .reasoning(let text): guard let next = join(text) else { return false }; content = .reasoning(next)
     case .plan(let text): guard let next = join(text) else { return false }; content = .plan(next)
     default: return false
     }
-    if done { isStreaming = false; status = "completed" }
+    if done { isStreaming = false; status = "completed"; completedAt = date ?? completedAt }
     return true
   }
 }
@@ -144,13 +141,22 @@ public struct Run: Identifiable, Equatable, Sendable {
 
   public var isActive: Bool { ["preparing", "queued", "starting", "running", "waiting"].contains(status) }
   public var isQueued: Bool { status == "queued" }
+  /// Its message never reached the agent: it still waits, or was cancelled first. A run that had
+  /// started did deliver it, even when it was cancelled later.
+  var holdsMessage: Bool { isQueued || (status == "cancelled" && !hasStarted) }
+  private var hasStarted: Bool
+  var messageId: String?
+  var queuePosition: Double?
 
   init?(_ json: JSON) {
     guard let id = json["id"]?.string else { return nil }
     self.id = id
     ordinal = json["ordinal"]?.number ?? 0
     status = json["status"]?.string ?? ""
-    startedAt = (json["startedAt"] ?? json["requestedAt"])?.date
+    messageId = json["userMessageId"]?.string
+    queuePosition = json["queuePosition"]?.number
+    hasStarted = json["startedAt"]?.date != nil
+    startedAt = json["startedAt"]?.date ?? json["requestedAt"]?.date
     completedAt = json["completedAt"]?.date
   }
 }
@@ -173,7 +179,7 @@ public struct PendingRequest: Identifiable, Equatable, Sendable {
   }
 
   public enum Kind: Equatable, Sendable {
-    case approval(kind: String, prompt: String, reason: String?, decisions: [Decision])
+    case approval(kind: String, prompt: String, folder: String?, reason: String?, decisions: [Decision])
     case questions([Question])
   }
 
@@ -210,6 +216,8 @@ public struct ThreadDetail: Sendable {
   public private(set) var olderCursor: String?
   private var requests: [String: (status: String, createdAt: String)] = [:]
   private var requestItems: [String: JSON] = [:]
+  /// What people wrote, by message id. A waiting message has no entry yet, only this.
+  private var written: [String: String] = [:]
   private var sequence = -1.0
   private var newestAtSnapshot = -1.0
 
@@ -241,6 +249,8 @@ public struct ThreadDetail: Sendable {
     runs = Dictionary((projection["runs"]?.array ?? []).compactMap(Run.init).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
     requests = [:]
     requestItems = [:]
+    written = [:]
+    for message in projection["messages"]?.array ?? [] { track(message: message) }
     for request in projection["runtimeRequests"]?.array ?? [] { track(request) }
     for key in ["turnItems", "visibleTurnItems"] {
       for row in projection[key]?.array ?? [] { track(requestItem: row["item"] ?? row) }
@@ -251,7 +261,7 @@ public struct ThreadDetail: Sendable {
     isLoaded = true
   }
 
-  private static func entry(_ row: JSON) -> Entry? {
+  fileprivate static func entry(_ row: JSON) -> Entry? {
     row["item"].flatMap { Entry($0, isLocal: row["visibility"]?.string == "local") }
   }
 
@@ -262,6 +272,7 @@ public struct ThreadDetail: Sendable {
       if let entry = Entry(payload) { upsert(entry) }
     case "run.created", "run.updated": if let run = Run(payload) { runs[run.id] = run }
     case "runtime-request.updated": track(payload)
+    case "message.updated": track(message: payload)
     case "thread.deleted": isDeleted = true
     default: break
     }
@@ -272,7 +283,10 @@ public struct ThreadDetail: Sendable {
       if entries[index].ordinal == entry.ordinal { entries[index] = entry; return }
       entries.remove(at: index)
     } else if olderCursor != nil, entry.ordinal <= newestAtSnapshot, entry.runId.flatMap({ runs[$0] })?.isActive != true {
-      return  // An update to an entry above the loaded window; it arrives with the older page.
+      // An update to an entry above the loaded window arrives with the older page. A late entry
+      // between loaded ones of the same turn belongs here.
+      guard let runId = entry.runId, entries.contains(where: { $0.isLocal && $0.runId == runId && $0.ordinal <= entry.ordinal })
+      else { return }
     }
     // Inherited rows come first and have ordinals of their own, so only local rows are compared.
     let index = entries.lastIndex { !$0.isLocal || ($0.ordinal, $0.id) < (entry.ordinal, entry.id) }
@@ -284,8 +298,13 @@ public struct ThreadDetail: Sendable {
     let target = delta["target"]?.string == "turn-item" ? delta["id"]?.string : delta["mirrorItemId"]?.string
     guard let target else { return .applied }
     guard let index = entries.lastIndex(where: { $0.id == target }) else { return .outOfStep }
-    let continues = entries[index].append(delta["chunk"]?.string ?? "", at: delta["offset"]?.int ?? 0, done: delta["done"]?.bool == true)
+    let continues = entries[index].append(delta["chunk"]?.string ?? "", at: delta["offset"]?.int ?? 0, done: delta["done"]?.bool == true, date: delta["updatedAt"]?.date)
     return continues ? .applied : .outOfStep
+  }
+
+  private mutating func track(message: JSON) {
+    guard message["role"]?.string == "user", let id = message["id"]?.string else { return }
+    written[id] = message["text"]?.string ?? ""
   }
 
   // MARK: Requests
@@ -314,10 +333,11 @@ public struct ThreadDetail: Sendable {
           PendingRequest.Decision(id: "acceptForSession", label: "Allow for Session"),
           PendingRequest.Decision(id: "decline", label: "Decline"),
         ]
+        let (prompt, folder) = Self.prompt(item["prompt"]?.string ?? "")
         return PendingRequest(
           id: id,
           kind: .approval(
-            kind: item["requestKind"]?.string ?? "", prompt: Self.prompt(item["prompt"]?.string ?? ""),
+            kind: item["requestKind"]?.string ?? "", prompt: prompt, folder: folder,
             reason: item["reason"]?.string, decisions: offered.isEmpty ? fallback : offered))
       case "user_input_request":
         return PendingRequest(id: id, kind: .questions((item["questions"]?.array ?? []).compactMap(Self.question)))
@@ -326,10 +346,13 @@ public struct ThreadDetail: Sendable {
     }
   }
 
-  private static func prompt(_ text: String) -> String {
+  /// Codex writes the command, then a `cwd …` line and sometimes a `network …` line. The folder is
+  /// shown on its own: the same command means something else in another folder.
+  static func prompt(_ text: String) -> (String, folder: String?) {
     var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-    if let last = lines.last, lines.count > 1, last.hasPrefix("cwd ") { lines.removeLast() }
-    return Entry.unwrapShell(lines.joined(separator: "\n"))
+    let network = lines.count > 1 && lines.last?.hasPrefix("network ") == true ? lines.removeLast() : nil
+    let folder = lines.count > 1 && lines.last?.hasPrefix("cwd ") == true ? String(lines.removeLast().dropFirst(4)) : nil
+    return ([Entry.unwrapShell(lines.joined(separator: "\n")), network].compactMap { $0 }.joined(separator: "\n"), folder)
   }
 
   private static func question(_ json: JSON) -> PendingRequest.Question? {
@@ -344,22 +367,56 @@ public struct ThreadDetail: Sendable {
 
   // MARK: History
 
-  public mutating func prepend(page: JSON) {
-    let known = Set(entries.map(\.id))
-    entries.insert(contentsOf: (page["items"]?.array ?? []).compactMap(Self.entry).filter { !known.contains($0.id) }, at: 0)
-    olderCursor = page["hasMoreHistory"]?.bool == true ? page["nextCursor"]?.string : nil
+  /// Adds an older page. It can overlap what is here: new rows go just before the next row both have.
+  public mutating func add(_ page: HistoryPage) {
+    let known = Dictionary(entries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { $1 })
+    var merged: [Entry] = []
+    var fresh: [Entry] = []
+    var next = 0
+    for row in page.entries {
+      guard let index = known[row.id] else { fresh.append(row); continue }
+      guard index >= next else { continue }
+      merged += entries[next..<index]
+      merged += fresh
+      merged.append(entries[index])
+      fresh = []
+      next = index + 1
+    }
+    entries = merged + fresh + entries[next...]
+    olderCursor = page.olderCursor
   }
 
   // MARK: Reading
 
   public var activeRun: Run? { runs.values.filter { $0.isActive && !$0.isQueued }.max { $0.ordinal < $1.ordinal } }
 
-  /// Rows to draw: rolled back turns and cancelled queued messages stay hidden.
+  /// Rows to draw. Turns that were rolled back and messages the agent has not received stay out.
   public var visibleEntries: [Entry] {
     entries.filter { entry in
-      guard entry.isLocal, let status = entry.runId.flatMap({ runs[$0]?.status }) else { return true }
-      if status == "rolled_back" { return false }
-      return !(entry.isQueued && status == "cancelled")
+      guard entry.isLocal, let run = entry.runId.flatMap({ runs[$0] }) else { return true }
+      return run.status != "rolled_back" && !(entry.isQueued && run.holdsMessage)
     }
+  }
+
+  /// A message that waits for the running turn to end. Its id is the id of the run it will start.
+  public struct Waiting: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var text: String
+  }
+
+  public var queued: [Waiting] {
+    runs.values.filter(\.isQueued).sorted { ($0.queuePosition ?? $0.ordinal, $0.ordinal) < ($1.queuePosition ?? $1.ordinal, $1.ordinal) }
+      .compactMap { run in run.messageId.flatMap { written[$0] }.map { Waiting(id: run.id, text: $0) } }
+  }
+}
+
+/// Entries from before the part of a thread that is loaded.
+public struct HistoryPage: Sendable {
+  public var entries: [Entry]
+  public var olderCursor: String?
+
+  init(_ json: JSON) {
+    entries = (json["items"]?.array ?? []).compactMap(ThreadDetail.entry)
+    olderCursor = json["hasMoreHistory"]?.bool == true ? json["nextCursor"]?.string : nil
   }
 }

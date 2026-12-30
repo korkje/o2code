@@ -13,6 +13,9 @@ public struct Shell: Sendable {
 
   public init() {}
 
+  /// The threads as the sidebar shows them, with the requests of hidden subagents on their parents.
+  public var listed: [ThreadSummary] { ThreadSummary.passUpRequests(threads) }
+
   public mutating func apply(_ item: JSON) {
     if item["kind"]?.string == "snapshot" {
       guard let snapshot = item["snapshot"] else { return }

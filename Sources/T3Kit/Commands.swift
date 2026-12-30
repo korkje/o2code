@@ -11,6 +11,8 @@ public enum Command: Sendable {
 
   case send(threadId: String, text: String, delivery: Delivery)
   case stop(threadId: String)
+  /// Takes back a waiting message, or gives it to the running turn at once.
+  case unqueue(threadId: String, runId: String), sendQueuedNow(threadId: String, runId: String, activeRunId: String)
   case decide(threadId: String, requestId: String, decision: String)
   case answer(threadId: String, requestId: String, answers: [String: JSON])
   case setModel(threadId: String, ModelChoice)
@@ -22,7 +24,9 @@ public enum Command: Sendable {
   case archive(threadId: String), unarchive(threadId: String)
   case visit(threadId: String), markUnread(threadId: String)
 
-  public var json: JSON {
+  /// The request for the server, with ids of its own. To try again after a lost answer, send the
+  /// same request: the server recognises the id and does the work once.
+  public func request() -> Request {
     var fields: [String: JSON]
     func command(_ type: String, _ threadId: String, _ more: [String: JSON] = [:]) -> [String: JSON] {
       more.merging(["type": .string(type), "threadId": .string(threadId)]) { $1 }
@@ -39,6 +43,9 @@ public enum Command: Sendable {
       case .queue: fields["dispatchMode"] = ["type": "queue_after_active"]
       }
     case .stop(let id): fields = command("thread.stop", id)
+    case .unqueue(let id, let run): fields = command("queued-run.cancel", id, ["runId": .string(run)])
+    case .sendQueuedNow(let id, let run, let active):
+      fields = command("queued-message.promote-to-steer", id, ["queuedRunId": .string(run), "targetRunId": .string(active)])
     case .decide(let id, let request, let decision):
       fields = command("runtime-request.respond", id, ["requestId": .string(request), "decision": .string(decision)])
     case .answer(let id, let request, let answers):
@@ -57,37 +64,51 @@ public enum Command: Sendable {
     case .markUnread(let id): fields = command("thread.mark-unread", id)
     }
     fields["commandId"] = Self.newId()
-    return .object(fields)
+    return Request(method: "orchestration.dispatchCommand", payload: .object(fields))
+  }
+
+  /// Creates a thread with its first message; the answer holds `threadId`. The server writes the title.
+  public static func launch(
+    projectId: String, text: String, model: ModelChoice, mode: RuntimeMode, isPlanning: Bool, inNewWorktree: Bool
+  ) -> Request {
+    let firstLine = text.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isNewline).first
+    return Request(
+      method: "orchestration.launchThread",
+      payload: [
+        "commandId": newId(), "creationSource": "web", "projectId": .string(projectId),
+        "title": .string(firstLine.map { String($0.prefix(80)) } ?? "New thread"), "generateTitle": true,
+        "modelSelection": model.json, "runtimeMode": .string(mode.rawValue), "interactionMode": isPlanning ? "plan" : "default",
+        "workspaceStrategy": ["type": inNewWorktree ? "worktree" : "root"],
+        "initialMessage": ["text": .string(text), "attachments": []],
+      ])
+  }
+
+  /// Adds an existing folder on the server's machine as a project.
+  public static func addProject(title: String, path: String) -> Request {
+    Request(
+      method: "projects.mutate",
+      payload: [
+        "type": "project.create", "commandId": newId(), "projectId": newId(), "title": .string(title),
+        "workspaceRoot": .string(path), "createdAt": .date(.now),
+      ])
+  }
+
+  public struct Request: Sendable {
+    public var method: String
+    public var payload: JSON
   }
 
   static func newId() -> JSON { .string(UUID().uuidString.lowercased()) }
 }
 
 extension Connection {
-  public func run(_ command: Command) async throws {
-    _ = try await call("orchestration.dispatchCommand", command.json)
-  }
-
-  /// Creates a thread with its first message and returns its id. The server writes the title.
-  public func launch(
-    projectId: String, text: String, model: ModelChoice, mode: RuntimeMode, isPlanning: Bool, inNewWorktree: Bool
-  ) async throws -> String {
-    let title = text.split(whereSeparator: \.isNewline).first.map { String($0.prefix(80)) } ?? "New thread"
-    let reply = try await call(
-      "orchestration.launchThread",
-      [
-        "commandId": Command.newId(), "creationSource": "web", "projectId": .string(projectId),
-        "title": .string(title), "generateTitle": true, "modelSelection": model.json,
-        "runtimeMode": .string(mode.rawValue), "interactionMode": isPlanning ? "plan" : "default",
-        "workspaceStrategy": ["type": inNewWorktree ? "worktree" : "root"],
-        "initialMessage": ["text": .string(text), "attachments": []],
-      ])
-    guard let id = reply["threadId"]?.string else { throw ConnectionError.rejected(reply) }
-    return id
+  /// Sends a change and waits up to a minute for the server to confirm it.
+  @discardableResult public func run(_ request: Command.Request) async throws -> JSON {
+    try await call(request.method, request.payload, limit: .seconds(60))
   }
 
   /// One page of a thread's entries from before `cursor`.
-  public func history(threadId: String, before cursor: String) async throws -> JSON {
+  public func history(threadId: String, before cursor: String) async throws -> HistoryPage {
     var allowed = CharacterSet.urlPathAllowed
     allowed.remove("/")
     let id = threadId.addingPercentEncoding(withAllowedCharacters: allowed) ?? threadId
@@ -100,6 +121,6 @@ extension Connection {
     let (data, response) = try await URLSession.shared.data(for: request)
     let reply = try JSON.parse(data)
     guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ConnectionError.rejected(reply) }
-    return reply
+    return HistoryPage(reply)
   }
 }

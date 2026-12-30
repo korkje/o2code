@@ -1,0 +1,54 @@
+# o2code
+
+A native Mac client for [T3 Code](https://github.com/pingdotgg/t3code). It looks and works like a Mac app, and keeps things where T3 Code has them.
+
+o2code is only a client. It pairs with the T3 server you already run, so your threads, projects and agents stay in one place, and you can use T3 Code and o2code side by side.
+
+## Run it
+
+You need macOS 26 or later and Xcode 26 or later.
+
+```sh
+dev/bundle.sh install   # builds o2code.app and copies it to /Applications
+```
+
+Then create a link in T3 Code under Settings → Sharing & access and paste it into o2code. `t3 pair` in a terminal prints one too. A link works once.
+
+## What works
+
+- The thread list, live: pinned, active, snoozed and settled threads, search, filter by project
+- Reading threads of any length, live, with Markdown, tables, commands and their output
+- Sending, queueing and stopping, and starting threads, also in a new worktree
+- Approvals and questions, including those of subagents
+- Choice of agent, model, options, permissions and plan mode
+- What a turn or a branch changed, as a diff
+- Pin, settle, archive, mark as unread, add a project, open in an editor
+
+Settings, pull requests, usage, the terminal, the browser, the file tree, commit and push, project scripts and attachments are placeholders. They lead to T3 Code.
+
+## How it is built
+
+| Folder | What it holds |
+| --- | --- |
+| `Sources/T3Kit` | The T3 protocol: pairing, RPC over one WebSocket, and the state of threads. No UI, tested. |
+| `Sources/O2Code` | The app. SwiftUI in an AppKit window, with the transcript as one native text view. |
+| `Sources/o2probe` | A command line client for trying out server calls. |
+| `dev` | A separate T3 server with a scripted agent, and the scripts below. |
+
+The login is kept in `~/Library/Application Support/o2code/session.json`, readable only by you. It belongs in the Keychain once builds are signed with a fixed certificate; until then macOS would ask for permission after every build.
+
+## Develop
+
+```sh
+swift test              # the protocol library, on recorded server traffic
+dev/serve.sh            # a T3 server on port 4773 with its own data; never touches ~/.t3
+dev/pair.sh             # signs the tools in to it
+dev/seed.sh             # projects and threads in every state, run by a scripted agent
+dev/studio.sh 'thread:Sync offline;wait:2;shot:.dev/shots/thread.png'
+```
+
+`dev/studio.sh` runs the app where nobody sees it: no Dock icon, no focus, a window beyond every screen. It can open threads, type, send, take pictures and measure. The steps are in `Sources/O2Code/App/Studio.swift`.
+
+## Thanks
+
+The protocol follows [T3 Code](https://github.com/pingdotgg/t3code) (MIT). The Swift client in [passingBySol's fork](https://github.com/passingBySol/t3code) (MIT) was a useful reference.

@@ -131,7 +131,19 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public var status: Status
   public var error: String?
   public var isUnread: Bool
-  public var isSubagent: Bool
+  /// Shown under its parent rather than in the list: a subagent or a side chat.
+  public var isChild: Bool
+  public var parentId: String?
+  /// What this thread itself asks for, with the time it asked.
+  var request: (status: Status, date: Date?)? { requestStatus.map { ($0, askedAt) } }
+  private var requestStatus: Status?
+  private var askedAt: Date?
+  private var isSideChat: Bool
+  private var isLive: Bool
+  private var requestOutlivesRun: Bool
+  private var wakesOnAnswer: Bool
+  private var runRequestedAt: Date?
+  private var runCompletedAt: Date?
   public var isArchived: Bool
   public var isSettled: Bool
   public var createdAt: Date
@@ -143,6 +155,9 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public var pinOrder: String?
   public var activeOrder: String?
   public var snoozedUntil: Date?
+  private var snoozedAt: Date?
+  /// The child thread that `status` speaks for, when a subagent needs the person.
+  public private(set) var askingChildId: String?
 
   init?(_ json: JSON, archived: Bool = false) {
     guard let id = json["id"]?.string, let projectId = json["projectId"]?.string else { return nil }
@@ -155,7 +170,28 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     mode = json["runtimeMode"]?.string.flatMap(RuntimeMode.init) ?? .fullAccess
     isPlanning = json["interactionMode"]?.string == "plan"
     error = json["lastError"]?.string
-    isSubagent = json["lineage"]?["relationshipToParent"]?.string == "subagent"
+    let lineage = json["lineage"]
+    isSideChat = lineage?["sideChat"]?.bool == true
+    isChild = isSideChat || lineage?["relationshipToParent"]?.string == "subagent"
+    parentId = lineage?["parentThreadId"]?.string
+    let raw = json["status"]?.string ?? "idle"
+    let activity = json["activityRunStatus"]
+    isLive = activity.map { !$0.isNull } ?? ["preparing", "starting", "running", "waiting"].contains(raw)
+    // A parent that is queued, or was not stopped since, still gets a turn to answer its child.
+    wakesOnAnswer = raw != "interrupted" && raw != "cancelled"
+    askedAt = json["pendingRuntimeRequest"]?["createdAt"]?.date
+    requestStatus = json["pendingRuntimeRequest"]?["kind"]?.string.flatMap {
+      switch $0 {
+      case "auth_refresh": nil
+      case "user_input": .question
+      default: .approval
+      }
+    }
+    requestOutlivesRun =
+      json["pendingRuntimeRequest"]?["userOnly"]?.bool == true
+      || (requestStatus == .approval && (json["runningSubagentCount"]?.int ?? 0) > 0)
+    runRequestedAt = json["latestRunRequestedAt"]?.date
+    runCompletedAt = json["latestRunCompletedAt"]?.date
     isArchived = archived || json["archivedAt"]?.string != nil
     isSettled = json["settledOverride"]?.string == "settled"
     createdAt = json["createdAt"]?.date ?? .distantPast
@@ -167,6 +203,7 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     pinOrder = json["pinOrderKey"]?.string
     activeOrder = json["activeOrderKey"]?.string
     snoozedUntil = json["snoozedUntil"]?.date
+    snoozedAt = json["snoozedAt"]?.date
     status = ThreadSummary.status(json)
     // The latest run finished after the thread was last opened.
     let finished = json["latestRunQuiet"]?.bool == true ? json["lastResultAt"]?.date : json["latestRunCompletedAt"]?.date
@@ -182,10 +219,10 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     let isParked = hasBackgroundWork && raw != "failed"
     let hasRun = json["latestRunId"]?.string != nil || json["activeProviderThreadId"]?.string != nil
     let runtime: String? = isParked ? "idle" : hasRun ? json["activityRunStatus"]?.string ?? raw : nil
-    if let request = json["pendingRuntimeRequest"], let kind = request["kind"]?.string {
-      if kind != "user_input", kind != "auth_refresh" { return .approval }
-      let isWorking = ["preparing", "starting", "running"].contains(runtime ?? "")
-      if kind == "user_input", request["blocking"]?.bool != false || !isWorking { return .question }
+    switch json["pendingRuntimeRequest"]?["kind"]?.string {
+    case nil, "auth_refresh": break
+    case "user_input": return .question
+    default: return .approval
     }
     switch runtime {
     case "running" where json["blockedOnThreadWait"]?.bool == true: return .waiting
@@ -196,9 +233,47 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     }
   }
 
+  /// Snoozing an open question or a failure means "later", so only something newer ends the snooze.
+  private var raisedHandSinceSnooze: Bool {
+    if askingChildId != nil { return true }
+    func isNew(_ date: Date?) -> Bool { snoozedAt.map { snoozed in date.map { $0 > snoozed } ?? true } ?? true }
+    return switch status {
+    case .approval: true
+    case .question: isNew(askedAt)
+    case .failed, .limited: isNew(runCompletedAt)
+    default: false
+    }
+  }
+
+  /// Marks every thread whose subagent, at any depth, waits for the person. The sidebar hides
+  /// subagents, so without this nobody would see them ask.
+  static func passUpRequests(_ threads: [String: ThreadSummary]) -> [ThreadSummary] {
+    var marked = threads
+    for child in threads.values where child.isChild && !child.isArchived {
+      guard let request = child.request, child.isLive || child.isSideChat || child.requestOutlivesRun else { continue }
+      var seen: Set = [child.id]
+      var next = child.parentId
+      while let id = next, seen.insert(id).inserted, let parent = threads[id] {
+        // A running parent answers its child's questions itself, and an idle one is woken to do so.
+        if request.status == .question, !child.isSideChat, parent.isLive || parent.isAboutToAnswer(since: request.date) { break }
+        if marked[id]!.status != .approval, request.status == .approval || marked[id]!.status != .question {
+          marked[id]!.status = request.status
+          marked[id]!.askingChildId = child.id
+        }
+        next = parent.isChild ? parent.parentId : nil
+      }
+    }
+    return Array(marked.values)
+  }
+
+  private func isAboutToAnswer(since date: Date?) -> Bool {
+    guard let date else { return false }
+    if let runRequestedAt, runRequestedAt >= date { return false }
+    return wakesOnAnswer || (runCompletedAt ?? .distantPast) < date
+  }
+
   public func shelf(at now: Date) -> Shelf {
-    let needsPerson = status == .approval || status == .question || status == .failed
-    if let snoozedUntil, snoozedUntil > now, !needsPerson { return .snoozed }
+    if let snoozedUntil, snoozedUntil > now, !raisedHandSinceSnooze { return .snoozed }
     if isSettled { return .settled }
     return pinnedAt == nil ? .active : .pinned
   }
@@ -212,7 +287,7 @@ public struct ThreadShelves: Equatable, Sendable {
   public var settled: [ThreadSummary] = []
 
   public init(_ threads: some Sequence<ThreadSummary>, now: Date) {
-    for thread in threads where !thread.isArchived && !thread.isSubagent {
+    for thread in threads where !thread.isArchived && !thread.isChild {
       switch thread.shelf(at: now) {
       case .pinned: pinned.append(thread)
       case .active: active.append(thread)

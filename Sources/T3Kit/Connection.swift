@@ -5,10 +5,13 @@ public enum ConnectionError: LocalizedError {
   case closed(String)
   /// The server ran the request and refused it.
   case rejected(JSON)
+  /// The socket works but the answer did not come. The server may still have done it.
+  case unanswered
 
   public var errorDescription: String? {
     switch self {
     case .closed(let reason): "The connection to T3 closed: \(reason)"
+    case .unanswered: "T3 didn’t confirm this in time. Check the thread before you try again."
     case .rejected(let cause): ConnectionError.message(in: cause) ?? "T3 rejected the request."
     }
   }
@@ -97,23 +100,32 @@ public final class Connection: Sendable {
     let id = newId()
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
-        guard !Task.isCancelled else { return continuation.resume(throwing: CancellationError()) }
         begin(id, .call(continuation), method, payload)
       }
     } onCancel: {
-      guard let route = state.withLock({ $0.routes.removeValue(forKey: id) }) else { return }
-      route.finish(.failure(CancellationError()))
-      interrupt(id)
+      drop(id)
     }
   }
 
-  /// Calls `body` with each batch of values, and asks for the next batch once `body` returns.
-  public func stream(_ method: String, _ payload: JSON, _ body: ([JSON]) async throws -> Void) async throws {
+  /// As `call`, but gives up waiting after `limit`.
+  public func call(_ method: String, _ payload: JSON, limit: Duration) async throws -> JSON {
+    try await withThrowingTaskGroup(of: JSON.self) { group in
+      group.addTask { try await self.call(method, payload) }
+      group.addTask {
+        try await Task.sleep(for: limit)
+        throw ConnectionError.unanswered
+      }
+      defer { group.cancelAll() }
+      return try await group.next()!
+    }
+  }
+
+  /// Calls `body` with each batch of values, and asks for the next batch once `body` returns. Runs where the caller runs.
+  nonisolated(nonsending) public func stream(_ method: String, _ payload: JSON, _ body: ([JSON]) async throws -> Void) async throws {
     let id = newId()
     let batches = AsyncThrowingStream<[JSON], Error> { continuation in
       continuation.onTermination = { [weak self] reason in
-        guard case .cancelled = reason, let self else { return }
-        if self.state.withLock({ $0.routes.removeValue(forKey: id) }) != nil { self.interrupt(id) }
+        if case .cancelled = reason { self?.drop(id) }
       }
       begin(id, .stream(continuation), method, payload)
     }
@@ -128,17 +140,27 @@ public final class Connection: Sendable {
     state.withLock { $0.lastId += 1; return String($0.lastId) }
   }
 
+  /// Registers and sends in one step under the lock. A cancellation then either comes before it,
+  /// and nothing is sent, or finds the route and sends its interrupt after the request.
   private func begin(_ id: String, _ route: Route, _ method: String, _ payload: JSON) {
-    let closed = state.withLock { state in
-      if state.closed == nil { state.routes[id] = route }
-      return state.closed
+    let request: JSON = ["_tag": "Request", "id": .string(id), "tag": .string(method), "payload": payload, "headers": []]
+    let refusal: Error? = state.withLock { state in
+      if let closed = state.closed { return ConnectionError.closed(closed) }
+      if Task.isCancelled { return CancellationError() }
+      state.routes[id] = route
+      send(request)
+      return nil
     }
-    if let closed { return route.finish(.failure(ConnectionError.closed(closed))) }
-    send(["_tag": "Request", "id": .string(id), "tag": .string(method), "payload": payload, "headers": []])
+    if let refusal { route.finish(.failure(refusal)) }
   }
 
-  private func interrupt(_ id: String) {
-    send(["_tag": "Interrupt", "requestId": .string(id), "interruptors": []])
+  private func drop(_ id: String) {
+    let route = state.withLock { state in
+      let route = state.routes.removeValue(forKey: id)
+      if route != nil { send(["_tag": "Interrupt", "requestId": .string(id), "interruptors": []]) }
+      return route
+    }
+    route?.finish(.failure(CancellationError()))
   }
 
   // MARK: Frames
