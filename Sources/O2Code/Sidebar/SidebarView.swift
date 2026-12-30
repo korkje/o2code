@@ -52,24 +52,36 @@ struct SidebarView: View {
   }
 
   private func list(_ shelves: ThreadShelves, now: Date) -> some View {
-    @Bindable var model = model
-    return List(selection: selection) {
+    List(selection: selection) {
       if !shelves.pinned.isEmpty {
         Section("Pinned") { rows(shelves.pinned, now) }
         Section("Threads") { rows(shelves.active, now) }
       } else {
         rows(shelves.active, now)
       }
-      if !shelves.snoozed.isEmpty {
-        Section("Snoozed", isExpanded: $model.showsSnoozed) { rows(shelves.snoozed, now) }
-      }
-      if !shelves.settled.isEmpty {
-        Section("Settled", isExpanded: $model.showsSettled) { rows(shelves.settled, now) }
-      }
+      if !(shelves.working.isEmpty && shelves.snoozed.isEmpty && shelves.settled.isEmpty) { ShelfGap(content: shelves) }
+      shelf(.working, "Working", shelves, now)
+      shelf(.snoozed, "Snoozed", shelves, now)
+      shelf(.settled, "Settled", shelves, now)
     }
+    .environment(\.defaultMinListRowHeight, 1)
     .overlay {
       if model.servers.contains(where: \.shell.isLoaded), shelves == ThreadShelves([], now: now) {
         if model.search.isEmpty { Text("No threads").foregroundStyle(.secondary) } else { ContentUnavailableView.search(text: model.search) }
+      }
+    }
+  }
+
+  @ViewBuilder private func shelf(_ shelf: ThreadSummary.Shelf, _ title: String, _ shelves: ThreadShelves, _ now: Date) -> some View {
+    let threads = shelves[shelf]
+    let isOpen = model.openShelves.contains(shelf)
+    if !threads.isEmpty {
+      ShelfHeader(title: title, count: threads.count, isOpen: isOpen || !model.search.isEmpty) { model.toggle(shelf) }
+      rows(model.rows(of: shelf, in: shelves), now)
+      if shelf == .settled, isOpen, model.search.isEmpty, threads.count > model.settledLimit {
+        Button("Show \(min(25, threads.count - model.settledLimit)) More") { model.settledLimit += 25 }
+          .buttonStyle(.plain).foregroundStyle(.secondary).padding(.vertical, 6)
+          .selectionDisabled()
       }
     }
   }
@@ -100,15 +112,148 @@ struct SidebarView: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 6).help(reason)
         }
       }
-      HStack(spacing: 4) {
+      HStack(spacing: 0) {
         Button("Settings", systemImage: "gearshape") { model.destination = .settings }.help("Settings")
-        ForEach([Feature.pullRequests, .usage]) { feature in
-          Button(feature.title, systemImage: feature.symbol) { model.destination = .notBuilt(feature) }.help(feature.title)
+        Button { model.destination = .notBuilt(.pullRequests) } label: {
+          Label { Text(Feature.pullRequests.title) } icon: { PullRequestIcon() }
         }
-        Spacer()
+        .help(Feature.pullRequests.title)
+        Button(Feature.usage.title, systemImage: Feature.usage.symbol) { model.destination = .notBuilt(.usage) }.help(Feature.usage.title)
       }
-      .buttonStyle(.accessoryBar).labelStyle(.iconOnly)
-      .padding(.horizontal, 10).padding(.vertical, 8)
+      .buttonStyle(BarButtonStyle()).labelStyle(.iconOnly)
+      .glassEffect(.regular, in: .capsule)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(10)
+    }
+  }
+}
+
+/// Looks like the buttons in the window's toolbar, which share one piece of glass.
+private struct BarButtonStyle: ButtonStyle {
+  @Environment(\.appearsActive) private var isActive
+  @State private var isHovered = false
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(.system(size: 15))
+      .foregroundStyle(isActive ? .primary : .tertiary)
+      .frame(width: 38, height: 36)
+      .background(.primary.opacity(configuration.isPressed ? 0.14 : isHovered ? 0.07 : 0), in: .capsule)
+      .contentShape(.capsule)
+      .onHover { isHovered = $0 }
+  }
+}
+
+/// The sign everyone knows from GitHub, which SF Symbols lacks: a branch with an arrow back to the other.
+private struct PullRequestIcon: View {
+  var body: some View {
+    Path { path in
+      for center in [CGPoint(x: 3, y: 3), CGPoint(x: 3, y: 13), CGPoint(x: 12, y: 13)] {
+        path.addEllipse(in: CGRect(x: center.x - 2, y: center.y - 2, width: 4, height: 4))
+      }
+      path.move(to: CGPoint(x: 3, y: 5))
+      path.addLine(to: CGPoint(x: 3, y: 11))
+      path.move(to: CGPoint(x: 12, y: 11))
+      path.addLine(to: CGPoint(x: 12, y: 5.5))
+      path.addQuadCurve(to: CGPoint(x: 9.5, y: 3), control: CGPoint(x: 12, y: 3))
+      path.addLine(to: CGPoint(x: 7, y: 3))
+      path.move(to: CGPoint(x: 9, y: 0.8))
+      path.addLine(to: CGPoint(x: 6.8, y: 3))
+      path.addLine(to: CGPoint(x: 9, y: 5.2))
+    }
+    .stroke(style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+    .frame(width: 15, height: 16)
+  }
+}
+
+/// Folds and unfolds a shelf at the bottom of the list.
+private struct ShelfHeader: View {
+  let title: String
+  let count: Int
+  let isOpen: Bool
+  let toggle: () -> Void
+
+  var body: some View {
+    Button(action: toggle) {
+      HStack(spacing: 8) {
+        Text(title)
+        Rectangle().fill(.separator).frame(height: 1)
+        Text(count, format: .number).monospacedDigit().fontWeight(.regular)
+        Image(systemName: "chevron.right").imageScale(.small).rotationEffect(.degrees(isOpen ? 90 : 0))
+      }
+      .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+      .frame(height: 28)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .selectionDisabled()
+    .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+  }
+}
+
+/// The empty row that pushes the shelves to the bottom while the list is shorter than the window.
+/// In a longer list it has no height, and the shelves follow the threads.
+private struct ShelfGap: View {
+  let content: ThreadShelves
+  @Environment(AppModel.self) private var model
+  @State private var height = 1.0
+
+  var body: some View {
+    Probe(height: $height, rows: [content.pinned.count, content.active.count, content.working.count, content.snoozed.count, content.settled.count, model.openShelves.hashValue, model.settledLimit, model.search.hashValue, model.destination.hashValue])
+      .frame(height: height)
+      .listRowInsets(EdgeInsets())
+      .selectionDisabled()
+      .accessibilityHidden(true)
+  }
+
+  private struct Probe: NSViewRepresentable {
+    @Binding var height: Double
+    /// Changes whenever the rows do, so the gap is measured again.
+    let rows: [Int]
+
+    func makeNSView(context: Context) -> ProbeView { ProbeView() }
+
+    func updateNSView(_ view: ProbeView, context: Context) {
+      view.report = { if abs($0 - height) > 0.5 { height = $0 } }
+      view.measureSoon()
+    }
+  }
+
+  final class ProbeView: NSView {
+    var report: (Double) -> Void = { _ in }
+    private var isWaiting = false
+
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      NotificationCenter.default.removeObserver(self)
+      guard window != nil, let table, let clip = table.enclosingScrollView?.contentView else { return }
+      for view in [table, clip] as [NSView] {
+        view.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(measureSoon), name: NSView.frameDidChangeNotification, object: view)
+      }
+      measureSoon()
+    }
+
+    private var table: NSTableView? {
+      var view = superview
+      while let next = view, !(next is NSTableView) { view = next.superview }
+      return view as? NSTableView
+    }
+
+    /// After the current update, when the table has laid out its rows.
+    @objc func measureSoon() {
+      guard !isWaiting else { return }
+      isWaiting = true
+      Task {
+        isWaiting = false
+        guard let table, let scroll = table.enclosingScrollView, table.numberOfRows > 0 else { return }
+        let own = table.row(for: self)
+        guard own >= 0 else { return }
+        let insets = scroll.contentInsets
+        let visible = scroll.contentView.bounds.height - insets.top - insets.bottom
+        let others = table.rect(ofRow: table.numberOfRows - 1).maxY + table.rect(ofRow: 0).minY - table.rect(ofRow: own).height
+        report(max(1, visible - others))
+      }
     }
   }
 }

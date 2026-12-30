@@ -77,6 +77,12 @@ struct Studio {
         "| running", thread?.detail.activeRun != nil, "| draft", model.draft.debugDescription, "| problem", model.problem ?? "none", "| last", last)
     case "this-mac": do { try await model.connectThisMac() } catch { print("connecting failed:", error.localizedDescription) }
     case "settings": model.destination = .settings
+    case "shelf": ThreadSummary.Shelf(rawValue: value).map(model.toggle)
+    case "settle":
+      if let thread = model.servers.flatMap(\.shell.threads.values).first(where: { !$0.isSettled && $0.title.localizedStandardContains(value) }) {
+        await model.perform(.settle(threadId: thread.id), on: model.server(thread.serverId))
+      }
+    case "search": model.search = value
     case "remove": if let server = model.servers.last { model.remove(server) }
     case "add-project": await model.addProject(at: URL(filePath: value))
     case "stream": await Self.measureStream(model, seconds: Double(value) ?? 5)

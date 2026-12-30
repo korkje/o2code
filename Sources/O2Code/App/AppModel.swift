@@ -38,8 +38,9 @@ enum Destination: Hashable {
   /// Show the threads of one server or one project only.
   var serverFilter: Server.ID?
   var projectFilter: Ref?
-  var showsSettled = false
-  var showsSnoozed = false
+  /// The shelves at the bottom of the sidebar that are unfolded. T3 starts with all of them folded too.
+  private(set) var openShelves = Set((UserDefaults.standard.stringArray(forKey: "openShelves") ?? []).compactMap(ThreadSummary.Shelf.init))
+  var settledLimit = 10
 
   private let store: SessionStore
 
@@ -237,7 +238,20 @@ enum Destination: Hashable {
   /// The threads in the order the sidebar shows them.
   private var visibleOrder: [ThreadSummary] {
     let shelves = shelves(now: .now)
-    return shelves.pinned + shelves.active + (showsSnoozed ? shelves.snoozed : []) + (showsSettled ? shelves.settled : [])
+    return shelves.pinned + shelves.active + [.working, .snoozed, .settled].flatMap { rows(of: $0, in: shelves) }
+  }
+
+  func toggle(_ shelf: ThreadSummary.Shelf) {
+    openShelves.formSymmetricDifference([shelf])
+    if !Studio.isRunning { UserDefaults.standard.set(openShelves.map(\.rawValue), forKey: "openShelves") }
+  }
+
+  /// What a shelf at the bottom shows. The open thread stays in sight when its shelf is folded.
+  func rows(of shelf: ThreadSummary.Shelf, in shelves: ThreadShelves) -> [ThreadSummary] {
+    let threads = shelves[shelf]
+    if !search.isEmpty { return threads }
+    let limit = !openShelves.contains(shelf) ? 0 : shelf == .settled ? settledLimit : threads.count
+    return threads.prefix(limit) + threads.dropFirst(limit).filter { $0.ref == selectedThread?.ref }
   }
 
   func step(_ offset: Int) {

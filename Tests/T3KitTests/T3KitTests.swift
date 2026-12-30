@@ -77,12 +77,17 @@ func thread(_ name: String) throws -> ThreadDetail {
     }
     let now = try #require(JSON.parseDate("2026-06-01T00:00:00Z"))
     let shelves = ThreadShelves([
-      try row("old", [:]), try row("new", ["createdAt": "2026-02-01T00:00:00Z"]), try row("dragged", ["activeOrderKey": "a"]),
+      try row("old", [:]), try row("new", ["createdAt": "2026-02-01T00:00:00Z"]), try row("dragged", ["activeOrderKey": .string(ThreadSummary.orderKey(now)), "activeOrderAt": "2026-03-01T00:00:00Z"]),
+      try row("moved on", ["activeOrderKey": "0", "activeOrderAt": "2026-03-01T00:00:00Z", "latestRunCompletedAt": "2026-04-01T00:00:00Z"]),
+      try row("busy", ["status": "running", "latestRunId": "r"]), try row("asks", ["status": "running", "latestRunId": "r", "pendingRuntimeRequest": ["kind": "command", "createdAt": "2026-01-01T00:00:00Z"]]),
       try row("pin", ["pinnedAt": "2026-01-01T00:00:00Z"]), try row("done", ["settledOverride": "settled"]),
-      try row("later", ["snoozedUntil": "2026-07-01T00:00:00Z"]), try row("woken", ["snoozedUntil": "2026-05-01T00:00:00Z", "activeOrderKey": "b"]),
+      try row("later", ["snoozedUntil": "2026-07-01T00:00:00Z"]), try row("woken", ["snoozedUntil": "2026-05-01T00:00:00Z", "createdAt": "2025-01-01T00:00:00Z"]),
       try row("child", ["lineage": ["relationshipToParent": "subagent"]]), try row("gone", ["archivedAt": "2026-01-01T00:00:00Z"]),
     ], now: now)
-    #expect(shelves.active.map(\.id) == ["new", "old", "dragged", "woken"])
+    #expect(shelves.active.map(\.id) == ["dragged", "moved on", "new", "asks", "old", "woken"])
+    #expect(shelves.working.map(\.id) == ["busy"])
+    // As T3 writes them.
+    #expect(ThreadSummary.orderKey(Date(timeIntervalSince1970: 0)) == "0zzzzzzzzzzn")
     #expect(shelves.pinned.map(\.id) == ["pin"])
     #expect(shelves.settled.map(\.id) == ["done"])
     #expect(shelves.snoozed.map(\.id) == ["later"])

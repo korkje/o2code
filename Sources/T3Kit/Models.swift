@@ -119,7 +119,7 @@ public enum RuntimeMode: String, CaseIterable, Sendable {
 /// One row of the thread list.
 public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public enum Status: String, Sendable { case ready, working, waiting, approval, question, plan, failed, limited }
-  public enum Shelf: Sendable { case pinned, active, snoozed, settled }
+  public enum Shelf: String, Sendable { case pinned, active, working, snoozed, settled }
 
   public let id: String
   public internal(set) var serverId = ""
@@ -156,6 +156,8 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public var pinnedAt: Date?
   public var pinOrder: String?
   public var activeOrder: String?
+  private var activeOrderedAt: Date?
+  private var hasPlan: Bool
   public var snoozedUntil: Date?
   private var snoozedAt: Date?
   /// The child thread that `status` speaks for, when a subagent needs the person.
@@ -204,6 +206,8 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     pinnedAt = json["pinnedAt"]?.date
     pinOrder = json["pinOrderKey"]?.string
     activeOrder = json["activeOrderKey"]?.string
+    activeOrderedAt = json["activeOrderAt"]?.date
+    hasPlan = json["hasActionableProposedPlan"]?.bool == true
     snoozedUntil = json["snoozedUntil"]?.date
     snoozedAt = json["snoozedAt"]?.date
     status = ThreadSummary.status(json)
@@ -277,31 +281,70 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public func shelf(at now: Date) -> Shelf {
     if let snoozedUntil, snoozedUntil > now, !raisedHandSinceSnooze { return .snoozed }
     if isSettled { return .settled }
-    return pinnedAt == nil ? .active : .pinned
+    if pinnedAt != nil { return .pinned }
+    return isWorking ? .working : .active
+  }
+
+  /// Busy without needing the person. A plan that is ready for them counts as needing them.
+  private var isWorking: Bool { status == .working || (status == .waiting && (isLive || !(isPlanning && hasPlan))) }
+
+  /// Where the thread belongs in the active list. The latest activity comes first. A row that was
+  /// dragged by hand keeps its place until something newer happens in it. T3 writes both as text
+  /// that sorts the same way, so they can be mixed.
+  fileprivate var activeKey: String {
+    let latest = [activeAt, runRequestedAt, runCompletedAt].compactMap(\.self).max() ?? activeAt
+    guard let activeOrder, let activeOrderedAt, latest <= activeOrderedAt else { return Self.orderKey(latest) }
+    return min(activeOrder, Self.orderKey(activeOrderedAt + 60))
+  }
+
+  /// Ten letters that count down as time goes up.
+  static func orderKey(_ date: Date) -> String {
+    let last = 141_167_095_653_375  // 26^10 - 1
+    var rest = last - min(max(Int((date.timeIntervalSince1970 * 1000).rounded()), 0), last)
+    var letters: [UInt8] = []
+    for _ in 0..<10 {
+      letters.append(97 + UInt8(rest % 26))
+      rest /= 26
+    }
+    return "0" + String(decoding: letters.reversed(), as: UTF8.self) + "n"
   }
 }
 
-/// The threads of one server, sorted into the shelves the sidebar shows.
+/// Threads sorted into the shelves the sidebar shows, in T3's own order.
 public struct ThreadShelves: Equatable, Sendable {
-  public var pinned: [ThreadSummary] = []
-  public var active: [ThreadSummary] = []
-  public var snoozed: [ThreadSummary] = []
-  public var settled: [ThreadSummary] = []
+  public private(set) var pinned: [ThreadSummary] = []
+  public private(set) var active: [ThreadSummary] = []
+  public private(set) var working: [ThreadSummary] = []
+  public private(set) var snoozed: [ThreadSummary] = []
+  public private(set) var settled: [ThreadSummary] = []
 
   public init(_ threads: some Sequence<ThreadSummary>, now: Date) {
     for thread in threads where !thread.isArchived && !thread.isChild {
       switch thread.shelf(at: now) {
       case .pinned: pinned.append(thread)
       case .active: active.append(thread)
+      case .working: working.append(thread)
       case .snoozed: snoozed.append(thread)
       case .settled: settled.append(thread)
       }
     }
-    // Rows dragged by hand keep their order key. Threads without one are newer and come first.
-    active.sort { Self.ordered($0.activeOrder, $1.activeOrder, keyedFirst: false) ?? Self.newest($0, $1, \.activeAt) }
-    pinned.sort { Self.ordered($0.pinOrder, $1.pinOrder, keyedFirst: true) ?? Self.newest($0, $1, \.createdAt) }
+    let keys = Dictionary(active.map { ($0.id, $0.activeKey) }, uniquingKeysWith: { first, _ in first })
+    active.sort { (a, b) in keys[a.id] == keys[b.id] ? a.id < b.id : keys[a.id]!.utf16.lexicographicallyPrecedes(keys[b.id]!.utf16) }
+    // Rows dragged by hand keep their order key and come first.
+    pinned.sort { Self.ordered($0.pinOrder, $1.pinOrder) ?? Self.newest($0, $1, \.createdAt) }
+    working.sort { Self.newest($0, $1, \.lastMessageAt) }
     snoozed.sort { ($0.snoozedUntil ?? .distantPast, $0.id) < ($1.snoozedUntil ?? .distantPast, $1.id) }
     settled.sort { Self.newest($0, $1) { $0.settledAt ?? $0.lastMessageAt } }
+  }
+
+  public subscript(shelf: ThreadSummary.Shelf) -> [ThreadSummary] {
+    switch shelf {
+    case .pinned: pinned
+    case .active: active
+    case .working: working
+    case .snoozed: snoozed
+    case .settled: settled
+    }
   }
 
   private static func newest(_ a: ThreadSummary, _ b: ThreadSummary, _ date: (ThreadSummary) -> Date) -> Bool {
@@ -309,11 +352,11 @@ public struct ThreadShelves: Equatable, Sendable {
     return left == right ? a.id < b.id : left > right
   }
 
-  private static func ordered(_ a: String?, _ b: String?, keyedFirst: Bool) -> Bool? {
+  private static func ordered(_ a: String?, _ b: String?) -> Bool? {
     switch (a, b) {
     case (nil, nil): nil
-    case (nil, _): !keyedFirst
-    case (_, nil): keyedFirst
+    case (nil, _): false
+    case (_, nil): true
     case (let a?, let b?): a == b ? nil : a.utf16.lexicographicallyPrecedes(b.utf16)
     }
   }

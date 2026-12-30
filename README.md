@@ -19,7 +19,7 @@ o2code can’t take over the connections T3 Code already has: T3 Code encrypts t
 ## What works
 
 - Several machines at once, with all their threads in one list
-- The thread list, live: pinned, active, snoozed and settled threads, search, filter by machine and project
+- The thread list, live and in T3’s order, with Working, Snoozed and Settled folded at the bottom, search, and filters by machine and project
 - Reading threads of any length, live, with Markdown, tables, commands and their output
 - Sending, queueing and stopping, and starting threads, also in a new worktree
 - Approvals and questions, including those of subagents
