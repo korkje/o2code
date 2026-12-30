@@ -111,9 +111,9 @@ private struct ModelMenu: View {
 
   var body: some View {
     let choice = model.choice
-    let current = model.agent(choice?.agentId)?.models.first { $0.id == choice?.model }
+    let current = model.server?.agent(choice?.agentId)?.models.first { $0.id == choice?.model }
     Menu {
-      ForEach(model.agents.filter { $0.isReady && !$0.models.isEmpty }) { agent in
+      ForEach((model.server?.agents ?? []).filter { $0.isReady && !$0.models.isEmpty }) { agent in
         Section(agent.name) {
           Picker(agent.name, selection: Binding(get: { choice.map { [$0.agentId, $0.model] } }, set: select)) {
             ForEach(agent.models) { Text($0.name).tag(Optional([agent.id, $0.id])) }

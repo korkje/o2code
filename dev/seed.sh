@@ -1,7 +1,10 @@
 #!/bin/sh
 # Points the dev server at the fake agent and fills it with example threads. Safe to run again.
+# Takes the name of another dev server, as given to serve.sh.
 set -e
 cd "$(dirname "$0")/.."
+data=".dev${1:+/$1}"
+export O2_SESSION="$data/session"
 probe=.build/debug/o2probe
 id() { uuidgen | tr 'A-Z' 'a-z'; }
 settings() { $probe call server.updateSettings "$1" > /dev/null; }
@@ -9,13 +12,13 @@ settings() { $probe call server.updateSettings "$1" > /dev/null; }
 for driver in codex claudeAgent; do
   settings "{\"patch\":{},\"providerInstanceMutation\":{\"operation\":\"upsert\",\"instanceId\":\"$driver\",\"instance\":{\"driver\":\"$driver\",\"enabled\":false}}}"
 done
-mkdir -p .dev/fake-home
-settings "{\"patch\":{},\"providerInstanceMutation\":{\"operation\":\"upsert\",\"instanceId\":\"fake\",\"instance\":{\"driver\":\"codex\",\"displayName\":\"Fake\",\"enabled\":true,\"config\":{\"binaryPath\":\"$PWD/dev/fake-codex.mjs\",\"homePath\":\"$PWD/.dev/fake-home\"}}}}"
+mkdir -p "$data/fake-home"
+settings "{\"patch\":{},\"providerInstanceMutation\":{\"operation\":\"upsert\",\"instanceId\":\"fake\",\"instance\":{\"driver\":\"codex\",\"displayName\":\"Fake\",\"enabled\":true,\"config\":{\"binaryPath\":\"$PWD/dev/fake-codex.mjs\",\"homePath\":\"$PWD/$data/fake-home\"}}}}"
 now=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
 project() {
-  mkdir -p ".dev/sandbox/$1"
+  mkdir -p "$data/sandbox/$1"
   p=$(id)
-  $probe call projects.mutate "{\"type\":\"project.create\",\"commandId\":\"$(id)\",\"projectId\":\"$p\",\"title\":\"$1\",\"workspaceRoot\":\"$PWD/.dev/sandbox/$1\",\"createdAt\":\"$now\"}" > /dev/null
+  $probe call projects.mutate "{\"type\":\"project.create\",\"commandId\":\"$(id)\",\"projectId\":\"$p\",\"title\":\"$1\",\"workspaceRoot\":\"$PWD/$data/sandbox/$1\",\"createdAt\":\"$now\"}" > /dev/null
   echo "$p"
 }
 launch() { # project title prompt mode

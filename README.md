@@ -12,11 +12,14 @@ You need macOS 26 or later and Xcode 26 or later.
 dev/bundle.sh install   # builds o2code.app and copies it to /Applications
 ```
 
-Then create a link in T3 Code under Settings → Sharing & access and paste it into o2code. `t3 pair` in a terminal prints one too. A link works once.
+Click Connect This Mac to use the T3 Code on the same Mac. For another machine, create a link there, in T3 Code under Settings → Sharing & access or with `t3 pair` in a terminal, and paste it into o2code. A link works once. Add more machines under Settings.
+
+o2code can’t take over the connections T3 Code already has: T3 Code encrypts them for itself.
 
 ## What works
 
-- The thread list, live: pinned, active, snoozed and settled threads, search, filter by project
+- Several machines at once, with all their threads in one list
+- The thread list, live: pinned, active, snoozed and settled threads, search, filter by machine and project
 - Reading threads of any length, live, with Markdown, tables, commands and their output
 - Sending, queueing and stopping, and starting threads, also in a new worktree
 - Approvals and questions, including those of subagents
@@ -24,7 +27,7 @@ Then create a link in T3 Code under Settings → Sharing & access and paste it i
 - What a turn or a branch changed, as a diff
 - Pin, settle, archive, mark as unread, add a project, open in an editor
 
-Settings, pull requests, usage, the terminal, the browser, the file tree, commit and push, project scripts and attachments are placeholders. They lead to T3 Code.
+Most settings, pull requests, usage, the terminal, the browser, the file tree, commit and push, project scripts and attachments are placeholders. They lead to T3 Code.
 
 ## How it is built
 
@@ -44,6 +47,7 @@ swift test              # the protocol library, on recorded server traffic
 dev/serve.sh            # a T3 server on port 4773 with its own data; never touches ~/.t3
 dev/pair.sh             # signs the tools in to it
 dev/seed.sh             # projects and threads in every state, run by a scripted agent
+dev/serve.sh second 4774 # one more server; pair.sh --print second gives its link
 dev/studio.sh 'thread:Sync offline;wait:2;shot:.dev/shots/thread.png'
 ```
 

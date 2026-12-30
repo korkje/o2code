@@ -15,17 +15,24 @@ struct SidebarView: View {
     .safeAreaBar(edge: .bottom, spacing: 0) { footer }
     .toolbar {
       ToolbarItemGroup {
-        Menu("Filter", systemImage: model.projectFilter == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill") {
+        Menu("Filter", systemImage: model.projectFilter == nil && model.serverFilter == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill") {
+          if model.servers.count > 1 {
+            Picker("Machine", selection: $model.serverFilter) {
+              Text("All Machines").tag(Server.ID?.none)
+              ForEach(model.servers) { Text($0.name).tag(Optional($0.id)) }
+            }
+            .pickerStyle(.inline)
+          }
           Picker("Project", selection: $model.projectFilter) {
-            Text("All Projects").tag(String?.none)
-            ForEach(projects) { Text($0.title).tag(Optional($0.id)) }
+            Text("All Projects").tag(Ref?.none)
+            ForEach(projects, id: \.ref) { Text(label($0)).tag(Optional($0.ref)) }
           }
           .pickerStyle(.inline)
           Divider()
-          Button("Add Project…", systemImage: "folder.badge.plus") { isAddingProject = true }
+          Button("Add Project…", systemImage: "folder.badge.plus") { isAddingProject = true }.disabled(model.localServer == nil)
         }
         .menuIndicator(.hidden)
-        .help("Filter by project")
+        .help("Filter")
         Button("New Thread", systemImage: "square.and.pencil", action: model.newThread).help("New thread")
       }
     }
@@ -35,7 +42,13 @@ struct SidebarView: View {
   }
 
   private var projects: [Project] {
-    model.shell.projects.filter { !$0.isArchived }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    model.projects.filter { model.serverFilter == nil || $0.serverId == model.serverFilter }
+  }
+
+  /// Two machines often have the same project, so the machine is named when there are several.
+  private func label(_ project: Project) -> String {
+    guard model.servers.count > 1, model.serverFilter == nil, let server = model.server(project.serverId) else { return project.title }
+    return "\(project.title) – \(server.name)"
   }
 
   private func list(_ shelves: ThreadShelves, now: Date) -> some View {
@@ -55,33 +68,41 @@ struct SidebarView: View {
       }
     }
     .overlay {
-      if model.shell.isLoaded, shelves == ThreadShelves([], now: now) {
+      if model.servers.contains(where: \.shell.isLoaded), shelves == ThreadShelves([], now: now) {
         if model.search.isEmpty { Text("No threads").foregroundStyle(.secondary) } else { ContentUnavailableView.search(text: model.search) }
       }
     }
   }
 
-  private var selection: Binding<String?> {
+  private var selection: Binding<Ref?> {
     Binding(
-      get: { if case .thread(let id) = model.destination { id } else { nil } },
+      get: { if case .thread(let ref) = model.destination { ref } else { nil } },
       set: { if let id = $0 { model.destination = .thread(id) } })
   }
 
   private func rows(_ threads: [ThreadSummary], _ now: Date) -> some View {
-    ForEach(threads) { thread in
-      ThreadRow(thread: thread, project: model.project(thread.projectId), agent: model.agent(thread.model?.agentId), now: now)
+    ForEach(threads, id: \.ref) { thread in
+      let server = model.server(thread.serverId)
+      ThreadRow(
+        thread: thread, project: server?.project(thread.projectId), agent: server?.agent(thread.model?.agentId),
+        machine: model.servers.count > 1 && server?.isThisMac != true ? server?.name : nil, now: now)
+        .background(CalmSelection())
         .contextMenu { ThreadActions(thread: thread) }
     }
   }
 
   private var footer: some View {
     VStack(spacing: 0) {
-      if case .offline(let reason) = model.status {
-        Label("Reconnecting…", systemImage: "wifi.exclamationmark").font(.callout).foregroundStyle(.secondary)
-          .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 6).help(reason)
+      ForEach(model.servers) { server in
+        if case .offline(let reason) = server.status {
+          Label(model.servers.count > 1 ? "Reconnecting to \(server.name)…" : "Reconnecting…", systemImage: "wifi.exclamationmark")
+            .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 6).help(reason)
+        }
       }
       HStack(spacing: 4) {
-        ForEach([Feature.settings, .pullRequests, .usage]) { feature in
+        Button("Settings", systemImage: "gearshape") { model.destination = .settings }.help("Settings")
+        ForEach([Feature.pullRequests, .usage]) { feature in
           Button(feature.title, systemImage: feature.symbol) { model.destination = .notBuilt(feature) }.help(feature.title)
         }
         Spacer()
@@ -96,20 +117,22 @@ private struct ThreadActions: View {
   @Environment(AppModel.self) private var model
   let thread: ThreadSummary
 
+  private func run(_ command: Command) { model.run(command, on: model.server(thread.serverId)) }
+
   var body: some View {
     if thread.pinnedAt == nil {
-      Button("Pin", systemImage: "pin") { model.run(.pin(threadId: thread.id)) }
+      Button("Pin", systemImage: "pin") { run(.pin(threadId: thread.id)) }
     } else {
-      Button("Unpin", systemImage: "pin.slash") { model.run(.unpin(threadId: thread.id)) }
+      Button("Unpin", systemImage: "pin.slash") { run(.unpin(threadId: thread.id)) }
     }
     if thread.isSettled {
-      Button("Move Back to Active", systemImage: "tray.and.arrow.up") { model.run(.unsettle(threadId: thread.id)) }
+      Button("Move Back to Active", systemImage: "tray.and.arrow.up") { run(.unsettle(threadId: thread.id)) }
     } else {
-      Button("Settle", systemImage: "checkmark.circle") { model.run(.settle(threadId: thread.id)) }
+      Button("Settle", systemImage: "checkmark.circle") { run(.settle(threadId: thread.id)) }
     }
-    Button("Mark as Unread", systemImage: "circle.badge") { model.run(.markUnread(threadId: thread.id)) }
+    Button("Mark as Unread", systemImage: "circle.badge") { run(.markUnread(threadId: thread.id)) }
     Divider()
-    Button("Archive", systemImage: "archivebox") { model.run(.archive(threadId: thread.id)) }
+    Button("Archive", systemImage: "archivebox") { run(.archive(threadId: thread.id)) }
   }
 }
 
@@ -117,6 +140,8 @@ struct ThreadRow: View {
   let thread: ThreadSummary
   let project: Project?
   let agent: Agent?
+  /// Named when the thread runs on another machine.
+  let machine: String?
   let now: Date
 
   var body: some View {
@@ -132,7 +157,11 @@ struct ThreadRow: View {
       HStack(spacing: 4) {
         if let branch = thread.branch {
           Image(systemName: thread.worktree == nil ? "arrow.triangle.branch" : "folder.badge.gearshape").imageScale(.small)
-          Text(branch)
+          Text(branch).layoutPriority(1)
+        }
+        if let machine {
+          Image(systemName: "desktopcomputer").imageScale(.small).padding(.leading, 4)
+          Text(machine)
         }
         Spacer(minLength: 4)
         AgentMark(driver: agent?.driver ?? thread.model?.agentId ?? "")
@@ -167,6 +196,22 @@ struct ThreadRow: View {
     default: "\(minutes / 1440)d"
     }
   }
+}
+
+/// Keeps the list from taking the keyboard, and with it the strong blue selection that comes and
+/// goes with focus. Typing stays in the message box while you move between threads.
+private struct CalmSelection: NSViewRepresentable {
+  final class Finder: NSView {
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      var view = superview
+      while let next = view, !(next is NSTableView) { view = next.superview }
+      (view as? NSTableView)?.refusesFirstResponder = true
+    }
+  }
+
+  func makeNSView(context: Context) -> Finder { Finder() }
+  func updateNSView(_ view: Finder, context: Context) {}
 }
 
 private struct TightLabelStyle: LabelStyle {

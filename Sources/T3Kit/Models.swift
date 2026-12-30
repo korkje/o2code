@@ -2,6 +2,7 @@ import Foundation
 
 public struct Project: Identifiable, Hashable, Sendable {
   public let id: String
+  public internal(set) var serverId = ""
   public var title: String
   public var path: String
   public var defaultModel: ModelChoice?
@@ -121,6 +122,7 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public enum Shelf: Sendable { case pinned, active, snoozed, settled }
 
   public let id: String
+  public internal(set) var serverId = ""
   public var projectId: String
   public var title: String
   public var branch: String?

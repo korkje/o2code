@@ -4,7 +4,7 @@ import T3Kit
 
 /// One thread's history, live while it is on screen.
 @Observable final class ThreadModel: Identifiable {
-  let id: String
+  let id: Ref
   private(set) var detail = ThreadDetail()
   private(set) var blocks: [Block] = []
   private(set) var pending: [PendingRequest] = []
@@ -16,7 +16,7 @@ import T3Kit
   private var connection: Connection?
   private var task: Task<Void, Never>?
 
-  init(id: String) { self.id = id }
+  init(id: Ref) { self.id = id }
 
   func attach(_ connection: Connection) {
     task?.cancel()
@@ -24,7 +24,7 @@ import T3Kit
     error = nil
     // The new snapshot may start later than the old one ended, so older pages are loaded again.
     olderPages = []
-    task = Task { [weak self, id] in
+    task = Task { [weak self, id = id.id] in
       while !Task.isCancelled {
         do {
           try await Self.follow(id, connection) { detail, blocks in self?.show(detail, blocks) }
@@ -79,7 +79,7 @@ import T3Kit
     guard !isLoadingOlder, let cursor = detail.olderCursor, let connection else { return }
     isLoadingOlder = true
     defer { isLoadingOlder = false }
-    guard let page = try? await connection.history(threadId: id, before: cursor), self.connection === connection else { return }
+    guard let page = try? await connection.history(threadId: id.id, before: cursor), self.connection === connection else { return }
     olderPages.append(page)
     detail.add(page)
     blocks = Transcript.blocks(detail)
@@ -90,7 +90,7 @@ import T3Kit
   func loadOutput(of entryId: String) async {
     guard outputs[entryId] == nil, let connection else { return }
     outputs[entryId] = ""
-    let reply = try? await connection.call("orchestration.getTurnItem", ["threadId": .string(id), "itemId": .string(entryId)])
+    let reply = try? await connection.call("orchestration.getTurnItem", ["threadId": .string(id.id), "itemId": .string(entryId)])
     let output = reply?["item"]?["output"]
     outputs[entryId] = output?.string ?? output?.serialized() ?? "No output"
   }

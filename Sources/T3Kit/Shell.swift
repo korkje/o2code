@@ -11,7 +11,22 @@ public struct Shell: Sendable {
   public private(set) var isLoaded = false
   private var sequence = -1.0
 
-  public init() {}
+  private let serverId: String
+
+  /// `serverId` marks every project and thread, for apps that show several servers together.
+  public init(serverId: String = "") { self.serverId = serverId }
+
+  private func project(_ json: JSON) -> Project? {
+    var project = Project(json)
+    project?.serverId = serverId
+    return project
+  }
+
+  private func thread(_ json: JSON, archived: Bool = false) -> ThreadSummary? {
+    var thread = ThreadSummary(json, archived: archived)
+    thread?.serverId = serverId
+    return thread
+  }
 
   /// The threads as the sidebar shows them, with the requests of hidden subagents on their parents.
   public var listed: [ThreadSummary] { ThreadSummary.passUpRequests(threads) }
@@ -21,9 +36,9 @@ public struct Shell: Sendable {
       guard let snapshot = item["snapshot"] else { return }
       // With this key the snapshot only adds repository details to known projects; its lists are empty.
       if isLoaded, item["resolvedRepositoryIdentityRoots"] != nil { return }
-      projects = (snapshot["projects"]?.array ?? []).compactMap(Project.init)
-      let rows = (snapshot["threads"]?.array ?? []).compactMap { ThreadSummary($0) }
-        + (snapshot["archivedThreads"]?.array ?? []).compactMap { ThreadSummary($0, archived: true) }
+      projects = (snapshot["projects"]?.array ?? []).compactMap(project)
+      let rows = (snapshot["threads"]?.array ?? []).compactMap { thread($0) }
+        + (snapshot["archivedThreads"]?.array ?? []).compactMap { thread($0, archived: true) }
       threads = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
       sequence = snapshot["snapshotSequence"]?.number ?? 0
       isLoaded = true
@@ -34,11 +49,11 @@ public struct Shell: Sendable {
     sequence = next
     switch item["kind"]?.string {
     case "project.updated":
-      guard let project = item["project"].flatMap(Project.init) else { return }
+      guard let project = item["project"].flatMap(project) else { return }
       if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index] = project } else { projects.append(project) }
     case "project.removed": projects.removeAll { $0.id == item["projectId"]?.string }
     case "thread.updated":
-      if let thread = item["thread"].flatMap({ ThreadSummary($0, archived: item["location"]?.string == "archive") }) { threads[thread.id] = thread }
+      if let thread = item["thread"].flatMap({ self.thread($0, archived: item["location"]?.string == "archive") }) { threads[thread.id] = thread }
     case "thread.removed": if let id = item["threadId"]?.string { threads[id] = nil }
     default: break
     }

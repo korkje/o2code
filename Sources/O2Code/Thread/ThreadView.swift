@@ -49,25 +49,25 @@ struct ThreadView: View {
 
   private var askingChildId: String? {
     guard thread.pending.isEmpty else { return nil }
-    return model.shell.listed.first { $0.id == thread.id }?.askingChildId
+    return model.server?.shell.listed.first { $0.id == thread.id.id }?.askingChildId
   }
 
   private var bottom: some View {
     VStack(alignment: .leading, spacing: 10) {
       if let run = thread.detail.activeRun, thread.pending.isEmpty { WorkingLine(since: run.startedAt) }
       ForEach(thread.pending.prefix(1)) { request in
-        RequestCard(threadId: thread.id, request: request, waiting: thread.pending.count - 1).id(request.id)
+        RequestCard(threadId: thread.id.id, request: request, waiting: thread.pending.count - 1).id(request.id)
       }
       if let child = askingChildId {
         HStack {
           Label("A subagent needs your answer", systemImage: "person.2.wave.2")
           Spacer()
-          Button("Open") { model.destination = .thread(child) }.buttonStyle(.glassProminent)
+          Button("Open") { model.destination = .thread(Ref(server: thread.id.server, id: child)) }.buttonStyle(.glassProminent)
         }
         .padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .rect(cornerRadius: 20))
       }
       let queued = thread.detail.queued
-      if !queued.isEmpty { WaitingMessages(threadId: thread.id, messages: queued, activeRunId: thread.detail.activeRun?.id) }
+      if !queued.isEmpty { WaitingMessages(threadId: thread.id.id, messages: queued, activeRunId: thread.detail.activeRun?.id) }
       Composer(isRunning: thread.detail.activeRun != nil)
     }
     .frame(maxWidth: Column.text)
@@ -125,16 +125,24 @@ private struct WorkingLine: View {
 
 struct NewThreadView: View {
   @Environment(AppModel.self) private var model
-  let projectId: String?
+  let project: Ref?
 
   var body: some View {
     VStack(spacing: 14) {
       Spacer()
       Text("What should we work on?").font(.largeTitle.weight(.semibold))
-      Menu(model.project(projectId)?.title ?? "Choose a Project") {
-        ForEach(model.shell.projects.filter { !$0.isArchived }) { project in
-          Button(project.title) { model.destination = .newThread(projectId: project.id) }
+      Menu {
+        ForEach(model.servers) { server in
+          // Sections name the machine only when there is a choice.
+          Section(model.servers.count > 1 ? server.name : "") {
+            ForEach(model.projects.filter { $0.serverId == server.id }, id: \.ref) { project in
+              Button(project.title) { model.destination = .newThread(project.ref) }
+            }
+          }
         }
+      } label: {
+        let title = model.project(project)?.title ?? "Choose a Project"
+        if model.servers.count > 1, let name = model.server?.name { Text("\(title) on \(name)") } else { Text(title) }
       }
       .fixedSize().controlSize(.large)
       Spacer()

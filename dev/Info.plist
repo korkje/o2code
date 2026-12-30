@@ -17,6 +17,15 @@
   <dict>
     <!-- T3 servers on this Mac or the local network speak plain HTTP. -->
     <key>NSAllowsLocalNetworking</key><true/>
+    <!-- So do those reached by name over Tailscale, which encrypts everything itself. -->
+    <key>NSExceptionDomains</key>
+    <dict>
+      <key>ts.net</key>
+      <dict>
+        <key>NSIncludesSubdomains</key><true/>
+        <key>NSExceptionAllowsInsecureHTTPLoads</key><true/>
+      </dict>
+    </dict>
   </dict>
   <key>NSLocalNetworkUsageDescription</key><string>o2code connects to T3 Code servers on your network.</string>
 </dict>

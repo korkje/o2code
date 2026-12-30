@@ -2,13 +2,12 @@ import SwiftUI
 
 /// Parts of T3 Code that have a place here but no implementation yet.
 enum Feature: String, CaseIterable, Identifiable {
-  case settings, pullRequests, usage, terminal, browser, files, commit, scripts
+  case pullRequests, usage, terminal, browser, files, commit, scripts
 
   var id: String { rawValue }
 
   var title: String {
     switch self {
-    case .settings: "Settings"
     case .pullRequests: "Pull Requests"
     case .usage: "Usage"
     case .terminal: "Terminal"
@@ -21,7 +20,6 @@ enum Feature: String, CaseIterable, Identifiable {
 
   var symbol: String {
     switch self {
-    case .settings: "gearshape"
     case .pullRequests: "arrow.triangle.pull"
     case .usage: "chart.bar"
     case .terminal: "terminal"
@@ -43,12 +41,15 @@ struct NotBuiltYet: View {
     } description: {
       Text("Not in o2code yet. Your threads are in T3 Code too.")
     } actions: {
-      Button("Open T3 Code", action: openT3)
+      Button("Open T3 Code", action: T3App.open)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
-  private func openT3() {
+}
+
+enum T3App {
+  static func open() {
     guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.t3tools.t3code") else { return NSSound.beep() }
     NSWorkspace.shared.openApplication(at: app, configuration: .init())
   }

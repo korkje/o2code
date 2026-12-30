@@ -4,27 +4,15 @@ import T3Kit
 
 /// What the main area shows.
 enum Destination: Hashable {
-  case thread(String)
-  case newThread(projectId: String?)
+  case thread(Ref)
+  case newThread(Ref?)
+  case settings
   case notBuilt(Feature)
 }
 
-/// The connection to one T3 server and everything the sidebar needs from it.
+/// Everything the window shows: the servers, what is open, and what the person is writing.
 @Observable final class AppModel {
-  enum Status: Equatable {
-    case unpaired
-    case connecting
-    case online
-    /// Trying again by itself.
-    case offline(String)
-  }
-
-  private(set) var status = Status.unpaired
-  private(set) var shell = Shell()
-  private(set) var agents: [Agent] = []
-  private(set) var serverName = "This Mac"
-  /// Editors installed on the server's machine, in the server's order.
-  private(set) var editors: [String] = []
+  private(set) var servers: [Server] = []
   private(set) var git: GitStatus?
   /// A failed action, shown once in an alert.
   var problem: String?
@@ -47,96 +35,93 @@ enum Destination: Hashable {
   }
   private(set) var inspected = Inspected.branch
   var search = ""
-  /// Shows one project's threads only.
-  var projectFilter: String?
+  /// Show the threads of one server or one project only.
+  var serverFilter: Server.ID?
+  var projectFilter: Ref?
   var showsSettled = false
   var showsSnoozed = false
 
   private let store: SessionStore
-  private(set) var connection: Connection?
-  private var loop: Task<Void, Never>?
 
   init(store: SessionStore) { self.store = store }
 
-  // MARK: Pairing and connection
+  // MARK: Servers
 
-  func start() {
-    guard let session = store.load() else { return status = .unpaired }
-    connect(session)
-  }
+  func start() { for saved in store.load() { add(saved) } }
 
-  func pair(link: String) async throws {
+  func pair(link: String, isThisMac: Bool = false) async throws {
     let session = try await Pairing.pair(link: link, clientName: "o2code on \(Host.current().localizedName ?? "Mac")")
-    try store.save(session)
-    connect(session)
+    let base = session.server.base
+    let server = add(SavedServer(session: session, name: base.host() ?? "T3", isThisMac: isThisMac || LocalT3.isLoopback(base)))
+    try save()
+    // The name in the list is right from the start when the server answers at once.
+    for _ in 0..<40 where server.environmentId == nil { try? await Task.sleep(for: .milliseconds(50)) }
+    if self.server(server.id) !== server { throw AlreadyConnected(name: server.name) }
   }
 
-  func unpair() {
-    loop?.cancel()
-    connection?.close()
-    connection = nil
-    store.clear()
-    shell = Shell()
-    agents = []
-    destination = nil
-    recentThreads = []
-    status = .unpaired
+  struct AlreadyConnected: LocalizedError {
+    let name: String
+    var errorDescription: String? { "\(name) is already connected." }
   }
 
-  private func connect(_ session: Session) {
-    loop?.cancel()
-    connection?.close()
-    status = .connecting
-    loop = Task { [weak self] in
-      var delay = 0.5
-      while !Task.isCancelled {
-        let connection = Connection(session: session)
-        connection.open()
-        guard let self else { return connection.close() }
-        self.connection = connection
-        self.openThread?.attach(connection)
-        let config = Task { try? await self.followConfig(connection) }
-        do {
-          // The shell of a lost connection stays on screen; its successor starts from a new snapshot.
-          var shell = Shell()
-          try await connection.stream(Shell.method, Shell.request) { items in
-            for item in items { shell.apply(item) }
-            guard shell.isLoaded else { return }
-            self.shell = shell
-            self.status = .online
-            self.visitOpenThread()
-            delay = 0.5
-          }
-        } catch {
-          if !Task.isCancelled { self.status = .offline(error.localizedDescription) }
-        }
-        if !Task.isCancelled, self.status == .online { self.status = .offline("The server ended the connection.") }
-        config.cancel()
-        connection.close()
-        if Task.isCancelled { return }
-        try? await Task.sleep(for: .seconds(delay))
-        delay = min(delay * 2, 10)
-      }
+  func connectThisMac() async throws { try await pair(link: try await LocalT3.pairingLink(), isThisMac: true) }
+
+  @discardableResult private func add(_ saved: SavedServer) -> Server {
+    let server = Server(saved)
+    server.onConnection = { [weak self] server in
+      if self?.openThread?.id.server == server.id, let connection = server.connection { self?.openThread?.attach(connection) }
     }
+    server.onShell = { [weak self] _ in self?.visitOpenThread() }
+    server.onIdentity = { [weak self] in self?.identified($0) }
+    if let index = servers.firstIndex(where: { $0.id == server.id }) {
+      servers[index].close()
+      servers[index] = server
+    } else {
+      servers.append(server)
+    }
+    server.connect()
+    return server
   }
 
-  private func followConfig(_ connection: Connection) async throws {
-    try await connection.stream("subscribeServerConfig", ["omitKeybindings": true]) { events in
-      for event in events {
-        if let config = event["config"] {
-          agents = Agent.list(config["providers"])
-          editors = (config["availableEditors"]?.array ?? []).compactMap(\.string)
-          serverName = config["environment"]?["label"]?.string ?? serverName
-        } else if let providers = event["payload"]?["providers"] {
-          agents = Agent.list(providers)
-        }
-      }
+  /// A server knows its own name and identity, so both are learned after connecting.
+  private func identified(_ server: Server) {
+    // Two addresses can lead to the same server. The older pairing stays unless it stopped working.
+    if let twin = servers.first(where: { $0 !== server && $0.environmentId != nil && $0.environmentId == server.environmentId }) {
+      let (kept, dropped) = twin.status == .online ? (twin, server) : (server, twin)
+      kept.isThisMac = kept.isThisMac || dropped.isThisMac
+      remove(dropped)
+      return
+    }
+    try? save()
+  }
+
+  func remove(_ server: Server) {
+    server.close()
+    servers.removeAll { $0 === server }
+    recentThreads.removeAll { $0.id.server == server.id }
+    if self.server == nil, destination != .settings { destination = nil }
+    if serverFilter == server.id { serverFilter = nil }
+    if projectFilter?.server == server.id { projectFilter = nil }
+    do { try save() } catch { problem = error.localizedDescription }
+  }
+
+  private func save() throws { try store.save(servers.map(\.saved)) }
+
+  func server(_ id: Server.ID?) -> Server? { servers.first { $0.id == id } }
+
+  /// The server of what is open.
+  var server: Server? {
+    switch destination {
+    case .thread(let ref): server(ref.server)
+    case .newThread(let ref): server(ref?.server)
+    default: nil
     }
   }
 
   // MARK: Navigation
 
   private func destinationChanged() {
+    inspected = .branch
     guard case .thread(let id) = destination else {
       openThread?.detach()
       openThread = nil
@@ -148,24 +133,22 @@ enum Destination: Hashable {
     recentThreads.removeAll { $0.id == id }
     recentThreads = [model] + recentThreads.prefix(7)
     openThread = model
-    if let connection { model.attach(connection) }
+    if let connection = server?.connection { model.attach(connection) }
     visitOpenThread()
   }
 
   /// Marks the open thread as read once a person can see it.
   func visitOpenThread() {
-    guard let id = openThread?.id, shell.threads[id]?.isUnread == true, !isVisiting, NSApp.isActive || Studio.isRunning else { return }
+    guard let thread = selectedThread, thread.isUnread, !isVisiting, NSApp.isActive || Studio.isRunning else { return }
     isVisiting = true
     Task {
-      await perform(.visit(threadId: id))
+      await perform(.visit(threadId: thread.id))
       isVisiting = false
     }
   }
 
   func newThread() {
-    var projectId: String?
-    if case .thread(let id) = destination { projectId = shell.threads[id]?.projectId }
-    destination = .newThread(projectId: projectId ?? shell.projects.first { !$0.isArchived }?.id)
+    destination = .newThread(selectedThread?.projectRef ?? projectFilter ?? projects.first?.ref)
   }
 
   func showDiff(_ inspected: Inspected) {
@@ -180,21 +163,21 @@ enum Destination: Hashable {
   /// The checkout the open thread or the new thread's project works in.
   var folder: String? {
     switch destination {
-    case .thread: selectedThread.flatMap { $0.worktree ?? project($0.projectId)?.path }
-    case .newThread(let projectId): project(projectId)?.path
+    case .thread: selectedThread.flatMap { $0.worktree ?? project($0.projectRef)?.path }
+    case .newThread(let project): self.project(project)?.path
     default: nil
     }
   }
 
   func followGit(in folder: String) async {
     git = nil
-    try? await connection?.stream(GitStatus.method, GitStatus.request(folder: folder)) { events in
+    try? await server?.connection?.stream(GitStatus.method, GitStatus.request(folder: folder)) { events in
       for event in events where event["local"] != nil { git = GitStatus(event: event) }
     }
   }
 
   func diff(_ inspected: Inspected) async throws -> Diff {
-    guard let connection else { return Diff("") }
+    guard let connection = server?.connection else { return Diff("") }
     switch inspected {
     case .branch:
       guard let folder else { return Diff("") }
@@ -205,18 +188,20 @@ enum Destination: Hashable {
   }
 
   func open(_ path: String, in editor: String, line: Int? = nil) {
+    let connection = server?.connection
     Task {
       do { try await connection?.open(path, in: editor, line: line) } catch { problem = error.localizedDescription }
     }
   }
 
-  /// Web links go to the browser. Anything else an agent links to is a file on the server's machine.
+  /// Web links go to the browser. Anything else an agent links to is a file on the server's
+  /// machine, which only makes sense to open when that is this Mac.
   func open(link: URL) {
     if let scheme = link.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) {
       NSWorkspace.shared.open(link)
       return
     }
-    guard link.scheme == nil || link.isFileURL, let editor = editors.first else { return NSSound.beep() }
+    guard link.scheme == nil || link.isFileURL, let server, server.isThisMac, let editor = server.editors.first else { return NSSound.beep() }
     // Agents write `path/file.swift:12` or `path/file.swift#L12`.
     var path = link.path(percentEncoded: false)
     var line = link.fragment.flatMap { Int($0.trimmingPrefix("L").prefix { $0.isNumber }) }
@@ -230,27 +215,23 @@ enum Destination: Hashable {
 
   // MARK: Reading
 
-  func project(_ id: String?) -> Project? { shell.projects.first { $0.id == id } }
-  func agent(_ id: String?) -> Agent? { agents.first { $0.id == id } }
-  var selectedThread: ThreadSummary? { if case .thread(let id) = destination { shell.threads[id] } else { nil } }
+  func project(_ ref: Ref?) -> Project? { server(ref?.server)?.project(ref?.id) }
+  var selectedThread: ThreadSummary? { if case .thread(let ref) = destination { server(ref.server)?.shell.threads[ref.id] } else { nil } }
+
+  /// Projects of all servers, by name.
+  var projects: [Project] {
+    servers.flatMap(\.shell.projects).filter { !$0.isArchived }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+  }
 
   func shelves(now: Date) -> ThreadShelves {
-    let threads = shell.listed.filter { projectFilter == nil || $0.projectId == projectFilter }
+    let threads = servers.filter { serverFilter == nil || $0.id == serverFilter }.flatMap(\.shell.listed)
+      .filter { projectFilter == nil || $0.projectRef == projectFilter }
     guard !search.isEmpty else { return ThreadShelves(threads, now: now) }
     return ThreadShelves(
       threads.filter {
         $0.title.localizedStandardContains(search) || ($0.branch ?? "").localizedStandardContains(search)
-          || (project($0.projectId)?.title ?? "").localizedStandardContains(search)
+          || (project($0.projectRef)?.title ?? "").localizedStandardContains(search)
       }, now: now)
-  }
-
-  /// What a new thread starts with: the project's own choice, else what was used last there or anywhere.
-  func defaultModel(projectId: String?) -> ModelChoice? {
-    if let choice = project(projectId)?.defaultModel, agent(choice.agentId)?.isReady == true { return choice }
-    let recent = shell.threads.values.sorted { $0.lastMessageAt > $1.lastMessageAt }.filter { agent($0.model?.agentId)?.isReady == true }
-    if let choice = (recent.first { $0.projectId == projectId } ?? recent.first)?.model { return choice }
-    guard let agent = agents.first(where: { $0.isReady && !$0.models.isEmpty }) else { return nil }
-    return ModelChoice(agentId: agent.id, model: (agent.models.first(where: \.isDefault) ?? agent.models[0]).id)
   }
 
   /// The threads in the order the sidebar shows them.
@@ -262,9 +243,9 @@ enum Destination: Hashable {
   func step(_ offset: Int) {
     let order = visibleOrder
     guard !order.isEmpty else { return }
-    let current = order.firstIndex { $0.id == selectedThread?.id }
+    let current = order.firstIndex { $0.ref == selectedThread?.ref }
     let next = current.map { min(max($0 + offset, 0), order.count - 1) } ?? 0
-    destination = .thread(order[next].id)
+    destination = .thread(order[next].ref)
   }
 
   // MARK: Drafts and settings of what is open
@@ -272,7 +253,7 @@ enum Destination: Hashable {
   /// Drafts belong to a thread, or to the project a new thread is for.
   private var draftKey: String {
     switch destination {
-    case .thread(let id): id
+    case .thread(let ref): "\(ref.server) \(ref.id)"
     case .newThread: "new"
     default: ""
     }
@@ -295,7 +276,7 @@ enum Destination: Hashable {
   var choice: ModelChoice? {
     get {
       if let thread = selectedThread { return thread.model }
-      if case .newThread(let projectId) = destination { return setup.model ?? defaultModel(projectId: projectId) }
+      if case .newThread(let project?) = destination { return setup.model ?? server?.defaultModel(projectId: project.id) }
       return nil
     }
     set {
@@ -324,8 +305,8 @@ enum Destination: Hashable {
   private(set) var isSending = false
 
   var canSend: Bool {
-    guard status == .online, !isSending, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-    if case .newThread(let projectId) = destination { return projectId != nil && choice != nil }
+    guard server?.status == .online, !isSending, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+    if case .newThread(let project) = destination { return project != nil && choice != nil }
     return selectedThread != nil
   }
 
@@ -336,9 +317,9 @@ enum Destination: Hashable {
     isSending = true
     defer { isSending = false }
     var sent = false
-    if case .newThread(let projectId?) = destination, let choice {
+    if case .newThread(let project?) = destination, let choice {
       sent = await launch(
-        projectId: projectId, text: text, model: choice, mode: setup.mode, isPlanning: setup.isPlanning,
+        in: project, text: text, model: choice, mode: setup.mode, isPlanning: setup.isPlanning,
         inNewWorktree: setup.inNewWorktree)
       if sent { setup = Setup(mode: setup.mode) }
     } else if let thread = selectedThread {
@@ -347,7 +328,7 @@ enum Destination: Hashable {
     if sent, drafts[key] == text { drafts[key] = nil }
   }
 
-  func stop() { if let id = openThread?.id { run(.stop(threadId: id)) } }
+  func stop() { if let id = openThread?.id.id { run(.stop(threadId: id)) } }
 
   func togglePin() {
     guard let thread = selectedThread else { return }
@@ -359,50 +340,37 @@ enum Destination: Hashable {
     run(thread.isSettled ? .unsettle(threadId: thread.id) : .settle(threadId: thread.id))
   }
 
+  /// The server that can use folders picked on this Mac.
+  var localServer: Server? { servers.first(where: \.isThisMac) }
+
   func addProject(at url: URL) async {
-    await deliver(Command.addProject(title: url.lastPathComponent, path: url.path(percentEncoded: false)))
+    await deliver(Command.addProject(title: url.lastPathComponent, path: url.path(percentEncoded: false)), to: localServer)
   }
 
-  func run(_ command: Command) { Task { await perform(command) } }
+  /// Changes something on `server`, or on the server of what is open.
+  func run(_ command: Command, on server: Server? = nil) { Task { await perform(command, on: server) } }
 
-  @discardableResult func perform(_ command: Command) async -> Bool { await deliver(command.request()) != nil }
+  @discardableResult func perform(_ command: Command, on server: Server? = nil) async -> Bool {
+    await deliver(command.request(), to: server ?? self.server) != nil
+  }
 
-  /// Sends a change and returns the answer, or shows what went wrong. A connection lost on the way
-  /// leaves it unknown whether the server got the request, so the same one goes out again on the next.
-  @discardableResult private func deliver(_ request: Command.Request) async -> JSON? {
-    var used: Connection?
-    for attempt in 0..<3 {
-      guard let connection = await freshConnection(after: used) else { break }
-      used = connection
-      do {
-        return try await connection.run(request)
-      } catch ConnectionError.closed where attempt < 2 {
-        continue
-      } catch is CancellationError {
-        return nil
-      } catch {
-        problem = error.localizedDescription
-        return nil
-      }
+  /// Sends a change and returns the answer, or shows what went wrong.
+  @discardableResult private func deliver(_ request: Command.Request, to server: Server?) async -> JSON? {
+    do {
+      return try await server?.deliver(request)
+    } catch is CancellationError {
+      return nil
+    } catch {
+      problem = error.localizedDescription
+      return nil
     }
-    problem = "Not connected to T3 right now. Nothing was changed as far as o2code knows."
-    return nil
   }
 
-  /// The current connection once it is online, waiting a little for a new one when it was lost.
-  private func freshConnection(after used: Connection?) async -> Connection? {
-    for _ in 0..<60 {
-      if status == .online, let connection, connection !== used { return connection }
-      guard status != .unpaired, (try? await Task.sleep(for: .milliseconds(250))) != nil else { return nil }
-    }
-    return nil
-  }
-
-  private func launch(projectId: String, text: String, model: ModelChoice, mode: RuntimeMode, isPlanning: Bool, inNewWorktree: Bool) async -> Bool {
+  private func launch(in project: Ref, text: String, model: ModelChoice, mode: RuntimeMode, isPlanning: Bool, inNewWorktree: Bool) async -> Bool {
     let request = Command.launch(
-      projectId: projectId, text: text, model: model, mode: mode, isPlanning: isPlanning, inNewWorktree: inNewWorktree)
-    guard let id = await deliver(request)?["threadId"]?.string else { return false }
-    destination = .thread(id)
+      projectId: project.id, text: text, model: model, mode: mode, isPlanning: isPlanning, inNewWorktree: inNewWorktree)
+    guard let id = await deliver(request, to: server(project.server))?["threadId"]?.string else { return false }
+    destination = .thread(Ref(server: project.server, id: id))
     return true
   }
 }

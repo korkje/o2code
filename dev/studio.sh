@@ -6,4 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .dev/shots
 exe=${O2_EXE:-$(swift build --show-bin-path)/O2Code}
-O2_SESSION="$PWD/.dev/session" O2_STUDIO="wait:1.5;$1;quit" "$exe" 2>&1 | grep -v "^$" || true
+# The app keeps its own copy, since it can hold several servers and o2probe reads just one.
+session=${O2_SESSION:-$PWD/.dev/app-session}
+[ -e "$session" ] || install -m 600 .dev/session "$session"
+O2_SESSION="$session" O2_T3_HOME="$PWD/.dev/t3-home" O2_STUDIO="wait:1.5;$1;quit" "$exe" 2>&1 | grep -v "^$" || true

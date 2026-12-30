@@ -52,19 +52,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   @objc func toggleDetails() { model.showsDetails.toggle() }
   @objc func toggleTerminal() { model.showsTerminal.toggle() }
   @objc func toggleInspector() { model.showsInspector.toggle() }
-  @objc func showSettings() { model.destination = .notBuilt(.settings) }
+  @objc func showSettings() { model.destination = .settings }
   @objc func togglePin() { model.togglePin() }
   @objc func toggleSettled() { model.toggleSettled() }
   @objc func nextThread() { model.step(1) }
   @objc func previousThread() { model.step(-1) }
-  @objc func unpair() { model.unpair() }
 }
 
 extension AppDelegate: NSMenuItemValidation {
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
     let thread = model.selectedThread
     switch item.action {
-    case #selector(newThread): return model.status != .unpaired
+    case #selector(newThread): return !model.servers.isEmpty
     case #selector(stopTurn): return model.openThread?.detail.activeRun != nil
     case #selector(togglePin):
       item.title = thread?.pinnedAt == nil ? "Pin" : "Unpin"
@@ -75,7 +74,7 @@ extension AppDelegate: NSMenuItemValidation {
     case #selector(toggleDetails): item.title = model.showsDetails ? "Hide Details" : "Show Details"
     case #selector(toggleTerminal): item.title = model.showsTerminal ? "Hide Terminal" : "Show Terminal"
     case #selector(toggleInspector): item.title = model.showsInspector ? "Hide Inspector" : "Show Inspector"
-    case #selector(unpair): return model.status != .unpaired
+    case #selector(showSettings): return !model.servers.isEmpty
     default: break
     }
     return true
@@ -110,7 +109,6 @@ private enum MainMenu {
         item("About o2code", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
         line(),
         item("Settings…", #selector(AppDelegate.showSettings), ",", own: true),
-        item("Disconnect from Server…", #selector(AppDelegate.unpair), own: true),
         line(),
         services,
         line(),

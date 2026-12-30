@@ -179,7 +179,7 @@ struct TranscriptView: NSViewRepresentable {
       guard let url = link as? URL else { return true }
       switch TranscriptAction(url) {
       case .toggle(let id): toggle(id)
-      case .diff(let turn): model.showDiff(.turn(threadId: thread.id, turn))
+      case .diff(let turn): model.showDiff(.turn(threadId: thread.id.id, turn))
       case nil: model.open(link: url)
       }
       return true

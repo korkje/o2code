@@ -38,8 +38,8 @@ struct Studio {
     case "dark": window.appearance = NSAppearance(named: .darkAqua)
     case "light": window.appearance = NSAppearance(named: .aqua)
     case "thread":
-      let found = model.shell.threads.values.first { $0.title.localizedStandardContains(value) }
-      if let found { model.destination = .thread(found.id) } else { print("no thread named \(value)") }
+      let found = model.servers.flatMap(\.shell.threads.values).first { $0.title.localizedStandardContains(value) }
+      if let found { model.destination = .thread(found.ref) } else { print("no thread named \(value)") }
     case "new": model.newThread()
     case "feature": model.destination = Feature(rawValue: value).map(Destination.notBuilt)
     case "details": model.showsDetails.toggle()
@@ -48,6 +48,10 @@ struct Studio {
     case "draft": model.draft = value
     case "send": await model.send()
     case "transcript": Self.find(TranscriptTextView.self, in: window)?.studio(value)
+    case "click":
+      let numbers = value.split(separator: "x").compactMap { Double($0) }
+      click(NSPoint(x: numbers[0], y: window.frame.height - numbers[1]), in: window)
+    case "focus": print("focus:", window.firstResponder.map { String(describing: type(of: $0)) } ?? "none")
     case "shot": shoot(window, to: value)
     case "pair": do { try await model.pair(link: value) } catch { print("pairing failed:", error.localizedDescription) }
     case "type": Self.find(PromptTextView.self, in: window)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -56,25 +60,44 @@ struct Studio {
       guard let thread = model.openThread, let request = thread.pending.first else { return print("nothing pending") }
       if case .questions(let questions) = request.kind {
         let answers = questions.map { ($0.id, JSON.string($0.options.first?.value ?? value)) }
-        await model.perform(.answer(threadId: thread.id, requestId: request.id, answers: Dictionary(answers) { $1 }))
+        await model.perform(.answer(threadId: thread.id.id, requestId: request.id, answers: Dictionary(answers) { $1 }))
       } else {
-        await model.perform(.decide(threadId: thread.id, requestId: request.id, decision: value))
+        await model.perform(.decide(threadId: thread.id.id, requestId: request.id, decision: value))
       }
     case "queue": await model.send(.queue)
     case "unqueue":
-      if let thread = model.openThread, let first = thread.detail.queued.first { await model.perform(.unqueue(threadId: thread.id, runId: first.id)) }
+      if let thread = model.openThread, let first = thread.detail.queued.first { await model.perform(.unqueue(threadId: thread.id.id, runId: first.id)) }
     case "stop": model.stop()
     case "state":
       let thread = model.openThread
       let last = thread?.blocks.last.map { String(String(describing: $0).prefix(70)) } ?? "-"
       print(
-        "[\(value)]", model.status, "| threads", model.shell.threads.count, "|", model.selectedThread?.title ?? "none", "|",
+        "[\(value)]", model.servers.map { "\($0.name) \($0.status) \($0.shell.threads.count) threads" }, "|", model.selectedThread?.title ?? "none", "|",
         model.selectedThread?.status.rawValue ?? "-", "| pending", thread?.pending.count ?? 0, "| queued", thread?.detail.queued.count ?? 0,
         "| running", thread?.detail.activeRun != nil, "| draft", model.draft.debugDescription, "| problem", model.problem ?? "none", "| last", last)
+    case "this-mac": do { try await model.connectThisMac() } catch { print("connecting failed:", error.localizedDescription) }
+    case "settings": model.destination = .settings
+    case "remove": if let server = model.servers.last { model.remove(server) }
+    case "add-project": await model.addProject(at: URL(filePath: value))
     case "stream": await Self.measureStream(model, seconds: Double(value) ?? 5)
     case "quit": NSApp.terminate(nil)
     default: print("unknown step \(name)")
     }
+  }
+
+  /// A click at a point in the window, delivered to it directly. The pointer stays where it is.
+  private func click(_ point: NSPoint, in window: NSWindow) {
+    func event(_ type: NSEvent.EventType) -> NSEvent? {
+      NSEvent.mouseEvent(
+        with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+    }
+    guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
+    // Lists wait for the release inside the press, so it has to be on its way already.
+    NSApp.postEvent(up, atStart: false)
+    window.sendEvent(down)
+    window.displayIfNeeded()
+    CATransaction.flush()
   }
 
   static func find<Kind: NSView>(_ kind: Kind.Type, in window: NSWindow) -> Kind? {

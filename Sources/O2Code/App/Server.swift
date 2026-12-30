@@ -1,0 +1,160 @@
+import Foundation
+import Observation
+import T3Kit
+
+/// A thread or project on one of the connected servers.
+struct Ref: Hashable {
+  var server: Server.ID
+  var id: String
+}
+
+extension ThreadSummary {
+  var ref: Ref { Ref(server: serverId, id: id) }
+  var projectRef: Ref { Ref(server: serverId, id: projectId) }
+}
+
+extension Project {
+  var ref: Ref { Ref(server: serverId, id: id) }
+}
+
+/// The connection to one T3 server, and what the app knows about it.
+@Observable final class Server: Identifiable {
+  enum Status: Equatable {
+    case connecting
+    case online
+    /// Trying again by itself.
+    case offline(String)
+  }
+
+  let id: String
+  let session: Session
+  var isThisMac: Bool
+  private(set) var name: String
+  /// The same for every address that leads to this server.
+  private(set) var environmentId: String?
+  private(set) var status = Status.connecting
+  private(set) var shell: Shell
+  private(set) var agents: [Agent] = []
+  /// Editors installed on the server's machine, in the server's order.
+  private(set) var editors: [String] = []
+  private(set) var connection: Connection?
+
+  @ObservationIgnored var onConnection: (Server) -> Void = { _ in }
+  @ObservationIgnored var onShell: (Server) -> Void = { _ in }
+  @ObservationIgnored var onIdentity: (Server) -> Void = { _ in }
+  private var loop: Task<Void, Never>?
+
+  init(_ saved: SavedServer) {
+    id = saved.session.server.base.absoluteString
+    session = saved.session
+    isThisMac = saved.isThisMac
+    name = saved.name
+    shell = Shell(serverId: id)
+  }
+
+  var saved: SavedServer { SavedServer(session: session, name: name, isThisMac: isThisMac) }
+  var address: String { session.server.base.host() ?? id }
+
+  func connect() {
+    loop = Task { [weak self, session] in
+      var delay = 0.5
+      while !Task.isCancelled {
+        let connection = Connection(session: session)
+        connection.open()
+        guard let self else { return connection.close() }
+        self.connection = connection
+        self.onConnection(self)
+        let config = Task { try? await self.followConfig(connection) }
+        do {
+          // The shell of a lost connection stays on screen; its successor starts from a new snapshot.
+          var shell = Shell(serverId: self.id)
+          try await connection.stream(Shell.method, Shell.request) { items in
+            for item in items { shell.apply(item) }
+            guard shell.isLoaded, !Task.isCancelled else { return }
+            self.shell = shell
+            self.status = .online
+            self.onShell(self)
+            delay = 0.5
+          }
+          if !Task.isCancelled { self.status = .offline("The server ended the connection.") }
+        } catch {
+          if !Task.isCancelled { self.status = .offline(error.localizedDescription) }
+        }
+        config.cancel()
+        connection.close()
+        if Task.isCancelled { return }
+        try? await Task.sleep(for: .seconds(delay))
+        delay = min(delay * 2, 10)
+      }
+    }
+  }
+
+  func close() {
+    loop?.cancel()
+    connection?.close()
+    connection = nil
+    status = .offline("Disconnected")
+  }
+
+  private func followConfig(_ connection: Connection) async throws {
+    try await connection.stream("subscribeServerConfig", ["omitKeybindings": true]) { events in
+      for event in events {
+        if let config = event["config"] {
+          agents = Agent.list(config["providers"])
+          editors = (config["availableEditors"]?.array ?? []).compactMap(\.string)
+          name = config["environment"]?["label"]?.string ?? name
+          environmentId = config["environment"]?["environmentId"]?.string
+          onIdentity(self)
+        } else if let providers = event["payload"]?["providers"] {
+          agents = Agent.list(providers)
+        }
+      }
+    }
+  }
+
+  // MARK: Reading
+
+  func project(_ id: String?) -> Project? { shell.projects.first { $0.id == id } }
+  func agent(_ id: String?) -> Agent? { agents.first { $0.id == id } }
+
+  /// What a new thread starts with: the project's own choice, else what was used last there or anywhere.
+  func defaultModel(projectId: String) -> ModelChoice? {
+    if let choice = project(projectId)?.defaultModel, agent(choice.agentId)?.isReady == true { return choice }
+    let recent = shell.threads.values.sorted { $0.lastMessageAt > $1.lastMessageAt }.filter { agent($0.model?.agentId)?.isReady == true }
+    if let choice = (recent.first { $0.projectId == projectId } ?? recent.first)?.model { return choice }
+    guard let agent = agents.first(where: { $0.isReady && !$0.models.isEmpty }) else { return nil }
+    return ModelChoice(agentId: agent.id, model: (agent.models.first(where: \.isDefault) ?? agent.models[0]).id)
+  }
+
+  // MARK: Changing
+
+  /// Sends a change and returns the answer. A connection lost on the way leaves it unknown whether
+  /// the server got the request, so the same one goes out again on the next connection.
+  @discardableResult func deliver(_ request: Command.Request) async throws -> JSON {
+    var used: Connection?
+    for attempt in 0..<3 {
+      guard let connection = try await freshConnection(after: used) else { break }
+      used = connection
+      do {
+        return try await connection.run(request)
+      } catch ConnectionError.closed where attempt < 2 {
+        continue
+      }
+    }
+    throw used == nil ? NotConnected(name: name) : ConnectionError.unanswered
+  }
+
+  /// The current connection once it is online, waiting a little for a new one when it was lost.
+  private func freshConnection(after used: Connection?) async throws -> Connection? {
+    for _ in 0..<60 {
+      if status == .online, let connection, connection !== used { return connection }
+      try await Task.sleep(for: .milliseconds(250))
+    }
+    return nil
+  }
+
+  struct NotConnected: LocalizedError {
+    let name: String
+    var errorDescription: String? { "Not connected to \(name) right now. Nothing was sent." }
+  }
+}

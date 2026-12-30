@@ -7,8 +7,8 @@ struct RootView: View {
   var body: some View {
     @Bindable var model = model
     Group {
-      if model.status == .unpaired {
-        PairingView().navigationTitle("o2code")
+      if model.servers.isEmpty {
+        WelcomeView().navigationTitle("o2code")
       } else {
         NavigationSplitView {
           SidebarView().navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 380)
@@ -36,7 +36,8 @@ private struct DetailArea: View {
     VStack(spacing: 0) {
       switch model.destination {
       case .thread: if let thread = model.openThread { ThreadView(thread: thread).id(thread.id) }
-      case .newThread(let projectId): NewThreadView(projectId: projectId)
+      case .newThread(let project): NewThreadView(project: project)
+      case .settings: SettingsView()
       case .notBuilt(let feature): NotBuiltYet(feature: feature)
       case nil:
         ContentUnavailableView("No Thread Selected", systemImage: "bubble.left.and.bubble.right")
@@ -63,6 +64,7 @@ private struct DetailArea: View {
     switch model.destination {
     case .thread: model.selectedThread?.title ?? "Thread"
     case .newThread: "New Thread"
+    case .settings: "Settings"
     case .notBuilt(let feature): feature.title
     case nil: "o2code"
     }
@@ -70,8 +72,8 @@ private struct DetailArea: View {
 
   private var subtitle: String {
     switch model.destination {
-    case .thread(let id): model.project(model.shell.threads[id]?.projectId)?.title ?? ""
-    case .newThread(let projectId): model.project(projectId)?.title ?? ""
+    case .thread: model.project(model.selectedThread?.projectRef)?.title ?? ""
+    case .newThread(let project): model.project(project)?.title ?? ""
     default: ""
     }
   }
