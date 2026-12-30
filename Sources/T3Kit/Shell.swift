@@ -1,0 +1,43 @@
+import Foundation
+
+/// Everything the thread list needs: projects and thread summaries, kept current by
+/// `orchestration.subscribeShell`.
+public struct Shell: Sendable {
+  public static let method = "orchestration.subscribeShell"
+  public static let request: JSON = ["requestCompletionMarker": true]
+
+  public private(set) var projects: [Project] = []
+  public private(set) var threads: [String: ThreadSummary] = [:]
+  public private(set) var isLoaded = false
+  private var sequence = -1.0
+
+  public init() {}
+
+  public mutating func apply(_ item: JSON) {
+    if item["kind"]?.string == "snapshot" {
+      guard let snapshot = item["snapshot"] else { return }
+      // With this key the snapshot only adds repository details to known projects; its lists are empty.
+      if isLoaded, item["resolvedRepositoryIdentityRoots"] != nil { return }
+      projects = (snapshot["projects"]?.array ?? []).compactMap(Project.init)
+      let rows = (snapshot["threads"]?.array ?? []).compactMap { ThreadSummary($0) }
+        + (snapshot["archivedThreads"]?.array ?? []).compactMap { ThreadSummary($0, archived: true) }
+      threads = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+      sequence = snapshot["snapshotSequence"]?.number ?? 0
+      isLoaded = true
+      return
+    }
+    // A snapshot already contains every change up to its sequence, so replays are skipped.
+    guard let next = item["sequence"]?.number, next > sequence else { return }
+    sequence = next
+    switch item["kind"]?.string {
+    case "project.updated":
+      guard let project = item["project"].flatMap(Project.init) else { return }
+      if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index] = project } else { projects.append(project) }
+    case "project.removed": projects.removeAll { $0.id == item["projectId"]?.string }
+    case "thread.updated":
+      if let thread = item["thread"].flatMap({ ThreadSummary($0, archived: item["location"]?.string == "archive") }) { threads[thread.id] = thread }
+    case "thread.removed": if let id = item["threadId"]?.string { threads[id] = nil }
+    default: break
+    }
+  }
+}

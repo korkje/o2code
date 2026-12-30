@@ -1,0 +1,365 @@
+import Foundation
+
+/// One entry of a thread's history: a message, a command, a file change and so on.
+public struct Entry: Identifiable, Equatable, Sendable {
+  public struct Step: Equatable, Sendable {
+    public enum State: String, Sendable { case pending, running, completed }
+    public var text: String
+    public var state: State
+  }
+
+  public struct File: Equatable, Sendable {
+    public var path: String
+    public var added: Int
+    public var removed: Int
+  }
+
+  public enum Content: Equatable, Sendable {
+    case user(String, attachments: [String])
+    case assistant(String)
+    case reasoning(String)
+    case command(String, output: String?, exitCode: Int?)
+    case fileChange([File])
+    case search(String)
+    case tool(String, detail: String?)
+    case steps([Step])
+    case plan(String)
+    case approval(requestId: String)
+    case question(requestId: String)
+    case checkpoint([File])
+    case subagent(String)
+    case notice(String)
+    case error(String)
+    /// A row type this version does not draw yet.
+    case unknown(String)
+  }
+
+  public let id: String
+  public var runId: String?
+  public var ordinal: Double
+  public var isLocal: Bool
+  public var isQueued: Bool
+  public var status: String
+  public var isStreaming: Bool
+  public var title: String?
+  public var startedAt: Date?
+  public var completedAt: Date?
+  public var content: Content
+
+  public var failed: Bool { status == "failed" }
+  public var isRunning: Bool { status == "running" || status == "pending" }
+
+  init?(_ json: JSON, isLocal: Bool = true) {
+    guard let id = json["id"]?.string, let type = json["type"]?.string else { return nil }
+    self.id = id
+    self.isLocal = isLocal
+    runId = json["runId"]?.string
+    ordinal = json["ordinal"]?.number ?? 0
+    status = json["status"]?.string ?? ""
+    isStreaming = json["streaming"]?.bool ?? false
+    isQueued = json["inputIntent"]?.string == "queued_turn"
+    title = json["title"]?.string
+    startedAt = json["startedAt"]?.date
+    completedAt = json["completedAt"]?.date
+    let text = json["text"]?.string ?? ""
+    switch type {
+    case "user_message":
+      content = .user(text, attachments: (json["attachments"]?.array ?? []).map { $0["name"]?.string ?? "Attachment" })
+    case "assistant_message": content = .assistant(text)
+    case "reasoning": content = .reasoning(text)
+    case "command_execution":
+      content = .command(Self.unwrapShell(json["input"]?.string ?? ""), output: json["output"]?.string, exitCode: json["exitCode"]?.int)
+    case "file_change":
+      let changes = (json["changes"]?.array ?? []).compactMap { $0["path"]?.string }
+      let paths = changes.isEmpty ? [json["fileName"]?.string ?? "a file"] : changes
+      content = .fileChange(paths.map {
+        File(path: $0, added: paths.count == 1 ? json["additions"]?.int ?? 0 : 0, removed: paths.count == 1 ? json["deletions"]?.int ?? 0 : 0)
+      })
+    case "file_search": content = .search(json["pattern"]?.string ?? "files")
+    case "web_search": content = .search((json["patterns"]?.array ?? []).compactMap(\.string).joined(separator: ", "))
+    case "dynamic_tool": content = .tool(json["toolName"]?.string ?? "Tool", detail: Self.toolDetail(json["input"]))
+    case "todo_list":
+      content = .steps((json["steps"]?.array ?? []).map {
+        Step(text: $0["text"]?.string ?? "", state: $0["status"]?.string.flatMap(Step.State.init) ?? .pending)
+      })
+    case "proposed_plan": content = .plan(json["markdown"]?.string ?? "")
+    case "approval_request": content = .approval(requestId: json["requestId"]?.string ?? "")
+    case "user_input_request": content = .question(requestId: json["requestId"]?.string ?? "")
+    case "checkpoint":
+      content = .checkpoint((json["files"]?.array ?? []).map {
+        File(path: $0["path"]?.string ?? "", added: $0["additions"]?.int ?? 0, removed: $0["deletions"]?.int ?? 0)
+      })
+    case "subagent": content = .subagent(json["prompt"]?.string ?? "")
+    case "error": content = .error(json["failure"]?["message"]?.string ?? "Something went wrong.")
+    case "system_notice", "run_interrupt_result", "run_interrupt_request": content = .notice(json["message"]?.string ?? "")
+    case "notification": content = .notice(json["summary"]?.string ?? "Notification")
+    case "compaction": content = .notice("Conversation compacted")
+    case "handoff": content = .notice("Continued with another agent")
+    case "fork": content = .notice("Forked from another thread")
+    default: content = .unknown(type)
+    }
+  }
+
+  /// Agents run commands as `/bin/zsh -lc "…"`; people want to read the inner command.
+  static func unwrapShell(_ command: String) -> String {
+    guard let match = command.wholeMatch(of: /(?:\/\S+\/)?(?:ba|z)?sh -l?c (['"])(.*)\1/.dotMatchesNewlines()) else { return command }
+    let inner = String(match.2)
+    return match.1 == "\"" ? inner.replacing("\\\"", with: "\"").replacing("\\\\", with: "\\") : inner
+  }
+
+  /// The most telling argument of a tool call, for its one-line row.
+  static func toolDetail(_ input: JSON?) -> String? {
+    guard let fields = input?.object else { return input?.string }
+    for key in ["description", "file_path", "path", "pattern", "query", "url", "command", "prompt", "title"] {
+      if let text = fields[key]?.string, !text.isEmpty { return text }
+    }
+    return nil
+  }
+
+  /// Appends streamed text. False when it does not continue what is already here.
+  mutating func append(_ chunk: String, at offset: Int, done: Bool) -> Bool {
+    func join(_ text: String) -> String? {
+      let count = text.utf16.count
+      if count == offset { return text + chunk }
+      return count > offset ? String(decoding: Array(text.utf16.prefix(offset)), as: UTF16.self) + chunk : nil
+    }
+    switch content {
+    case .assistant(let text): guard let next = join(text) else { return false }; content = .assistant(next)
+    case .reasoning(let text): guard let next = join(text) else { return false }; content = .reasoning(next)
+    case .plan(let text): guard let next = join(text) else { return false }; content = .plan(next)
+    default: return false
+    }
+    if done { isStreaming = false; status = "completed" }
+    return true
+  }
+}
+
+/// One turn of the agent.
+public struct Run: Identifiable, Equatable, Sendable {
+  public let id: String
+  public var ordinal: Double
+  public var status: String
+  public var startedAt: Date?
+  public var completedAt: Date?
+
+  public var isActive: Bool { ["preparing", "queued", "starting", "running", "waiting"].contains(status) }
+  public var isQueued: Bool { status == "queued" }
+
+  init?(_ json: JSON) {
+    guard let id = json["id"]?.string else { return nil }
+    self.id = id
+    ordinal = json["ordinal"]?.number ?? 0
+    status = json["status"]?.string ?? ""
+    startedAt = (json["startedAt"] ?? json["requestedAt"])?.date
+    completedAt = json["completedAt"]?.date
+  }
+}
+
+/// Something the agent waits for a person to answer.
+public struct PendingRequest: Identifiable, Equatable, Sendable {
+  public struct Question: Identifiable, Equatable, Sendable {
+    public struct Option: Identifiable, Equatable, Sendable {
+      public var label: String
+      public var detail: String
+      public var value: String
+      public var id: String { value }
+    }
+    public let id: String
+    public var header: String
+    public var text: String
+    public var options: [Option]
+    public var allowsSeveral: Bool
+    public var allowsOther: Bool
+  }
+
+  public enum Kind: Equatable, Sendable {
+    case approval(kind: String, prompt: String, reason: String?, decisions: [Decision])
+    case questions([Question])
+  }
+
+  public struct Decision: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var label: String
+  }
+
+  public let id: String
+  public var kind: Kind
+}
+
+/// One open thread, kept current by `orchestration.subscribeThread`.
+public struct ThreadDetail: Sendable {
+  public static let method = "orchestration.subscribeThread"
+  public static func request(_ threadId: String) -> JSON {
+    [
+      "threadId": .string(threadId), "requestCompletionMarker": true, "acceptBoundedSnapshot": true,
+      "acceptTextDeltas": true,
+    ]
+  }
+
+  public enum Outcome: Equatable, Sendable {
+    case applied
+    /// The stream no longer lines up with what is here: subscribe again.
+    case outOfStep
+  }
+
+  public private(set) var entries: [Entry] = []
+  public private(set) var runs: [String: Run] = [:]
+  public private(set) var isLoaded = false
+  public private(set) var isDeleted = false
+  /// Set while older entries exist on the server.
+  public private(set) var olderCursor: String?
+  private var requests: [String: (status: String, createdAt: String)] = [:]
+  private var requestItems: [String: JSON] = [:]
+  private var sequence = -1.0
+  private var newestAtSnapshot = -1.0
+
+  public init() {}
+
+  public mutating func apply(_ item: JSON) -> Outcome {
+    switch item["kind"]?.string {
+    case "snapshot": load(item)
+    case "event":
+      guard advance(item) else { return .applied }
+      if let event = item["event"] { apply(event: event["type"]?.string ?? "", event["payload"] ?? .null) }
+    case "text-delta":
+      guard advance(item) else { return .applied }
+      return apply(delta: item)
+    default: break
+    }
+    return .applied
+  }
+
+  private mutating func advance(_ item: JSON) -> Bool {
+    guard let next = item["sequence"]?.number, next > sequence else { return false }
+    sequence = next
+    return true
+  }
+
+  private mutating func load(_ item: JSON) {
+    let projection = item["projection"] ?? .null
+    entries = (projection["visibleTurnItems"]?.array ?? []).compactMap(Self.entry)
+    runs = Dictionary((projection["runs"]?.array ?? []).compactMap(Run.init).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+    requests = [:]
+    requestItems = [:]
+    for request in projection["runtimeRequests"]?.array ?? [] { track(request) }
+    for key in ["turnItems", "visibleTurnItems"] {
+      for row in projection[key]?.array ?? [] { track(requestItem: row["item"] ?? row) }
+    }
+    olderCursor = item["hasMoreHistory"]?.bool == true ? item["historyCursor"]?.string : nil
+    newestAtSnapshot = item["latestLocalTurnOrdinal"]?.number ?? -1
+    sequence = item["snapshotSequence"]?.number ?? 0
+    isLoaded = true
+  }
+
+  private static func entry(_ row: JSON) -> Entry? {
+    row["item"].flatMap { Entry($0, isLocal: row["visibility"]?.string == "local") }
+  }
+
+  private mutating func apply(event type: String, _ payload: JSON) {
+    switch type {
+    case "turn-item.updated":
+      track(requestItem: payload)
+      if let entry = Entry(payload) { upsert(entry) }
+    case "run.created", "run.updated": if let run = Run(payload) { runs[run.id] = run }
+    case "runtime-request.updated": track(payload)
+    case "thread.deleted": isDeleted = true
+    default: break
+    }
+  }
+
+  private mutating func upsert(_ entry: Entry) {
+    if let index = entries.lastIndex(where: { $0.id == entry.id }) {
+      if entries[index].ordinal == entry.ordinal { entries[index] = entry; return }
+      entries.remove(at: index)
+    } else if olderCursor != nil, entry.ordinal <= newestAtSnapshot, entry.runId.flatMap({ runs[$0] })?.isActive != true {
+      return  // An update to an entry above the loaded window; it arrives with the older page.
+    }
+    // Inherited rows come first and have ordinals of their own, so only local rows are compared.
+    let index = entries.lastIndex { !$0.isLocal || ($0.ordinal, $0.id) < (entry.ordinal, entry.id) }
+    entries.insert(entry, at: index.map { $0 + 1 } ?? 0)
+  }
+
+  private mutating func apply(delta: JSON) -> Outcome {
+    // A message delta names the row that mirrors it; other deltas name the row itself.
+    let target = delta["target"]?.string == "turn-item" ? delta["id"]?.string : delta["mirrorItemId"]?.string
+    guard let target else { return .applied }
+    guard let index = entries.lastIndex(where: { $0.id == target }) else { return .outOfStep }
+    let continues = entries[index].append(delta["chunk"]?.string ?? "", at: delta["offset"]?.int ?? 0, done: delta["done"]?.bool == true)
+    return continues ? .applied : .outOfStep
+  }
+
+  // MARK: Requests
+
+  private mutating func track(_ request: JSON) {
+    guard let id = request["id"]?.string else { return }
+    requests[id] = (request["status"]?.string ?? "", request["createdAt"]?.string ?? "")
+  }
+
+  private mutating func track(requestItem item: JSON) {
+    guard let id = item["requestId"]?.string else { return }
+    requestItems[id] = item
+  }
+
+  /// What the agent waits for, oldest first.
+  public var pending: [PendingRequest] {
+    requests.filter { $0.value.status == "pending" }.sorted { $0.value.createdAt < $1.value.createdAt }.compactMap { id, _ in
+      guard let item = requestItems[id] else { return nil }
+      switch item["type"]?.string {
+      case "approval_request":
+        let offered = (item["options"]?.array ?? []).compactMap { option in
+          option["decision"]?.string.map { PendingRequest.Decision(id: $0, label: option["label"]?.string ?? $0) }
+        }
+        let fallback = [
+          PendingRequest.Decision(id: "accept", label: "Allow Once"),
+          PendingRequest.Decision(id: "acceptForSession", label: "Allow for Session"),
+          PendingRequest.Decision(id: "decline", label: "Decline"),
+        ]
+        return PendingRequest(
+          id: id,
+          kind: .approval(
+            kind: item["requestKind"]?.string ?? "", prompt: Self.prompt(item["prompt"]?.string ?? ""),
+            reason: item["reason"]?.string, decisions: offered.isEmpty ? fallback : offered))
+      case "user_input_request":
+        return PendingRequest(id: id, kind: .questions((item["questions"]?.array ?? []).compactMap(Self.question)))
+      default: return nil
+      }
+    }
+  }
+
+  private static func prompt(_ text: String) -> String {
+    var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    if let last = lines.last, lines.count > 1, last.hasPrefix("cwd ") { lines.removeLast() }
+    return Entry.unwrapShell(lines.joined(separator: "\n"))
+  }
+
+  private static func question(_ json: JSON) -> PendingRequest.Question? {
+    guard let id = json["id"]?.string else { return nil }
+    return .init(
+      id: id, header: json["header"]?.string ?? "", text: json["question"]?.string ?? "",
+      options: (json["options"]?.array ?? []).compactMap { option in
+        option["label"]?.string.map { .init(label: $0, detail: option["description"]?.string ?? "", value: option["value"]?.string ?? $0) }
+      },
+      allowsSeveral: json["multiSelect"]?.bool ?? false, allowsOther: json["allowCustomAnswer"]?.bool ?? true)
+  }
+
+  // MARK: History
+
+  public mutating func prepend(page: JSON) {
+    let known = Set(entries.map(\.id))
+    entries.insert(contentsOf: (page["items"]?.array ?? []).compactMap(Self.entry).filter { !known.contains($0.id) }, at: 0)
+    olderCursor = page["hasMoreHistory"]?.bool == true ? page["nextCursor"]?.string : nil
+  }
+
+  // MARK: Reading
+
+  public var activeRun: Run? { runs.values.filter { $0.isActive && !$0.isQueued }.max { $0.ordinal < $1.ordinal } }
+
+  /// Rows to draw: rolled back turns and cancelled queued messages stay hidden.
+  public var visibleEntries: [Entry] {
+    entries.filter { entry in
+      guard entry.isLocal, let status = entry.runId.flatMap({ runs[$0]?.status }) else { return true }
+      if status == "rolled_back" { return false }
+      return !(entry.isQueued && status == "cancelled")
+    }
+  }
+}

@@ -1,0 +1,10 @@
+.build/
+.dev/t3-home/
+.dev/sandbox/
+.dev/server.log
+.dev/pair-link
+.dev/session
+.dev/shots/
+*.app
+.DS_Store
+.swiftpm/

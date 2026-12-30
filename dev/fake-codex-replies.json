@@ -1,0 +1,81 @@
+{
+ "thread/start": {
+  "thread": {
+   "id": "01a0d5ed-187d-70c2-b4b6-b6881a68de09",
+   "environments": [
+    {
+     "environmentId": "local",
+     "cwd": "/home/replay-user/t3code/packages/effect-codex-app-server",
+     "runtimeWorkspaceRoots": [
+      "/home/replay-user/t3code/packages/effect-codex-app-server"
+     ]
+    }
+   ],
+   "extra": null,
+   "sessionId": "01a0d5ed-187d-70c2-b4b6-b6881a68de09",
+   "forkedFromId": null,
+   "parentThreadId": null,
+   "preview": "",
+   "ephemeral": false,
+   "section": null,
+   "sectionEnteredAt": null,
+   "projectId": null,
+   "historyMode": "paginated",
+   "modelProvider": "openai",
+   "model": "gpt-6-luna",
+   "reasoningEffort": null,
+   "createdAt": 1790295480,
+   "updatedAt": 1790295480,
+   "recencyAt": 1790295480,
+   "status": {
+    "type": "idle"
+   },
+   "path": "/home/replay-user/.codex/sessions/2026/09/24/rollout-2026-09-24T17-18-00-01a0d5ed-187d-70c2-b4b6-b6881a68de09.jsonl",
+   "cwd": "/home/replay-user/t3code/packages/effect-codex-app-server",
+   "cliVersion": "0.156.1",
+   "originator": "t3code_desktop",
+   "source": "vscode",
+   "canAcceptDirectInput": true,
+   "threadSource": null,
+   "agentNickname": null,
+   "agentRole": null,
+   "gitInfo": null,
+   "name": null,
+   "daybreakEnabled": null,
+   "turns": []
+  },
+  "model": "gpt-6-luna",
+  "modelProvider": "openai",
+  "serviceTier": null,
+  "disabledPluginIds": [],
+  "cwd": "/home/replay-user/t3code/packages/effect-codex-app-server",
+  "runtimeWorkspaceRoots": [
+   "/home/replay-user/t3code/packages/effect-codex-app-server"
+  ],
+  "instructionSources": [
+   "/home/replay-user/.codex/AGENTS.md",
+   "/home/replay-user/t3code/AGENTS.md"
+  ],
+  "approvalPolicy": "on-request",
+  "approvalsReviewer": "user",
+  "sandbox": {
+   "type": "workspaceWrite",
+   "writableRoots": [],
+   "networkAccess": false,
+   "excludeTmpdirEnvVar": false,
+   "excludeSlashTmp": false
+  },
+  "activePermissionProfile": {
+   "id": ":workspace",
+   "extends": null
+  },
+  "reasoningEffort": null,
+  "multiAgentMode": "explicitRequestOnly"
+ },
+ "initialize": {
+  "userAgent": "t3code_desktop/0.156.1 (Debian 13.0.0; x86_64) unknown (t3code_desktop; 0.1.0)",
+  "codexHome": "/home/replay-user/.codex",
+  "platformFamily": "unix",
+  "platformOs": "linux"
+ }
+}
