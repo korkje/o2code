@@ -25,6 +25,7 @@ o2code can’t take over the connections T3 Code already has: T3 Code encrypts t
 - Approvals and questions, including those of subagents
 - Choice of agent, model, options, permissions and plan mode
 - What a turn or a branch changed, as a diff
+- Dragging threads into another order, or to Pinned, Threads and Settled
 - Pin, settle, archive, mark as unread, add a project, open in an editor
 
 Most settings, pull requests, usage, the terminal, the browser, the file tree, commit and push, project scripts and attachments are placeholders. They lead to T3 Code.

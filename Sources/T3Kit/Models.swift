@@ -119,7 +119,7 @@ public enum RuntimeMode: String, CaseIterable, Sendable {
 /// One row of the thread list.
 public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public enum Status: String, Sendable { case ready, working, waiting, approval, question, plan, failed, limited }
-  public enum Shelf: String, Sendable { case pinned, active, working, snoozed, settled }
+  public enum Shelf: String, CaseIterable, Sendable { case pinned, active, working, snoozed, settled }
 
   public let id: String
   public internal(set) var serverId = ""
@@ -291,10 +291,11 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   /// Where the thread belongs in the active list. The latest activity comes first. A row that was
   /// dragged by hand keeps its place until something newer happens in it. T3 writes both as text
   /// that sorts the same way, so they can be mixed.
-  fileprivate var activeKey: String {
+  var activeKey: String {
     let latest = [activeAt, runRequestedAt, runCompletedAt].compactMap(\.self).max() ?? activeAt
     guard let activeOrder, let activeOrderedAt, latest <= activeOrderedAt else { return Self.orderKey(latest) }
-    return min(activeOrder, Self.orderKey(activeOrderedAt + 60))
+    // It can be at the top for as long as nothing newer happens elsewhere, but not longer.
+    return max(activeOrder, Self.orderKey(activeOrderedAt + 60))
   }
 
   /// Ten letters that count down as time goes up.
@@ -335,6 +336,23 @@ public struct ThreadShelves: Equatable, Sendable {
     working.sort { Self.newest($0, $1, \.lastMessageAt) }
     snoozed.sort { ($0.snoozedUntil ?? .distantPast, $0.id) < ($1.snoozedUntil ?? .distantPast, $1.id) }
     settled.sort { Self.newest($0, $1) { $0.settledAt ?? $0.lastMessageAt } }
+  }
+
+  mutating func remove(_ row: ThreadMove.Row) -> ThreadSummary? {
+    for list in [\ThreadShelves.pinned, \.active, \.working, \.snoozed, \.settled] {
+      if let index = self[keyPath: list].firstIndex(where: { $0.row == row }) { return self[keyPath: list].remove(at: index) }
+    }
+    return nil
+  }
+
+  mutating func insert(_ thread: ThreadSummary, in shelf: ThreadSummary.Shelf, at index: Int) {
+    switch shelf {
+    case .pinned: pinned.insert(thread, at: index)
+    case .active: active.insert(thread, at: index)
+    case .working: working.insert(thread, at: index)
+    case .snoozed: snoozed.insert(thread, at: index)
+    case .settled: settled.insert(thread, at: index)
+    }
   }
 
   public subscript(shelf: ThreadSummary.Shelf) -> [ThreadSummary] {

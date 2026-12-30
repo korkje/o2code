@@ -1,5 +1,6 @@
 import SwiftUI
 import T3Kit
+import UniformTypeIdentifiers
 
 struct SidebarView: View {
   @Environment(AppModel.self) private var model
@@ -51,18 +52,73 @@ struct SidebarView: View {
     return "\(project.title) – \(server.name)"
   }
 
-  private func list(_ shelves: ThreadShelves, now: Date) -> some View {
-    List(selection: selection) {
-      if !shelves.pinned.isEmpty {
-        Section("Pinned") { rows(shelves.pinned, now) }
-        Section("Threads") { rows(shelves.active, now) }
-      } else {
-        rows(shelves.active, now)
+  /// One row of the list. It is a single run of rows, headers included, because a list takes no
+  /// drop after the last row of a run that something else follows.
+  private enum Row: Identifiable {
+    case header(ThreadSummary.Shelf)
+    case thread(ThreadSummary, ThreadSummary.Shelf)
+    case gap
+    case more(Int)
+
+    enum ID: Hashable {
+      case header(ThreadSummary.Shelf), thread(Ref), gap, more
+    }
+
+    var id: ID {
+      switch self {
+      case .header(let shelf): .header(shelf)
+      case .thread(let thread, _): .thread(thread.ref)
+      case .gap: .gap
+      case .more: .more
       }
-      if !(shelves.working.isEmpty && shelves.snoozed.isEmpty && shelves.settled.isEmpty) { ShelfGap(content: shelves) }
-      shelf(.working, "Working", shelves, now)
-      shelf(.snoozed, "Snoozed", shelves, now)
-      shelf(.settled, "Settled", shelves, now)
+    }
+  }
+
+  private func rows(_ shelves: ThreadShelves) -> [Row] {
+    // Places to drop a thread appear while one is dragged.
+    let isDragging = model.dragged != nil
+    func threads(_ threads: [ThreadSummary], _ shelf: ThreadSummary.Shelf) -> [Row] { threads.map { .thread($0, shelf) } }
+
+    var rows: [Row] = []
+    let hasPinned = !shelves.pinned.isEmpty || isDragging
+    if hasPinned { rows += [.header(.pinned)] + threads(shelves.pinned, .pinned) + [.header(.active)] }
+    rows += threads(shelves.active, .active)
+    let bottom = [ThreadSummary.Shelf.working, .snoozed, .settled].filter { !shelves[$0].isEmpty || ($0 == .settled && isDragging) }
+    if !bottom.isEmpty { rows.append(.gap) }
+    for shelf in bottom { rows += [.header(shelf)] + threads(model.rows(of: shelf, in: shelves), shelf) }
+    let hidden = shelves.settled.count - model.settledLimit
+    if hidden > 0, model.openShelves.contains(.settled), model.search.isEmpty { rows.append(.more(min(25, hidden))) }
+    return rows
+  }
+
+  private func drop(at index: Int, in rows: [Row]) {
+    guard let dragged = model.dragged else { return }
+    var place = (shelf: ThreadSummary.Shelf.active, index: 0)
+    for row in rows.prefix(index) {
+      switch row {
+      case .header(let shelf): place = (shelf, 0)
+      case .thread: place.index += 1
+      case .gap, .more: break
+      }
+    }
+    model.drop(dragged, on: place.shelf, at: place.index)
+  }
+
+  private func list(_ shelves: ThreadShelves, now: Date) -> some View {
+    let rows = rows(shelves)
+    return List(selection: selection) {
+      ForEach(rows) { row in
+        switch row {
+        case .header(let shelf): header(shelf, shelves)
+        case .thread(let thread, let shelf): self.row(thread, on: shelf, now)
+        case .gap: ShelfGap(content: shelves)
+        case .more(let count):
+          Button("Show \(count) More") { model.settledLimit += 25 }
+            .buttonStyle(.plain).foregroundStyle(.secondary).padding(.vertical, 6)
+            .selectionDisabled()
+        }
+      }
+      .onInsert(of: [.sidebarThread]) { index, _ in drop(at: index, in: rows) }
     }
     .environment(\.defaultMinListRowHeight, 1)
     .overlay {
@@ -72,17 +128,16 @@ struct SidebarView: View {
     }
   }
 
-  @ViewBuilder private func shelf(_ shelf: ThreadSummary.Shelf, _ title: String, _ shelves: ThreadShelves, _ now: Date) -> some View {
-    let threads = shelves[shelf]
-    let isOpen = model.openShelves.contains(shelf)
-    if !threads.isEmpty {
-      ShelfHeader(title: title, count: threads.count, isOpen: isOpen || !model.search.isEmpty) { model.toggle(shelf) }
-      rows(model.rows(of: shelf, in: shelves), now)
-      if shelf == .settled, isOpen, model.search.isEmpty, threads.count > model.settledLimit {
-        Button("Show \(min(25, threads.count - model.settledLimit)) More") { model.settledLimit += 25 }
-          .buttonStyle(.plain).foregroundStyle(.secondary).padding(.vertical, 6)
-          .selectionDisabled()
-      }
+  @ViewBuilder private func header(_ shelf: ThreadSummary.Shelf, _ shelves: ThreadShelves) -> some View {
+    switch shelf {
+    case .pinned: ShelfHeader(title: "Pinned").modifier(DropTarget(shelf: shelf))
+    case .active: ShelfHeader(title: "Threads").modifier(DropTarget(shelf: shelf))
+    case .working, .snoozed, .settled:
+      let header = ShelfHeader(
+        title: shelf.rawValue.capitalized, count: shelves[shelf].count,
+        isOpen: model.openShelves.contains(shelf) || !model.search.isEmpty
+      ) { model.toggle(shelf) }
+      if shelf == .settled { header.modifier(DropTarget(shelf: shelf)) } else { header }
     }
   }
 
@@ -92,15 +147,25 @@ struct SidebarView: View {
       set: { if let id = $0 { model.destination = .thread(id) } })
   }
 
-  private func rows(_ threads: [ThreadSummary], _ now: Date) -> some View {
-    ForEach(threads, id: \.ref) { thread in
-      let server = model.server(thread.serverId)
-      ThreadRow(
-        thread: thread, project: server?.project(thread.projectId), agent: server?.agent(thread.model?.agentId),
-        machine: model.servers.count > 1 && server?.isThisMac != true ? server?.name : nil, now: now)
-        .background(CalmSelection())
-        .contextMenu { ThreadActions(thread: thread) }
-    }
+  private func row(_ thread: ThreadSummary, on shelf: ThreadSummary.Shelf, _ now: Date) -> some View {
+    let server = model.server(thread.serverId)
+    return ThreadRow(
+      thread: thread, project: server?.project(thread.projectId), agent: server?.agent(thread.model?.agentId),
+      machine: model.servers.count > 1 && server?.isThisMac != true ? server?.name : nil, now: now)
+      .background(CalmSelection())
+      .contextMenu { ThreadActions(thread: thread) }
+      .itemProvider {
+        // A busy thread has no place of its own to move, and search results have no order.
+        guard shelf != .working, model.search.isEmpty else { return nil }
+        model.dragStarted(thread.ref)
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(for: .sidebarThread, visibility: .ownProcess) { done in
+          done(Data(), nil)
+          return nil
+        }
+        return provider
+      }
+      .tag(thread.ref)
   }
 
   private var footer: some View {
@@ -166,28 +231,94 @@ private struct PullRequestIcon: View {
   }
 }
 
-/// Folds and unfolds a shelf at the bottom of the list.
+extension UTType {
+  /// A thread on its way to another place in the sidebar.
+  static let sidebarThread = UTType(exportedAs: "no.okal.o2code.thread")
+}
+
+/// Lets a thread be dropped on the header of a shelf, which works for empty and folded ones too.
+/// A list ignores SwiftUI's own drop areas on its rows, so this is an AppKit view behind the header.
+private struct DropTarget: ViewModifier {
+  @Environment(AppModel.self) private var model
+  @State private var isTargeted = false
+  let shelf: ThreadSummary.Shelf
+
+  func body(content: Content) -> some View {
+    content
+      .background(.tint.opacity(isTargeted ? 0.25 : 0), in: .rect(cornerRadius: 6))
+      .background(Area(isTargeted: $isTargeted) { if let dragged = model.dragged { model.drop(dragged, on: shelf, at: 0) } })
+  }
+
+  private struct Area: NSViewRepresentable {
+    @Binding var isTargeted: Bool
+    let drop: () -> Void
+
+    func makeNSView(context: Context) -> AreaView { AreaView() }
+
+    func updateNSView(_ view: AreaView, context: Context) {
+      view.target = { isTargeted = $0 }
+      view.drop = drop
+    }
+  }
+
+  final class AreaView: NSView {
+    var target: (Bool) -> Void = { _ in }
+    var drop: () -> Void = {}
+
+    override init(frame: NSRect) {
+      super.init(frame: frame)
+      registerForDraggedTypes([.init(UTType.sidebarThread.identifier)])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draggingEntered(_ drag: any NSDraggingInfo) -> NSDragOperation {
+      target(true)
+      return draggingUpdated(drag)
+    }
+
+    override func draggingUpdated(_ drag: any NSDraggingInfo) -> NSDragOperation {
+      drag.draggingSourceOperationMask.contains(.move) ? .move : .copy
+    }
+
+    override func draggingExited(_ drag: (any NSDraggingInfo)?) { target(false) }
+
+    override func performDragOperation(_ drag: any NSDraggingInfo) -> Bool {
+      target(false)
+      drop()
+      return true
+    }
+  }
+}
+
+/// Names a shelf. Those at the bottom of the list also fold.
 private struct ShelfHeader: View {
   let title: String
-  let count: Int
-  let isOpen: Bool
-  let toggle: () -> Void
+  var count: Int?
+  var isOpen = true
+  var toggle: (() -> Void)?
 
   var body: some View {
-    Button(action: toggle) {
-      HStack(spacing: 8) {
-        Text(title)
-        Rectangle().fill(.separator).frame(height: 1)
-        Text(count, format: .number).monospacedDigit().fontWeight(.regular)
-        Image(systemName: "chevron.right").imageScale(.small).rotationEffect(.degrees(isOpen ? 90 : 0))
-      }
-      .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-      .frame(height: 28)
-      .contentShape(.rect)
+    if let toggle {
+      Button(action: toggle) { label }
+        .buttonStyle(.plain)
+        .selectionDisabled()
+        .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+    } else {
+      label.selectionDisabled().accessibilityAddTraits(.isHeader)
     }
-    .buttonStyle(.plain)
-    .selectionDisabled()
-    .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+  }
+
+  private var label: some View {
+    HStack(spacing: 8) {
+      Text(title)
+      Rectangle().fill(.separator).frame(height: 1)
+      if let count { Text(count, format: .number).monospacedDigit().fontWeight(.regular) }
+      if toggle != nil { Image(systemName: "chevron.right").imageScale(.small).rotationEffect(.degrees(isOpen ? 90 : 0)) }
+    }
+    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+    .frame(height: 28)
+    .contentShape(.rect)
   }
 }
 
@@ -199,7 +330,7 @@ private struct ShelfGap: View {
   @State private var height = 1.0
 
   var body: some View {
-    Probe(height: $height, rows: [content.pinned.count, content.active.count, content.working.count, content.snoozed.count, content.settled.count, model.openShelves.hashValue, model.settledLimit, model.search.hashValue, model.destination.hashValue])
+    Probe(height: $height, rows: [model.dragged.hashValue, content.pinned.count, content.active.count, content.working.count, content.snoozed.count, content.settled.count, model.openShelves.hashValue, model.settledLimit, model.search.hashValue, model.destination.hashValue])
       .frame(height: height)
       .listRowInsets(EdgeInsets())
       .selectionDisabled()

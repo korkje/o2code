@@ -41,6 +41,9 @@ enum Destination: Hashable {
   /// The shelves at the bottom of the sidebar that are unfolded. T3 starts with all of them folded too.
   private(set) var openShelves = Set((UserDefaults.standard.stringArray(forKey: "openShelves") ?? []).compactMap(ThreadSummary.Shelf.init))
   var settledLimit = 10
+  /// The thread being dragged in the sidebar.
+  private(set) var dragged: Ref?
+  private var move: ThreadMove?
 
   private let store: SessionStore
 
@@ -225,6 +228,11 @@ enum Destination: Hashable {
   }
 
   func shelves(now: Date) -> ThreadShelves {
+    let shelves = shelvesOnServer(now: now)
+    return move?.applied(to: shelves) ?? shelves
+  }
+
+  private func shelvesOnServer(now: Date) -> ThreadShelves {
     let threads = servers.filter { serverFilter == nil || $0.id == serverFilter }.flatMap(\.shell.listed)
       .filter { projectFilter == nil || $0.projectRef == projectFilter }
     guard !search.isEmpty else { return ThreadShelves(threads, now: now) }
@@ -241,6 +249,30 @@ enum Destination: Hashable {
     return shelves.pinned + shelves.active + [.working, .snoozed, .settled].flatMap { rows(of: $0, in: shelves) }
   }
 
+  /// Moves a dragged thread, and shows it in its new place while the servers catch up.
+  func drop(_ ref: Ref, on shelf: ThreadSummary.Shelf, at index: Int) {
+    guard move == nil, let thread = server(ref.server)?.shell.listed.first(where: { $0.id == ref.id }) else { return }
+    let now = Date.now
+    let next = ThreadMove(
+      thread, to: shelf, at: index, shown: shelves(now: now),
+      all: ThreadShelves(servers.flatMap(\.shell.listed), now: now), now: now
+    ) { server($0)?.status == .online }
+    guard let next else { return }
+    move = next
+    Task {
+      defer { move = nil }
+      for step in next.steps {
+        guard await perform(step.command, on: server(step.serverId)) else { return }
+      }
+      // The new order arrives apart from the answers. Without this wait the row could jump back for a moment.
+      for _ in 0..<40 {
+        let shelves = shelvesOnServer(now: .now)
+        if next.applied(to: shelves) == shelves { return }
+        try? await Task.sleep(for: .milliseconds(50))
+      }
+    }
+  }
+
   func toggle(_ shelf: ThreadSummary.Shelf) {
     openShelves.formSymmetricDifference([shelf])
     if !Studio.isRunning { UserDefaults.standard.set(openShelves.map(\.rawValue), forKey: "openShelves") }
@@ -252,6 +284,17 @@ enum Destination: Hashable {
     if !search.isEmpty { return threads }
     let limit = !openShelves.contains(shelf) ? 0 : shelf == .settled ? settledLimit : threads.count
     return threads.prefix(limit) + threads.dropFirst(limit).filter { $0.ref == selectedThread?.ref }
+  }
+
+  /// Called when the list starts a drag. Nothing tells when it ends, so this watches the button.
+  func dragStarted(_ ref: Ref) {
+    dragged = ref
+    Task {
+      while NSEvent.pressedMouseButtons & 1 == 1 { try? await Task.sleep(for: .milliseconds(100)) }
+      // The drop itself comes right after the release.
+      try? await Task.sleep(for: .milliseconds(400))
+      if dragged == ref { dragged = nil }
+    }
   }
 
   func step(_ offset: Int) {

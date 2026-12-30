@@ -84,7 +84,7 @@ func thread(_ name: String) throws -> ThreadDetail {
       try row("later", ["snoozedUntil": "2026-07-01T00:00:00Z"]), try row("woken", ["snoozedUntil": "2026-05-01T00:00:00Z", "createdAt": "2025-01-01T00:00:00Z"]),
       try row("child", ["lineage": ["relationshipToParent": "subagent"]]), try row("gone", ["archivedAt": "2026-01-01T00:00:00Z"]),
     ], now: now)
-    #expect(shelves.active.map(\.id) == ["dragged", "moved on", "new", "asks", "old", "woken"])
+    #expect(shelves.active.map(\.id) == ["moved on", "dragged", "new", "asks", "old", "woken"])
     #expect(shelves.working.map(\.id) == ["busy"])
     // As T3 writes them.
     #expect(ThreadSummary.orderKey(Date(timeIntervalSince1970: 0)) == "0zzzzzzzzzzn")
@@ -301,5 +301,86 @@ func thread(_ name: String) throws -> ThreadDetail {
 
   @Test func formatsDurations() {
     #expect([8, 134, 3780].map { Transcript.format(duration: $0) } == ["8s", "2m 14s", "1h 3m"])
+  }
+}
+
+@Suite struct MoveTests {
+  private let now = JSON.parseDate("2026-06-01T00:00:00Z")!
+
+  private func row(_ id: String, _ more: [String: JSON] = [:], server: String = "") throws -> ThreadSummary {
+    var thread = try #require(ThreadSummary(.object(["id": .string(id), "projectId": "p", "createdAt": "2026-01-01T00:00:00Z"].merging(more) { $1 })))
+    thread.serverId = server
+    return thread
+  }
+
+  /// The commands as `type id key`.
+  private func steps(_ move: ThreadMove?) -> [String]? {
+    move?.steps.map { step in
+      let fields = step.command.request().payload
+      return [fields["type"], fields["threadId"], fields["orderKey"]].compactMap { $0?.string }.joined(separator: " ")
+    }
+  }
+
+  @Test func makesKeysLikeT3() {
+    // Answers of T3's own function.
+    #expect(OrderKey.between(nil, nil) == "n")
+    #expect(OrderKey.between("n", nil) == "u")
+    #expect(OrderKey.between("a", nil) == nil)
+    #expect(OrderKey.between("b", "c") == "bn")
+    #expect(OrderKey.between("c", "b") == nil)
+    let order = ["a", "b", "c"]
+    #expect(OrderKey.assign("b", in: order, keys: ["a": "f", "c": "h"], top: nil) { _ in true }.map(\.key) == ["g"])
+    #expect(OrderKey.assign("b", in: order, keys: ["a": "f", "c": "h", "hidden": "g"], top: nil) { _ in true }.map(\.key) == ["gn"])
+    #expect(OrderKey.assign("b", in: order, keys: [:], top: nil) { _ in true }.map(\.id) == order)
+  }
+
+  @Test func movesWithinTheActiveList() throws {
+    let threads = try (1...4).map { try row("\($0)", ["createdAt": .string("2026-01-0\(5 - $0)T00:00:00Z")]) }
+    let shelves = ThreadShelves(threads, now: now)
+    #expect(shelves.active.map(\.id) == ["1", "2", "3", "4"])
+    func move(_ from: Int, _ to: Int) -> ThreadMove? {
+      ThreadMove(shelves.active[from], to: .active, at: to, shown: shelves, all: shelves, now: now) { _ in true }
+    }
+    #expect(move(1, 1) == nil)
+    #expect(move(1, 2) == nil)
+    #expect(try #require(move(0, 3)).applied(to: shelves).active.map(\.id) == ["2", "3", "1", "4"])
+    #expect(try #require(move(3, 0)).applied(to: shelves).active.map(\.id) == ["4", "1", "2", "3"])
+    let last = try #require(move(0, 4))
+    #expect(last.applied(to: shelves).active.map(\.id) == ["2", "3", "4", "1"])
+
+    // Once the server has the key, the order stands on its own.
+    let key = try #require(last.steps.first?.command.request().payload["orderKey"])
+    #expect(last.steps.count == 1)
+    let after = ThreadShelves(Array(threads.dropFirst()) + [try row("1", ["activeOrderKey": key, "activeOrderAt": "2026-06-01T00:00:00Z"])], now: now)
+    #expect(after.active.map(\.id) == ["2", "3", "4", "1"])
+  }
+
+  @Test func movesBetweenShelves() throws {
+    let pinned = try row("pinned", ["pinnedAt": "2026-01-01T00:00:00Z", "pinOrderKey": "n"])
+    let done = try row("done", ["settledOverride": "settled"]), later = try row("later", ["snoozedUntil": "2026-07-01T00:00:00Z"])
+    let busy = try row("busy", ["status": "running", "latestRunId": "r"]), idle = try row("idle")
+    let shelves = ThreadShelves([pinned, done, later, busy, idle], now: now)
+    func move(_ thread: ThreadSummary, _ shelf: ThreadSummary.Shelf, _ index: Int = 0) -> [String]? {
+      steps(ThreadMove(thread, to: shelf, at: index, shown: shelves, all: shelves, now: now) { _ in true })?.map { String($0.split(separator: " 0")[0]) }
+    }
+    #expect(move(idle, .pinned, 1) == ["thread.pin idle u"])
+    #expect(move(idle, .settled) == ["thread.settle idle"])
+    #expect(move(pinned, .active) == ["thread.unpin pinned", "thread.active.reorder pinned"])
+    #expect(move(done, .active, 1) == ["thread.unsettle done", "thread.active.reorder done"])
+    #expect(move(later, .active) == ["thread.unsnooze later", "thread.active.reorder later"])
+    #expect(move(done, .settled) == nil)
+    #expect(move(busy, .pinned) == nil)
+    #expect(move(idle, .working) == nil)
+    #expect(move(idle, .snoozed) == nil)
+  }
+
+  @Test func leavesThreadsOnServersOutOfReachAlone() throws {
+    let threads = [try row("a", server: "here"), try row("b", server: "away"), try row("c", server: "here")]
+    let shelves = ThreadShelves(threads, now: now)
+    func move(_ thread: ThreadSummary, _ index: Int) -> ThreadMove? {
+      ThreadMove(thread, to: .active, at: index, shown: shelves, all: shelves, now: now) { $0 == "here" }
+    }
+    #expect(move(threads[1], 0) == nil)
+    #expect(move(threads[2], 0)?.steps.map(\.serverId) == ["here"])
   }
 }

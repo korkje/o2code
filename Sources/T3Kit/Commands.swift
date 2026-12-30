@@ -20,7 +20,10 @@ public enum Command: Sendable {
   case setPlanning(threadId: String, Bool)
   case rename(threadId: String, String)
   case settle(threadId: String), unsettle(threadId: String)
-  case pin(threadId: String), unpin(threadId: String)
+  /// `key` is the place among the pinned threads.
+  case pin(threadId: String, key: String? = nil), unpin(threadId: String)
+  case reorderPinned(threadId: String, key: String), reorderActive(threadId: String, key: String)
+  case unsnooze(threadId: String)
   case archive(threadId: String), unarchive(threadId: String)
   case visit(threadId: String), markUnread(threadId: String)
 
@@ -56,7 +59,10 @@ public enum Command: Sendable {
     case .rename(let id, let title): fields = command("thread.metadata.update", id, ["title": .string(title)])
     case .settle(let id): fields = command("thread.settle", id)
     case .unsettle(let id): fields = command("thread.unsettle", id, ["reason": "user"])
-    case .pin(let id): fields = command("thread.pin", id)
+    case .pin(let id, let key): fields = command("thread.pin", id, key.map { ["orderKey": .string($0)] } ?? [:])
+    case .reorderPinned(let id, let key): fields = command("thread.pin.reorder", id, ["orderKey": .string(key)])
+    case .reorderActive(let id, let key): fields = command("thread.active.reorder", id, ["orderKey": .string(key)])
+    case .unsnooze(let id): fields = command("thread.unsnooze", id, ["reason": "user"])
     case .unpin(let id): fields = command("thread.unpin", id)
     case .archive(let id): fields = command("thread.archive", id)
     case .unarchive(let id): fields = command("thread.unarchive", id)

@@ -51,6 +51,16 @@ struct Studio {
     case "click":
       let numbers = value.split(separator: "x").compactMap { Double($0) }
       click(NSPoint(x: numbers[0], y: window.frame.height - numbers[1]), in: window)
+    case "drag":
+      let numbers = value.split { "x>".contains($0) }.compactMap { Double($0) }
+      let height = window.frame.height
+      let answer = await FakeDrag.run(
+        from: NSPoint(x: numbers[0], y: height - numbers[1]), to: NSPoint(x: numbers[2], y: height - numbers[3]), in: window,
+        midway: { shoot(window, to: ".dev/shots/drag.png") })
+      print("drag:", answer)
+    case "order":
+      let shelves = model.shelves(now: .now)
+      print("[\(value)]", ThreadSummary.Shelf.allCases.map { shelf in "\(shelf): " + shelves[shelf].map { String($0.title.prefix(9)) }.joined(separator: ", ") }.joined(separator: " | "), "| problem", model.problem ?? "none")
     case "focus": print("focus:", window.firstResponder.map { String(describing: type(of: $0)) } ?? "none")
     case "shot": shoot(window, to: value)
     case "pair": do { try await model.pair(link: value) } catch { print("pairing failed:", error.localizedDescription) }
@@ -180,4 +190,81 @@ extension Studio {
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time)
     return Double(time.tv_sec) + Double(time.tv_nsec) / 1e9
   }
+}
+
+/// A drag without the pointer: it asks the list for the row's contents and offers them to the view
+/// under the end point, with the same calls the system makes.
+private final class FakeDrag: NSObject, @preconcurrency NSDraggingInfo {
+  let window: NSWindow
+  let draggingPasteboard = NSPasteboard(name: .init("no.okal.o2code.studio"))
+  var draggingLocation: NSPoint
+
+  init(window: NSWindow, at point: NSPoint) {
+    self.window = window
+    draggingLocation = point
+  }
+
+  static func run(from: NSPoint, to: NSPoint, in window: NSWindow, midway: () -> Void) async -> String {
+    var view = window.contentView?.superview?.hitTest(from)
+    while let next = view, !(next is NSOutlineView) { view = next.superview }
+    guard let list = view as? NSOutlineView else { return "no list there" }
+    let row = list.row(at: list.convert(from, from: nil))
+    guard row >= 0, let item = list.item(atRow: row) else { return "no row there" }
+    guard let writer = list.dataSource?.outlineView?(list, pasteboardWriterForItem: item) else { return "row can't be dragged" }
+    let drag = FakeDrag(window: window, at: from)
+    drag.draggingPasteboard.clearContents()
+    drag.draggingPasteboard.writeObjects([writer])
+    drag.source = list
+    // The places to drop appear now, and the rows move.
+    try? await Task.sleep(for: .milliseconds(200))
+    drag.draggingLocation = to
+    let types = Set(drag.draggingPasteboard.types ?? [])
+    /// The innermost view that takes such a drag, as the system would find it.
+    func taker(_ view: NSView) -> NSView? {
+      guard !view.isHidden, view.bounds.contains(view.convert(to, from: nil)) else { return nil }
+      for child in view.subviews.reversed() { if let found = taker(child) { return found } }
+      return types.isDisjoint(with: view.registeredDraggedTypes) ? nil : view
+    }
+    guard let target = window.contentView?.superview.flatMap(taker) else { return "nothing takes it there" }
+    let name = String(describing: type(of: target))
+    _ = target.draggingEntered(drag)
+    if ProcessInfo.processInfo.environment["O2_SCAN"] != nil {
+      // Where between two rows the list would take it.
+      var line = ""
+      for step in 0..<70 {
+        drag.draggingLocation = NSPoint(x: to.x, y: to.y - Double(step) * 2)
+        line += target.draggingUpdated(drag).isEmpty ? "." : "#"
+      }
+      print("scan:", line)
+      drag.draggingLocation = to
+    }
+    let operation = target.draggingUpdated(drag)
+    try? await Task.sleep(for: .milliseconds(100))
+    midway()
+    guard !operation.isEmpty else {
+      target.draggingExited(drag)
+      return "refused by \(name)"
+    }
+    guard target.prepareForDragOperation(drag), target.performDragOperation(drag) else { return "not performed by \(name)" }
+    target.concludeDragOperation(drag)
+    return "dropped on \(name)"
+  }
+
+  var source: Any?
+  var draggingSource: Any? { source }
+  var draggingDestinationWindow: NSWindow? { window }
+  var draggingSourceOperationMask: NSDragOperation { [.move, .copy, .generic] }
+  var draggedImageLocation: NSPoint { draggingLocation }
+  var draggedImage: NSImage? { nil }
+  var draggingSequenceNumber: Int { 1 }
+  var draggingFormation = NSDraggingFormation.default
+  var animatesToDestination = false
+  var numberOfValidItemsForDrop = 1
+  var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+  func slideDraggedImage(to screenPoint: NSPoint) {}
+  func resetSpringLoading() {}
+  func enumerateDraggingItems(
+    options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+    using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
+  ) {}
 }
