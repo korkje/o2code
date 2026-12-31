@@ -16,8 +16,11 @@ shift 2
 if [ "$name" = Composer ]; then export O2_ONLY=Composer; else export O2_ONLY="$name,Composer"; fi
 scratch=".build/features/$name"
 data=".dev/$name"
-port=$((4800 + $(ls Sources/Features | grep -nx "$name" | cut -d: -f1)))
-[ -f "$data/port" ] && port=$(cat "$data/port")
+# A part keeps its first port. A new one takes the next that no other part has.
+if [ -f "$data/port" ]; then port=$(cat "$data/port"); else
+  port=4801
+  while cat .dev/*/port 2>/dev/null | grep -qx "$port"; do port=$((port + 1)); done
+fi
 # Calls that act on real accounts or cost money. The app and the probe refuse them under this script.
 block=$(for m in comment replyToThread requestReviewers runAction setFilesViewed setLabels setReaction setThreadResolution submitReview update updateComment generateReviewGuide; do printf 'pullRequests.%s,' $m; done)
 block+=$(for m in comment create react setState update; do printf 'issues.%s,' $m; done)
