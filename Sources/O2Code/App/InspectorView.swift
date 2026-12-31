@@ -13,8 +13,8 @@ struct InspectorView: View {
             HStack(spacing: 4) { ForEach(model.panels.open) { tab($0) } }
           }
           .scrollIndicators(.never)
-          .onGeometryChange(for: Double.self) { $0.size.width } action: { _ in tabs.scrollTo(model.panels.selectedId) }
-          .onChange(of: model.panels.selectedId) { tabs.scrollTo(model.panels.selectedId) }
+          .onGeometryChange(for: Double.self) { $0.size.width } action: { _ in reveal(tabs) }
+          .onChange(of: [model.panels.selectedId, model.panels.selected?.title]) { reveal(tabs) }
         }
         Menu("New Tab", systemImage: "plus") {
           ForEach([Panel.Kind.changes, .files, .terminal, .browser, .subagents], id: \.self) { kind in
@@ -35,6 +35,11 @@ struct InspectorView: View {
       // Whatever a tab has to show, the tabs stay at the top.
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+  }
+
+  /// A moment later, when a tab that is new or has a new name has its place.
+  private func reveal(_ tabs: ScrollViewProxy) {
+    DispatchQueue.main.async { if let id = model.panels.selectedId { tabs.scrollTo(id) } }
   }
 
   private func tab(_ panel: Panel) -> some View {

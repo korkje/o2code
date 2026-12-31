@@ -80,7 +80,7 @@ struct ChangesRow: View {
         Label("Changes", systemImage: "plus.forwardslash.minus").fixedSize()
         if let base = model.git?.base { Text("vs \(base)").foregroundStyle(.secondary).lineLimit(1) }
         Spacer(minLength: 4)
-        if let git = model.git { Counts(added: git.added, removed: git.removed).fixedSize() }
+        if let git = model.git, git.added + git.removed > 0 { Counts(added: git.added, removed: git.removed).fixedSize() }
       }
       .contentShape(.rect)
     }

@@ -257,8 +257,12 @@ import T3Kit
     set { if let destination { panelSets[destination] = newValue } }
   }
 
+  /// The tab last asked for, which may take the keyboard. One that only came back with its thread may not.
+  @ObservationIgnored package var askedFor: Panel.ID?
+
   /// Opens a tab on the right, or brings it forward when it is open already.
   package func show(_ panel: Panel) {
+    askedFor = panel.id
     if let index = panels.open.firstIndex(where: { $0.id == panel.id }) { panels.open[index] = panel } else { panels.open.append(panel) }
     panels.selectedId = panel.id
     showsInspector = true

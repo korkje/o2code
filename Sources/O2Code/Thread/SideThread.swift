@@ -55,7 +55,7 @@ struct SideThreadView: View {
         RequestCard(threadId: thread.id.id, request: request, waiting: thread.pending.count - 1).id(request.id)
       }
       if summary?.isSideChat == true || (isAlone && summary?.isChild == false) {
-        SideReply(thread: thread, prompt: isAlone ? "Reply" : "Ask on the side")
+        SideReply(thread: thread, isAlone: isAlone)
       }
     }
     .padding(12)
@@ -66,7 +66,8 @@ struct SideThreadView: View {
 private struct SideReply: View {
   @Environment(AppModel.self) private var model
   let thread: ThreadModel
-  let prompt: String
+  let isAlone: Bool
+  private var prompt: String { isAlone ? "Reply" : "Ask on the side" }
   @State private var isSending = false
   @State private var keyFound: String?
   @FocusState private var isFocused: Bool
@@ -96,7 +97,13 @@ private struct SideReply: View {
     }
     .padding(.horizontal, 14).padding(.vertical, 10)
     .glassEffect(.regular, in: .rect(cornerRadius: 18))
-    .onAppear { isFocused = true }
+    .task {
+      guard isAlone || model.askedFor == Panel(.thread, thread.id.id).id else { return }
+      model.askedFor = nil
+      // The panel may still be sliding in, and a field takes the keyboard only once it is in the window.
+      try? await Task.sleep(for: .milliseconds(100))
+      isFocused = true
+    }
     // This field can't keep a key out of the chat, so it asks. The message box can.
     .alert("Send a Key in the Chat?", isPresented: .init(get: { keyFound != nil }, set: { if !$0 { keyFound = nil } }), presenting: keyFound) { _ in
       Button("Send Anyway", role: .destructive) { send(evenKeys: true) }
