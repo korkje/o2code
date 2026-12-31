@@ -9,9 +9,9 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Part | What it takes | State |
 | --- | --- | --- |
 | Read a thread | Markdown, tables, commands with output, any length, live | ✅ |
-| Richer messages | Syntax colours, images and video, file links that open here, Mermaid, math, copy buttons, find in thread, minimap | ⬜ |
-| Turn details | Plan card with Implement, task list, subagents and their timelines, file reads and searches, errors and limits with Resume | ⬜ |
-| Rewind and fork | Edit an earlier message, revert files, fork from a response, side chats | ⬜ |
+| Richer messages | ✅ Pictures, copy buttons, find in thread. Left: syntax colours, video, file links that open here, Mermaid, math, minimap | 🔨 |
+| Turn details | Plan card with Implement, task list, subagents and their timelines, file reads and searches, errors and limits with Resume | ✅ |
+| Rewind and fork | Edit an earlier message, revert files, fork from a response, side chats | ✅ |
 | Message box | Files and images, `/` commands, `$` skills, `@` files, threads, projects and models, `#` pull requests, quotes, prompt history, stash, edit what is queued, follow-up setting | 🔨 |
 | Models | Picker with search, favourites, options, limits; several models at once | 🔨 |
 | Start of a thread | Machine, base branch, earlier worktree, no project, in the background | 🔨 |
@@ -34,12 +34,12 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Part | What it takes | State |
 | --- | --- | --- |
 | Thread list | Order, pins, Working, Snoozed, Settled, dragging, T3's project icons | ✅ |
-| More for the list | Rename, snooze with choices, undo, select several, titles written anew, hover card, linked pull requests, drag onto the message box | ⬜ |
+| More for the list | ✅ Rename, snooze with choices, undo, select several, titles written anew. Left: hover card, linked pull requests, drag onto the message box | 🔨 |
 | Grouping | By project, and thread groups (both beta in T3) | ⬜ |
-| Command palette | Commands, threads by content, projects, files (⌘K, ⌘P, ⇧⌘F) | ⬜ |
-| Shortcuts | T3's defaults, and the person's own from T3's settings | ⬜ |
-| Notifications | Finished, needs an answer; badge on the Dock icon | ⬜ |
-| Windows | Thread in a window of its own, back and forward | ⬜ |
+| Command palette | Commands, threads by content, projects, files (⌘K, ⌘P, ⇧⌘F) | ✅ |
+| Shortcuts | T3's defaults, and the person's own from T3's settings | ✅ |
+| Notifications | Finished, needs an answer; badge on the Dock icon | ✅ |
+| Windows | Thread in a window of its own, back and forward | ✅ |
 
 ## 4. Looking after it
 

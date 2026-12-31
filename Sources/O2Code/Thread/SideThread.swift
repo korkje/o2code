@@ -6,8 +6,13 @@ import T3Kit
 struct SideThreadView: View {
   @Environment(AppModel.self) private var model
   @State private var thread: ThreadModel
+  /// In a window of its own rather than beside another thread.
+  private let isAlone: Bool
 
-  init(ref: Ref) { _thread = State(initialValue: ThreadModel(id: ref)) }
+  init(ref: Ref, isAlone: Bool = false) {
+    _thread = State(initialValue: ThreadModel(id: ref))
+    self.isAlone = isAlone
+  }
 
   private var server: Server? { model.server(thread.id.server) }
   private var summary: ThreadSummary? { server?.shell.threads[thread.id.id] }
@@ -25,7 +30,7 @@ struct SideThreadView: View {
       }
       .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
       .background(Color(nsColor: .textBackgroundColor))
-      .safeAreaInset(edge: .top, spacing: 0) { header }
+      .safeAreaInset(edge: .top, spacing: 0) { if !isAlone { header } }
       .task(id: server?.connection.map(ObjectIdentifier.init)) { if let connection = server?.connection { thread.attach(connection) } }
       .onDisappear { thread.detach() }
   }
@@ -49,7 +54,9 @@ struct SideThreadView: View {
       ForEach(thread.pending.prefix(1)) { request in
         RequestCard(threadId: thread.id.id, request: request, waiting: thread.pending.count - 1).id(request.id)
       }
-      if summary?.isSideChat == true { SideReply(thread: thread) }
+      if summary?.isSideChat == true || (isAlone && summary?.isChild == false) {
+        SideReply(thread: thread, prompt: isAlone ? "Reply" : "Ask on the side")
+      }
     }
     .padding(12)
   }
@@ -59,6 +66,7 @@ struct SideThreadView: View {
 private struct SideReply: View {
   @Environment(AppModel.self) private var model
   let thread: ThreadModel
+  let prompt: String
   @State private var isSending = false
   @FocusState private var isFocused: Bool
 
@@ -75,7 +83,7 @@ private struct SideReply: View {
         .font(.callout)
       }
       HStack(alignment: .bottom, spacing: 8) {
-        TextField("Ask on the side", text: .init(get: { draft.text }, set: { text in model.setSideDraft(thread.id) { $0.text = text } }), axis: .vertical)
+        TextField(prompt, text: .init(get: { draft.text }, set: { text in model.setSideDraft(thread.id) { $0.text = text } }), axis: .vertical)
           .textFieldStyle(.plain).lineLimit(1...8).focused($isFocused).onSubmit(send)
         if let run = thread.detail.activeRun, draft.isEmpty {
           Button("Stop", systemImage: "stop.fill") { model.run(.stop(threadId: thread.id.id), on: model.server(thread.id.server)) }.id(run.id)

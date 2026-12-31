@@ -56,6 +56,14 @@ struct Studio {
     case "inspector": model.showsInspector.toggle()
     case "draft": model.draft = value
     case "send": await model.send()
+    case "popout-shot":
+      if let window = NSApp.windows.first(where: ThreadWindow.isOne) { shoot(window, to: value) } else { print("no thread window") }
+    case "popout-close": NSApp.windows.first(where: ThreadWindow.isOne)?.close()
+    case "find":
+      ThreadFind.front?.show()
+      ThreadFind.front?.query = value
+      print("find", ThreadFind.front.map { "\($0.index + 1) of \($0.matches.count)" } ?? "no thread")
+    case "find-step": ThreadFind.front?.step(Int(value) ?? 1)
     case "transcript": window.contentView?.first(TranscriptTextView.self)?.studio(value)
     case "click", "cmd-click", "shift-click", "double-click", "hover":
       let numbers = value.split(separator: "x").compactMap { Double($0) }

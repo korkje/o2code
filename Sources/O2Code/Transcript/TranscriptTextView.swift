@@ -42,8 +42,6 @@ final class TranscriptTextView: NSTextView {
     view.textContainerInset = NSSize(width: 0, height: 16)
     view.autoresizingMask = .width
     view.isVerticallyResizable = false
-    view.usesFindBar = true
-    view.isIncrementalSearchingEnabled = true
     // Links keep the colours they are drawn with.
     view.linkTextAttributes = [.cursor: NSCursor.pointingHand]
     view.setAccessibilityLabel("Transcript")
@@ -79,6 +77,12 @@ final class TranscriptTextView: NSTextView {
   func top(ofCharacter index: Int) -> Double {
     guard let layoutManager, index < layoutManager.numberOfGlyphs else { return 0 }
     return layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: index), effectiveRange: nil).minY + textContainerInset.height
+  }
+
+  var firstVisibleCharacter: Int {
+    guard let layoutManager, let textContainer, let scroll = enclosingScrollView else { return 0 }
+    let top = scroll.contentView.bounds.minY + scroll.contentInsets.top - textContainerInset.height
+    return layoutManager.characterIndexForGlyph(at: layoutManager.glyphIndex(for: NSPoint(x: 0, y: top), in: textContainer))
   }
 
   /// Copies text only: the reading colours and sizes would look wrong anywhere else.

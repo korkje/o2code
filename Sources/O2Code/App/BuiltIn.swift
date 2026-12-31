@@ -48,6 +48,7 @@ enum BuiltIn: FeatureModule {
     },
     AppCommand("thread.stop", "Stop", symbol: "stop.fill", menu: .thread, shortcut: .init("."), isAvailable: { $0.openThread?.detail.activeRun != nil }) { $0.stop() },
     AppCommand("thread.sideChat", "New Side Chat", symbol: "plus.bubble", menu: .thread, isAvailable: { $0.selectedThread?.isChild == false }) { $0.startSideChat() },
+    AppCommand("thread.popout", "Open in New Window", symbol: "macwindow.badge.plus", menu: .thread, isAvailable: hasThread) { model in if let thread = model.selectedThread { ThreadWindow.show(thread.ref, model) } },
     AppCommand("thread.pin", title: { $0.chosenThreads.contains { $0.pinnedAt == nil } ? "Pin" : "Unpin" }, symbol: "pin", menu: .thread, group: 1, shortcut: .init("p", [.command, .shift]), isAvailable: hasThread) { $0.togglePin($0.chosen) },
     AppCommand("thread.settle", title: { $0.chosenThreads.contains { !$0.isSettled } ? "Settle" : "Move Back to Active" }, symbol: "checkmark.circle", menu: .thread, group: 1, shortcut: .init("s", [.command, .shift]), isAvailable: hasThread) { $0.toggleSettled($0.chosen) },
     AppCommand("thread.snooze", "Snooze…", symbol: "moon.zzz", menu: .thread, group: 1, isAvailable: hasThread) { $0.snoozing = $0.chosen },

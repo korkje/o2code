@@ -27,6 +27,7 @@ struct ThreadMenu: View {
     if threads.contains(where: \.canBeUnread) { Button("Mark as Unread", systemImage: "circle.badge") { model.markUnread(refs) } }
     Divider()
     if let ref = refs.first, refs.count == 1 { Button("Rename…", systemImage: "pencil") { model.renaming = ref } }
+    if let ref = refs.first, refs.count == 1 { Button("Open in New Window", systemImage: "macwindow.badge.plus") { ThreadWindow.show(ref, model) } }
     Button("Regenerate Title", systemImage: "sparkles") { model.regenerateTitle(refs) }.disabled(threads.contains(where: \.isRetitling))
     Divider()
     Button("Copy Link", systemImage: "link") { model.copyLink(refs) }

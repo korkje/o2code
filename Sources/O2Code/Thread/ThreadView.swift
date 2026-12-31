@@ -5,20 +5,24 @@ import T3Kit
 struct ThreadView: View {
   @Environment(AppModel.self) private var model
   let thread: ThreadModel
+  @State private var find = ThreadFind()
 
   var body: some View {
     GeometryReader { outer in
       let reserve = Column.reserve(for: outer.size.width, showsDetails: model.showsDetails)
       GeometryReader { inner in
-        TranscriptView(thread: thread, insets: inner.safeAreaInsets, reserve: reserve)
+        TranscriptView(thread: thread, insets: inner.safeAreaInsets, reserve: reserve, find: find)
           .ignoresSafeArea(edges: .vertical)
       }
       .safeAreaInset(edge: .bottom, spacing: 0) { bottom.padding(.trailing, reserve).background { fade } }
       .overlay(alignment: .topTrailing) {
-        if reserve > 0, let summary = model.selectedThread {
-          DetailsCard(thread: summary).frame(width: Column.card).padding([.top, .trailing], 16)
+        VStack(spacing: 10) {
+          if find.isShown { ThreadFindBar(find: find) }
+          if reserve > 0, let summary = model.selectedThread { DetailsCard(thread: summary) }
         }
+        .frame(width: Column.card).padding([.top, .trailing], 16)
       }
+      .onAppear { ThreadFind.front = find }
       .overlay {
         if let error = thread.error {
           ContentUnavailableView("Couldn’t Open This Thread", systemImage: "exclamationmark.triangle", description: Text(error))

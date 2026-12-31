@@ -9,8 +9,9 @@ struct TranscriptView: NSViewRepresentable {
   let thread: ThreadModel
   let insets: EdgeInsets
   let reserve: Double
+  var find: ThreadFind?
 
-  func makeCoordinator() -> Coordinator { Coordinator(thread: thread, model: model) }
+  func makeCoordinator() -> Coordinator { Coordinator(thread: thread, model: model, find: find) }
 
   func makeNSView(context: Context) -> NSScrollView { context.coordinator.scroll }
 
@@ -25,6 +26,7 @@ struct TranscriptView: NSViewRepresentable {
     private let text: TranscriptTextView
     private let thread: ThreadModel
     private let model: AppModel
+    private let find: ThreadFind?
     private let renderer = BlockRenderer()
 
     private var pieces: [Piece] = []
@@ -37,8 +39,9 @@ struct TranscriptView: NSViewRepresentable {
     private var reserve = 0.0
     private var followsEnd = true
 
-    init(thread: ThreadModel, model: AppModel) {
+    init(thread: ThreadModel, model: AppModel, find: ThreadFind?) {
       self.thread = thread
+      self.find = find
       self.model = model
       text = TranscriptTextView.make()
       super.init()
@@ -50,6 +53,15 @@ struct TranscriptView: NSViewRepresentable {
       }
       text.canAskAside = { [weak self] in self?.model.selectedThread?.isChild == false && self?.model.selectedThread?.ref == self?.thread.id }
       text.owner = { [weak self] in self?.owner(of: $0) }
+      find?.text = text
+      find?.reveal = { [weak self] in self?.reveal($0) }
+      find?.loadAll = { [weak self] in
+        while let self, self.find?.isShown == true, self.thread.detail.olderCursor != nil, self.thread.error == nil {
+          let before = self.thread.detail.olderCursor
+          await self.thread.loadOlder()
+          if self.thread.detail.olderCursor == before { return }
+        }
+      }
       scroll.documentView = text
       scroll.drawsBackground = false
       scroll.hasVerticalScroller = true
@@ -166,6 +178,7 @@ struct TranscriptView: NSViewRepresentable {
       storage.endEditing()
       pieces = next
       text.fit()
+      Task { [find] in find?.refresh() }
 
       if follow {
         scrollToEnd()
@@ -182,6 +195,16 @@ struct TranscriptView: NSViewRepresentable {
     }
 
     private func scrollToEnd() { move(to: end) }
+
+    /// Puts a place in the middle, unless it is well in view already.
+    private func reveal(_ range: NSRange) {
+      let y = text.top(ofCharacter: range.location)
+      let (top, height) = (scroll.contentView.bounds.minY + scroll.contentInsets.top, scroll.contentView.bounds.height - scroll.contentInsets.top - scroll.contentInsets.bottom)
+      if y > top + 50, y < top + height - 40 { return }
+      let target = min(end, max(-scroll.contentInsets.top, y - scroll.contentInsets.top - height / 2))
+      move(to: target)
+      followsEnd = target >= end - 30
+    }
 
     private func move(to y: Double) {
       isMoving = true
@@ -215,6 +238,11 @@ struct TranscriptView: NSViewRepresentable {
         return true
       }
       let entry = thread.detail.entries.last { $0.id == action.value }
+      // These show something beside the thread, which only the main window has room for.
+      if [.diff, .edit, .thread, .implementElsewhere].contains(action.kind), view.window.map(ThreadWindow.isOne) == true {
+        model.destination = .thread(thread.id)
+        NSApp.windows.first { $0.frameAutosaveName == "main" }?.makeKeyAndOrderFront(nil)
+      }
       switch action.kind {
       case .toggle: toggle(action.value)
       case .diff: if let turn = Int(action.value) { model.show(.changes(threadId: thread.id.id, turn: turn)) }
