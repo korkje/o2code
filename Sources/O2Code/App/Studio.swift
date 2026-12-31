@@ -106,6 +106,22 @@ struct Studio {
       if name == "hover" { hover(point, in: window) } else {
         click(point, in: window, modifiers: name == "cmd-click" ? .command : name == "shift-click" ? .shift : [], count: name == "double-click" ? 2 : 1)
       }
+    // The card of the nth thread in the sidebar, as when the pointer rests on it.
+    case "card":
+      func all(_ view: NSView) -> [CardOnHover.Anchor] { (view as? CardOnHover.Anchor).map { [$0] } ?? view.subviews.flatMap(all) }
+      let anchors = window.contentView.map(all)?.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY } ?? []
+      anchors[safe: (Int(value) ?? 1) - 1]?.studio()
+      try? await Task.sleep(for: .seconds(1))
+    // Lets go of a file over the nth thread.
+    case "drop-file":
+      let parts = value.split(separator: "=", maxSplits: 1).map(String.init)
+      func all(_ view: NSView) -> [DropArea.AreaView] { (view as? DropArea.AreaView).map { [$0] } ?? view.subviews.flatMap(all) }
+      let areas = (window.contentView.map(all) ?? []).filter { $0.registeredDraggedTypes.contains(.fileURL) }
+        .sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
+      let board = NSPasteboard.withUniqueName()
+      defer { board.releaseGlobally() }
+      board.writeObjects([URL(filePath: parts[1]).absoluteURL as NSURL])
+      areas[safe: (Int(parts[0]) ?? 1) - 1]?.drop(board)
     case "type-text": (window.firstResponder as? NSTextView)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
     case "rename": if let ref = model.selectedThread?.ref { model.rename(ref, to: value) }
     case "picked": print("[\(value)] picked", model.picked.count, "| open", model.selectedThread?.title ?? "none", "| undo", model.undoNotice?.summary ?? "none", "| renaming", model.renaming != nil)
@@ -175,6 +191,10 @@ struct Studio {
         "| running", thread?.detail.activeRun != nil, "| draft", model.draft.debugDescription, "| problem", model.problem ?? "none", "| last", last)
     case "this-mac": do { try await model.connectThisMac() } catch { print("connecting failed:", error.localizedDescription) }
     case "settings": model.destination = .settings
+    // Sets one of this Mac's choices, such as chatWidth=wide.
+    case "choose":
+      let parts = value.split(separator: "=", maxSplits: 1).map(String.init)
+      Choices.shared[parts[0]] = (try? JSON.parse(parts[1])) ?? JSON(parts[1])
     case "leave": model.leavePage()
     case "shelf": ThreadSummary.Shelf(rawValue: value).map(model.toggle)
     case "settle":

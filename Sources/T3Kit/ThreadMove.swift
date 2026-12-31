@@ -46,9 +46,10 @@ public struct ThreadMove: Sendable {
       guard order != old else { return nil }
 
       let everything = ThreadSummary.Shelf.allCases.flatMap { all[$0] }
+      let active = Set(all.active.map(\.row))
       var keys: [Row: String] = [:]
       for other in everything {
-        keys[other.row] = shelf == .pinned ? other.pinOrder : other.shelf(at: now) == .active ? other.activeKey : other.activeOrder
+        keys[other.row] = shelf == .pinned ? other.pinOrder : active.contains(other.row) ? other.activeKey : other.activeOrder
       }
       func writable(_ row: Row) -> Bool { canWrite(row.serverId) }
       let changes = OrderKey.assign(

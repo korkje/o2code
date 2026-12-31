@@ -2,15 +2,14 @@ import O2Core
 import SwiftUI
 import T3Kit
 
-/// Follow-ups, and what new threads start with.
+/// Writing, reading, and what new threads start with.
 struct ChatPane: View {
   var body: some View {
     Pane { servers in
       let targets = servers.targets
       Page {
-        Section("Follow-Ups") {
-          FollowUps()
-        }
+        Section { MessageBoxRows(); FollowUps() } header: { Text("Message Box") } footer: { Text("Kept on this Mac.") }.jumpSection("writing-messages")
+        Section { ReadingRows() } header: { Text("Reading") } footer: { Text("Kept on this Mac.") }.jumpSection("reading")
         Section {
           NewThreadRows(targets: targets)
           ModelSetting(
@@ -55,7 +54,7 @@ private struct FollowUps: View {
       Text("Steer").tag("steer")
     } label: {
       Text("Follow-up behavior")
-      Text("Queue follow-ups while the agent runs, or steer the current run. Press ⌘↩ to do the opposite for one message.")
+      Text("Queue follow-ups while the agent runs, or steer the current run. \(Choices.shared.sendKey == .command ? "⇧⌘Return" : "⌘Return") does the opposite for one message.")
     }
     .pickerStyle(.segmented)
     .id("followUpBehavior")

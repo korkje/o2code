@@ -11,6 +11,8 @@ struct PromptField: NSViewRepresentable {
   let prompt: String
   let onSend: () -> Void
 
+  private static var font: NSFont { .systemFont(ofSize: Choices.shared.textSize - 1) }
+
   func makeCoordinator() -> Coordinator { Coordinator(self) }
 
   func makeNSView(context: Context) -> NSScrollView {
@@ -18,7 +20,7 @@ struct PromptField: NSViewRepresentable {
     field.delegate = context.coordinator
     field.registerForDraggedTypes([.fileURL, .png, .tiff, .string])
     field.layoutManager?.allowsNonContiguousLayout = true
-    field.font = .preferredFont(forTextStyle: .body)
+    field.font = Self.font
     field.drawsBackground = false
     field.isRichText = false
     field.allowsUndo = true
@@ -63,11 +65,12 @@ struct PromptField: NSViewRepresentable {
       }
     }
     field.prompt = prompt
+    if field.font != Self.font { field.font = Self.font }
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
     guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-    let font = NSFont.preferredFont(forTextStyle: .body)
+    let font = Self.font
     let line = ceil(font.ascender - font.descender + font.leading)
     // A trailing newline needs a line of its own, which measuring only gives with a character on it.
     if text.utf16.count > 3000 { return CGSize(width: width, height: line * 12) }
@@ -117,6 +120,7 @@ struct PromptField: NSViewRepresentable {
     func textView(_ field: NSTextView, doCommandBy command: Selector) -> Bool {
       guard command == #selector(NSResponder.insertNewline) else { return false }
       if NSApp.currentEvent?.modifierFlags.contains(.shift) == true { return false }
+      if Choices.shared.sendNeedsCommand(field.string), (field as? PromptTextView)?.popover.isShown != true { return false }
       if field.hasMarkedText() { return false }
       if let editor = field as? PromptTextView, editor.popover.isShown && !editor.suggestions.items.isEmpty {
         editor.choose(editor.suggestions.selected)

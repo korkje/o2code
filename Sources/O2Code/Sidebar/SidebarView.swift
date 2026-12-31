@@ -168,6 +168,7 @@ struct SidebarView: View {
       thread: thread, shelf: shelf, project: project, picture: model.picture(of: project), agent: server?.agent(thread.model?.agentId),
       machine: model.servers.count > 1 && server?.isThisMac != true ? server?.name : nil, now: now)
       .background(CalmSelection())
+      .modifier(FileTarget(thread: thread.ref))
       .itemProvider {
         // A busy thread has no place of its own to move, and search results have no order.
         guard shelf != .working, model.search.isEmpty, model.renaming == nil else { return nil }
@@ -251,8 +252,11 @@ private struct BarButtonStyle: ButtonStyle {
 }
 
 /// The sign everyone knows from GitHub, which SF Symbols lacks: a branch with an arrow back to the other.
-private struct PullRequestIcon: View {
+struct PullRequestIcon: View {
+  var size = 16.0
+
   var body: some View {
+    let scale = size / 16
     Path { path in
       for center in [CGPoint(x: 3, y: 3), CGPoint(x: 3, y: 13), CGPoint(x: 12, y: 13)] {
         path.addEllipse(in: CGRect(x: center.x - 2, y: center.y - 2, width: 4, height: 4))
@@ -267,8 +271,9 @@ private struct PullRequestIcon: View {
       path.addLine(to: CGPoint(x: 6.8, y: 3))
       path.addLine(to: CGPoint(x: 9, y: 5.2))
     }
-    .stroke(style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
-    .frame(width: 15, height: 16)
+    .applying(CGAffineTransform(scaleX: scale, y: scale))
+    .stroke(style: StrokeStyle(lineWidth: max(1, 1.3 * scale), lineCap: .round, lineJoin: .round))
+    .frame(width: 15 * scale, height: size)
   }
 }
 
@@ -287,48 +292,65 @@ private struct DropTarget: ViewModifier {
   func body(content: Content) -> some View {
     content
       .background(.tint.opacity(isTargeted ? 0.25 : 0), in: .rect(cornerRadius: 6))
-      .background(Area(isTargeted: $isTargeted) { if let dragged = model.dragged { model.drop(dragged, on: shelf, at: 0) } })
+      .background(DropArea(type: .init(UTType.sidebarThread.identifier), isTargeted: $isTargeted) { _ in
+        if let dragged = model.dragged { model.drop(dragged, on: shelf, at: 0) }
+      })
+  }
+}
+
+/// Lets files be dropped on a thread, which opens it with them in its message box.
+private struct FileTarget: ViewModifier {
+  @Environment(AppModel.self) private var model
+  @State private var isTargeted = false
+  let thread: Ref
+
+  func body(content: Content) -> some View {
+    content
+      .background(.tint.opacity(isTargeted ? 0.25 : 0), in: .rect(cornerRadius: 6))
+      .background(DropArea(type: .fileURL, isTargeted: $isTargeted) { board in
+        let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        model.destination = .thread(thread)
+        for file in files { Extensions.app.attachFile?(file, model) }
+      })
+  }
+}
+
+struct DropArea: NSViewRepresentable {
+  let type: NSPasteboard.PasteboardType
+  @Binding var isTargeted: Bool
+  let drop: (NSPasteboard) -> Void
+
+  func makeNSView(context: Context) -> AreaView {
+    let view = AreaView()
+    view.registerForDraggedTypes([type])
+    return view
   }
 
-  private struct Area: NSViewRepresentable {
-    @Binding var isTargeted: Bool
-    let drop: () -> Void
-
-    func makeNSView(context: Context) -> AreaView { AreaView() }
-
-    func updateNSView(_ view: AreaView, context: Context) {
-      view.target = { isTargeted = $0 }
-      view.drop = drop
-    }
+  func updateNSView(_ view: AreaView, context: Context) {
+    view.target = { isTargeted = $0 }
+    view.drop = drop
   }
 
   final class AreaView: NSView {
-    var target: (Bool) -> Void = { _ in }
-    var drop: () -> Void = {}
+  var target: (Bool) -> Void = { _ in }
+  var drop: (NSPasteboard) -> Void = { _ in }
 
-    override init(frame: NSRect) {
-      super.init(frame: frame)
-      registerForDraggedTypes([.init(UTType.sidebarThread.identifier)])
-    }
+  override func draggingEntered(_ drag: any NSDraggingInfo) -> NSDragOperation {
+    target(true)
+    return draggingUpdated(drag)
+  }
 
-    required init?(coder: NSCoder) { fatalError() }
+  override func draggingUpdated(_ drag: any NSDraggingInfo) -> NSDragOperation {
+    drag.draggingSourceOperationMask.contains(.move) ? .move : .copy
+  }
 
-    override func draggingEntered(_ drag: any NSDraggingInfo) -> NSDragOperation {
-      target(true)
-      return draggingUpdated(drag)
-    }
+  override func draggingExited(_ drag: (any NSDraggingInfo)?) { target(false) }
 
-    override func draggingUpdated(_ drag: any NSDraggingInfo) -> NSDragOperation {
-      drag.draggingSourceOperationMask.contains(.move) ? .move : .copy
-    }
-
-    override func draggingExited(_ drag: (any NSDraggingInfo)?) { target(false) }
-
-    override func performDragOperation(_ drag: any NSDraggingInfo) -> Bool {
-      target(false)
-      drop()
-      return true
-    }
+  override func performDragOperation(_ drag: any NSDraggingInfo) -> Bool {
+    target(false)
+    drop(drag.draggingPasteboard)
+    return true
+  }
   }
 }
 

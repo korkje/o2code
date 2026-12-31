@@ -159,11 +159,11 @@ extension ComposerFeature {
     }
     app.studioSteps["composer-key"] = { key, window, _ in
       guard let view = window.contentView?.first(PromptTextView.self),
-        let code = ["up": 126, "down": 125, "tab": 48, "esc": 53, "alternate": 36][key],
+        let code = ["up": 126, "down": 125, "tab": 48, "esc": 53, "alternate": 36, "return": 36][key],
         let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: key == "alternate" ? .command : [],
           timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
           isARepeat: false, keyCode: UInt16(code)) else { return }
-      _ = view.handle(event)
+      if !view.handle(event), key == "return" { view.doCommand(by: #selector(NSResponder.insertNewline)) }
     }
   }
 }

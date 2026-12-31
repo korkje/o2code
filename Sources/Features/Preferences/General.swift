@@ -6,7 +6,7 @@ extension [Server] {
   var targets: [Target] { map { Target(server: $0) } }
 }
 
-/// How the servers behave as a whole.
+/// How the servers behave as a whole, and the window around them.
 struct GeneralPane: View {
   var body: some View {
     Pane { servers in
@@ -30,6 +30,8 @@ struct GeneralPane: View {
             options: [("Off", "off"), ("When I ask", "on-request"), ("Automatic", "auto")])
         }
         .jumpSection("privacy")
+        Section { SidebarRows() } header: { Text("Sidebar") } footer: { Text("Kept on this Mac.") }.jumpSection("sidebar")
+        Section { ConfirmationRows() } header: { Text("Ask Before") } footer: { Text("Kept on this Mac.") }.jumpSection("confirmations")
       }
     }
   }

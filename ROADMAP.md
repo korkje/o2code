@@ -34,7 +34,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Part | What it takes | State |
 | --- | --- | --- |
 | Thread list | Order, pins, Working, Snoozed, Settled, dragging, T3's project icons | ✅ |
-| More for the list | ✅ Rename, snooze with choices, undo, select several, titles written anew. Left: hover card, linked pull requests, drag onto the message box | 🔨 |
+| More for the list | Rename, snooze with choices, undo, select several, titles written anew, a card with the rest beside a row, linked pull requests, files dropped on a thread | ✅ |
 | Grouping | By project, and thread groups (both beta in T3) | ⬜ |
 | Command palette | Commands, threads by content, projects, files (⌘K, ⌘P, ⇧⌘F) | ✅ |
 | Shortcuts | T3's defaults, and the person's own from T3's settings | ✅ |
@@ -45,7 +45,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 
 | Part | What it takes | State |
 | --- | --- | --- |
-| Settings | ✅ General, threads, chat, changes, projects, source control, shortcuts, archive, storage, diagnostics. Left: what T3 keeps per device (sidebar layout and sorting, send key, confirmations, time format) | 🔨 |
+| Settings | General, threads, chat, changes, projects, source control, shortcuts, archive, storage, diagnostics, and what T3 keeps per device: send key, confirmations, text size and width, tool calls, sidebar. The clock follows macOS | ✅ |
 | Usage | Tokens and cost by day and model, limits | ✅ |
 | Workflows and schedules | Runs, questions, stop and resume, schedules, webhooks. T3 has no way for a client to start a run, so that gives a command to copy or asks an agent | ✅ |
 | Agents | Sign-in, install and update, accounts, custom models | ✅ |

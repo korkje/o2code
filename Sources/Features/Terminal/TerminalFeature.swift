@@ -72,7 +72,7 @@ extension Screen {
       if tabs.panel == nil { tabs.add() } else { session.model?.show(Panel(.terminal, UUID().uuidString)) }
     case "split": tabs.add(stacked: false)
     case "splitVertical": tabs.add(stacked: true)
-    case "close": tabs.closing = session
+    case "close": tabs.askToClose(session)
     case "next": tabs.cycle(1)
     case "previous": tabs.cycle(-1)
     case "clear": clear()
@@ -305,7 +305,7 @@ private struct Terminals: View {
                 .accessibilityAddTraits(tabs.selected == item.id ? .isSelected : [])
                 .id(item.id)
                 .contextMenu {
-                  Button("Close Terminal…", role: .destructive) { tabs.closing = item }
+                  Button("Close Terminal…", role: .destructive) { tabs.askToClose(item) }
                 }
               }
             }
@@ -329,7 +329,7 @@ private struct Terminals: View {
         Button("Clear Terminal", systemImage: "clear") { tabs.current?.screen?.clear() }
         Button("Clear Scrollback", systemImage: "text.badge.minus") { tabs.current?.screen?.clearHistory() }
         Divider()
-        Button("Close Terminal…", systemImage: "trash", role: .destructive) { tabs.closing = tabs.current }
+        Button("Close Terminal…", systemImage: "trash", role: .destructive) { if let current = tabs.current { tabs.askToClose(current) } }
       }
       .menuIndicator(.hidden).fixedSize().disabled(tabs.current == nil || connection == nil)
       if panel == nil {

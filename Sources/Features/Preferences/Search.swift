@@ -29,6 +29,10 @@ enum Search {
   /// is near, so a jump goes to the section first.
   static let sections: [String: [String]] = [
     "agents": ["continueThreadsAfterServerUpdate", "keepAwakeWhileAgentsWork", "backgroundActivity"],
+    "sidebar": ["sidebarWorkingShelfEnabled", "sidebarProjectSortOrder", "sidebarRowLayout"],
+    "confirmations": ["confirmThreadUnpin", "confirmThreadArchive", "confirmThreadDelete", "confirmTerminalClose"],
+    "writing-messages": ["sendShortcut", "showSkillsInSlashMenu", "followUpBehavior"],
+    "reading": ["textSize", "chatWidth", "toolCallVisibility", "openThreadsAtLastUserMessage"],
     "privacy": ["telemetryTier", "agentFeedback.mode"],
     "snooze": ["snoozePresets", "snoozeLimitedThreads", "autoResumeLimitedThreads"],
     "settle": ["sidebarAutoSettleOnMerge", "sidebarAutoSettleAfterDays", "sidebarAutoSettleKeepPullRequests"],
@@ -61,6 +65,10 @@ enum Search {
       ("keepAwakeWhileAgentsWork", "Keep awake while agents work", "sleep lid power"),
       ("backgroundActivity", "Background activity", "battery performance git fetch"),
       ("telemetryTier", "Telemetry", "privacy usage data analytics"), ("agentFeedback.mode", "Agent feedback", "privacy report"),
+      ("sidebarWorkingShelfEnabled", "Working section", "sidebar busy"), ("sidebarProjectSortOrder", "Project order", "sidebar sort projects"),
+      ("sidebarRowLayout", "Shown under a title", "sidebar rows branch machine pull request agent"),
+      ("confirmThreadUnpin", "Ask before unpinning a thread", "confirm confirmation"), ("confirmThreadArchive", "Ask before archiving a thread", "confirm confirmation"),
+      ("confirmThreadDelete", "Ask before deleting a thread", "confirm confirmation"), ("confirmTerminalClose", "Ask before closing a terminal", "confirm confirmation"),
     ])
     all += pane("threads", "Threads", [
       ("snoozePresets", "Snooze options", "later tomorrow menu"), ("snoozeLimitedThreads", "Snooze until limits reset", "usage limit"),
@@ -72,6 +80,9 @@ enum Search {
       ("idleCompaction", "Compact idle threads", "context cache"),
     ])
     all += pane("chat", "Chat", [
+      ("sendShortcut", "Send with", "enter return key command new line"), ("showSkillsInSlashMenu", "Skills in the / menu", "slash commands"),
+      ("textSize", "Text size", "font bigger smaller zoom"), ("chatWidth", "Message width", "wide full column"),
+      ("toolCallVisibility", "Tool calls", "hide commands zen answers"), ("openThreadsAtLastUserMessage", "Open threads at your last message", "scroll position"),
       ("followUpBehavior", "Follow-up behavior", "queue steer"), ("defaultModelSelection", "Default model", "new thread agent effort"),
       ("fallbackModelSelection", "Fallback model", "usage limit"), ("defaultRuntimeMode", "Permissions", "supervised full access approve sandbox"),
       ("defaultThreadEnvMode", "Workspace", "worktree local new thread"),

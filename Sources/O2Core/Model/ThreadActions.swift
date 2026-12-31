@@ -14,6 +14,13 @@ package struct UndoNotice {
   fileprivate let id = UUID()
 }
 
+/// Something to do to threads that a person is asked about first.
+package struct ThreadQuestion {
+  package enum Kind { case unpin, archive, delete }
+  package let kind: Kind
+  package let refs: [Ref]
+}
+
 /// What a person does to threads from the sidebar, the menus and the palette. All of it works on
 /// several threads at once.
 extension AppModel {
@@ -27,7 +34,7 @@ extension AppModel {
     let threads = threads(refs)
     let unpinned = threads.filter { $0.pinnedAt == nil }
     if unpinned.isEmpty {
-      change(threads, name: "Unpin", past: "Unpinned", undo: { $0.undo(unpinning: true) }) { .unpin(threadId: $0.id) }
+      ask(.unpin, refs, when: Choices.shared.asksBeforeUnpinning)
     } else {
       change(unpinned) { .pin(threadId: $0.id) }
     }
@@ -50,14 +57,22 @@ extension AppModel {
 
   package func wake(_ refs: [Ref]) { change(threads(refs)) { .unsnooze(threadId: $0.id) } }
 
-  package func archive(_ refs: [Ref]) {
-    leave(refs)
-    change(threads(refs), name: "Archive", past: "Archived", undo: { [.unarchive(threadId: $0.id)] }) { .archive(threadId: $0.id) }
+  package func archive(_ refs: [Ref]) { ask(.archive, refs, when: Choices.shared.asksBeforeArchiving) }
+  package func delete(_ refs: [Ref]) { ask(.delete, refs, when: Choices.shared.asksBeforeDeleting) }
+
+  private func ask(_ kind: ThreadQuestion.Kind, _ refs: [Ref], when asks: Bool) {
+    let question = ThreadQuestion(kind: kind, refs: refs)
+    if asks { asking = question } else { confirmed(question) }
   }
 
-  package func delete(_ refs: [Ref]) {
-    leave(refs)
-    change(threads(refs)) { .delete(threadId: $0.id) }
+  package func confirmed(_ question: ThreadQuestion) {
+    let threads = threads(question.refs)
+    if question.kind != .unpin { leave(question.refs) }
+    switch question.kind {
+    case .unpin: change(threads, name: "Unpin", past: "Unpinned", undo: { $0.undo(unpinning: true) }) { .unpin(threadId: $0.id) }
+    case .archive: change(threads, name: "Archive", past: "Archived", undo: { [.unarchive(threadId: $0.id)] }) { .archive(threadId: $0.id) }
+    case .delete: change(threads) { .delete(threadId: $0.id) }
+    }
   }
 
   package func markUnread(_ refs: [Ref]) { change(threads(refs).filter(\.canBeUnread)) { .markUnread(threadId: $0.id) } }

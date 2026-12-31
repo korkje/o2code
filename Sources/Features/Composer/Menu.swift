@@ -82,6 +82,7 @@ enum Menus {
 
   struct Slash {
     var atStart = true
+    var showsSkills = true
     var fork = false
     var clear = false
     var side = false
@@ -123,7 +124,7 @@ enum Menus {
           action: .insert("/" + name)), name: name, kind: 1))
       }
     }
-    for skill in skills {
+    for skill in options.showsSkills ? skills : [] {
       let name = skill["name"]?.string ?? ""
       rows.append(Row(completion: skillRow(skill, title: "/skill:" + name, fallback: ""), name: name, kind: 2, skill: skill))
     }

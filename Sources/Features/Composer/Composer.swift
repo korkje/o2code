@@ -8,6 +8,7 @@ package enum ComposerFeature: FeatureModule {
   package static func add(to app: inout Extensions) {
     register(&app)
     studio(&app)
+    app.attachFile = { url, model in Draft.current(model).attach(url, model: model) }
     app.composer = { AnyView(ComposerView(isRunning: $0)) }
     app.studioSteps["type"] = { value, window, _ in
       window.contentView?.first(PromptTextView.self)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))

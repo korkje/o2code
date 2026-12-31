@@ -14,6 +14,8 @@ struct ThreadRow: View {
   let machine: String?
   let now: Date
 
+  private var choices: Choices { .shared }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 3) {
       HStack(spacing: 5) {
@@ -26,28 +28,45 @@ struct ThreadRow: View {
       if model.renaming == thread.ref {
         TitleField(thread: thread)
       } else {
-        Text(thread.title).fontWeight(thread.isUnread ? .semibold : .regular).opacity(thread.isRetitling ? 0.5 : 1)
-      }
-      HStack(spacing: 4) {
-        if let branch = thread.branch {
-          Image(systemName: thread.worktree == nil ? "arrow.triangle.branch" : "folder.badge.gearshape").imageScale(.small)
-          Text(branch).layoutPriority(1)
+        HStack(spacing: 4) {
+          Text(thread.title).fontWeight(thread.isUnread ? .semibold : .regular).opacity(thread.isRetitling ? 0.5 : 1)
+          if !hasLastLine {
+            Spacer(minLength: 4)
+            marks.font(.subheadline).foregroundStyle(.secondary)
+          }
         }
-        if let machine {
-          Image(systemName: "desktopcomputer").imageScale(.small).padding(.leading, 4)
-          Text(machine)
-        }
-        Spacer(minLength: 4)
-        AgentMark(driver: agent?.driver ?? thread.model?.agentId ?? "", name: agent?.name ?? thread.model?.agentId ?? "")
       }
-      .font(.subheadline).foregroundStyle(.secondary)
+      if hasLastLine { lastLine }
     }
     .lineLimit(1)
     .padding(.vertical, 4)
     .contentShape(.rect)
     .onHover { isHovered = $0 }
-    .help(details)
+    .background(CardOnHover(isHovered: isHovered && model.dragged == nil && model.renaming == nil) {
+      ThreadCard(
+        thread: thread, project: project, picture: picture, agent: agent,
+        earlierAgents: thread.earlierAgents.map { model.server(thread.serverId)?.agent($0)?.name ?? $0 }, machine: machine)
+    })
     .accessibilityElement(children: model.renaming == thread.ref ? .contain : .combine)
+  }
+
+  /// Without anything to write on the last line, its marks stand beside the title.
+  private var hasLastLine: Bool { choices.rowShowsBranch && thread.branch != nil || choices.rowShowsMachine && machine != nil || model.renaming == thread.ref }
+
+  private var lastLine: some View {
+    HStack(spacing: 4) {
+      if choices.rowShowsBranch, let branch = thread.branch {
+        Image(systemName: thread.worktree == nil ? "arrow.triangle.branch" : "folder.badge.gearshape").imageScale(.small)
+        Text(branch).layoutPriority(1)
+      }
+      if choices.rowShowsMachine, let machine {
+        Image(systemName: "desktopcomputer").imageScale(.small).padding(.leading, 4)
+        Text(machine)
+      }
+      Spacer(minLength: 4)
+      marks
+    }
+    .font(.subheadline).foregroundStyle(.secondary)
   }
 
   /// Settle and snooze at hand, where the time was.
@@ -70,15 +89,19 @@ struct ThreadRow: View {
     .frame(height: 14).fixedSize().padding(.trailing, -RowActionStyle.inset)
   }
 
-  /// What doesn't fit in the row.
-  private var details: String {
-    var lines = [thread.title]
-    if let branch = thread.branch { lines.append(branch) }
-    if let choice = thread.model { lines.append(agent?.models.first { $0.id == choice.model }?.name ?? choice.model) }
-    if let machine { lines.append(machine) }
-    if let error = thread.error, thread.status == .failed || thread.status == .limited { lines.append(error) }
-    lines.append("Last message " + thread.lastMessageAt.formatted(.relative(presentation: .named)))
-    return lines.joined(separator: "\n")
+  @ViewBuilder private var marks: some View {
+    if choices.rowShowsPullRequest, !thread.pullRequests.isEmpty {
+      Button { open(thread.pullRequests) } label: { PullRequestMark(requests: thread.pullRequests).contentShape(.rect) }.buttonStyle(.plain)
+    }
+    if choices.rowShowsAgent {
+      AgentMark(driver: agent?.driver ?? thread.model?.agentId ?? "", name: agent?.name ?? thread.model?.agentId ?? "")
+    }
+  }
+
+  /// One opens on the right. Several are in the thread's details.
+  private func open(_ requests: [LinkedPullRequest]) {
+    model.destination = .thread(thread.ref)
+    if requests.count == 1, let url = URL(string: requests[0].url) { model.open(link: url) } else { model.detailsAreOpen = true }
   }
 
   @ViewBuilder private var status: some View {

@@ -31,13 +31,17 @@ struct Piece: Equatable {
   var opened: [String: String] = [:]
   /// Set for blocks whose layout depends on the column.
   var width: Double?
+  /// The size of the text, before Make Text Bigger and Smaller 14.
+  var size = 14.0
   /// How tall an inline view is.
   var height: Double?
 }
 
 struct BlockRenderer {
-  private let size = 14.0
-  private var secondary: [NSAttributedString.Key: Any] { [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor] }
+  var size = 14.0
+  /// Rows of work, and what else stands back.
+  private var small: Double { size - 1 }
+  private var secondary: [NSAttributedString.Key: Any] { [.font: NSFont.systemFont(ofSize: small), .foregroundColor: NSColor.secondaryLabelColor] }
 
   func render(_ piece: Piece) -> NSAttributedString {
     if case .answer(let text, let isLast) = piece.content {
@@ -124,7 +128,7 @@ struct BlockRenderer {
   }
 
   private func button(_ title: String, _ action: TranscriptAction) -> NSAttributedString {
-    NSAttributedString(string: "\u{2003}" + title, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.linkColor, .link: action.url])
+    NSAttributedString(string: "\u{2003}" + title, attributes: [.font: NSFont.systemFont(ofSize: small, weight: .medium), .foregroundColor: NSColor.linkColor, .link: action.url])
   }
 
   // MARK: Messages
@@ -214,7 +218,11 @@ struct BlockRenderer {
 
   private func line(_ text: String, symbol: String, color: NSColor) -> NSMutableAttributedString {
     let out = row(symbol: symbol, color: color)
-    out.append(NSAttributedString(string: text + "\n", attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: color, .paragraphStyle: rowStyle]))
+    out.append(NSAttributedString(string: text + "\n", attributes: [.font: NSFont.systemFont(ofSize: small), .foregroundColor: color]))
+    let style = NSMutableParagraphStyle()
+    style.setParagraphStyle(rowStyle)
+    style.lineBreakMode = .byWordWrapping
+    out.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: out.length))
     return out
   }
 
@@ -265,8 +273,8 @@ struct BlockRenderer {
         let symbol = ["completed": "checkmark.circle", "running": "circle.dotted"][item.state.rawValue] ?? "circle"
         out.append(step(symbol, item.text, failed: false, isRunning: false))
       }
-    case .assistant(let text): out.append(Markdown(size: 13, color: .secondaryLabelColor).render(text))
-    case .reasoning(let text): out.append(Markdown(size: 13, color: .tertiaryLabelColor).render(text))
+    case .assistant(let text): out.append(Markdown(size: small, color: .secondaryLabelColor).render(text))
+    case .reasoning(let text): out.append(Markdown(size: small, color: .tertiaryLabelColor).render(text))
     case .unknown(let type): out.append(step("questionmark.square.dashed", type.replacing("_", with: " ").capitalized, failed: false, isRunning: false))
     default: break
     }
@@ -295,7 +303,7 @@ struct BlockRenderer {
     let out = row(symbol: symbol, color: color)
     let one = text.split(whereSeparator: \.isNewline).joined(separator: " ")
     out.append(NSAttributedString(string: String(one.prefix(300)), attributes: [
-      .font: isCode ? Markdown.code(size: size) : NSFont.systemFont(ofSize: 13), .foregroundColor: color,
+      .font: isCode ? Markdown.code(size: size) : NSFont.systemFont(ofSize: small), .foregroundColor: color,
     ]))
     if let counts { out.append(self.counts(counts.0, counts.1)) }
     out.append(NSAttributedString(string: "\n"))
@@ -326,7 +334,7 @@ struct BlockRenderer {
   }
 
   private func counts(_ added: Int, _ removed: Int) -> NSAttributedString {
-    let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+    let font = NSFont.monospacedDigitSystemFont(ofSize: small, weight: .regular)
     let out = NSMutableAttributedString(string: "  +\(added)", attributes: [.font: font, .foregroundColor: NSColor.systemGreen])
     out.append(NSAttributedString(string: " −\(removed)", attributes: [.font: font, .foregroundColor: NSColor.systemRed]))
     return out
@@ -342,12 +350,12 @@ struct BlockRenderer {
     style.lineBreakMode = .byTruncatingMiddle
     let out = NSMutableAttributedString(
       string: files.count == 1 ? "1 changed file" : "\(files.count) changed files",
-      attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor])
+      attributes: [.font: NSFont.systemFont(ofSize: small, weight: .semibold), .foregroundColor: NSColor.labelColor])
     out.append(counts(files.reduce(0) { $0 + $1.added }, files.reduce(0) { $0 + $1.removed }))
     if let turn {
       out.append(NSAttributedString(string: "    "))
       out.append(NSAttributedString(string: "Open Diff", attributes: [
-        .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.linkColor, .link: TranscriptAction(.diff, "\(turn)").url,
+        .font: NSFont.systemFont(ofSize: small), .foregroundColor: NSColor.linkColor, .link: TranscriptAction(.diff, "\(turn)").url,
       ]))
     }
     out.append(NSAttributedString(string: "\n"))

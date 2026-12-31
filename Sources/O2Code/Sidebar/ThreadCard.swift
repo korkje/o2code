@@ -1,0 +1,166 @@
+import AppKit
+import O2Core
+import SwiftUI
+import T3Kit
+
+/// What doesn't fit in a thread's row, shown beside it while the pointer rests there.
+struct ThreadCard: View {
+  let thread: ThreadSummary
+  let project: Project?
+  let picture: ProjectPicture
+  let agent: Agent?
+  let earlierAgents: [String]
+  let machine: String?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(thread.title).font(.headline).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+      Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 6) {
+        if let project { line(project.title) { ProjectBadge(picture: picture).scaleEffect(0.9) } }
+        if let machine { line(machine) { Image(systemName: "desktopcomputer") } }
+        if let branch = thread.branch { line(branch) { Image(systemName: "arrow.triangle.branch") } }
+        if let worktree = thread.worktree { line((worktree as NSString).abbreviatingWithTildeInPath) { Image(systemName: "folder") } }
+        if let choice = thread.model {
+          let model = agent?.models.first { $0.id == choice.model }?.name ?? choice.model
+          line([model, agent?.name].compactMap(\.self).joined(separator: " · ")) { AgentMark(driver: agent?.driver ?? choice.agentId, name: "") }
+        }
+        if !earlierAgents.isEmpty { line("Handed off from " + earlierAgents.formatted()) { Image(systemName: "arrow.left.arrow.right") } }
+        line("Last message " + thread.lastMessageAt.formatted(.relative(presentation: .named))) { Image(systemName: "clock") }
+        if thread.status == .failed || thread.status == .limited {
+          line(thread.error ?? (thread.status == .limited ? "Usage limit reached" : "Something went wrong"), lines: 4) {
+            Image(systemName: "exclamationmark.triangle")
+          }
+          .foregroundStyle(thread.status == .limited ? .orange : .red)
+        }
+      }
+      .foregroundStyle(.secondary)
+      if !thread.pullRequests.isEmpty {
+        Divider()
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 6) {
+          ForEach(thread.pullRequests.prefix(6), id: \.url) { request in
+            line("#\(request.number) \(request.title ?? request.repository)") {
+              PullRequestIcon(size: 12).foregroundStyle(PullRequestMark.color([request]))
+            }
+          }
+          if thread.pullRequests.count > 6 { line("and \(thread.pullRequests.count - 6) more") { Color.clear.frame(width: 1, height: 1) } }
+        }
+        .foregroundStyle(.secondary)
+      }
+    }
+    .font(.callout).padding(14).frame(width: 300, alignment: .leading)
+  }
+
+  private func line(_ text: String, lines: Int = 1, @ViewBuilder icon: () -> some View) -> some View {
+    GridRow {
+      icon().frame(width: 16).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+      Text(text).lineLimit(lines).truncationMode(.middle)
+    }
+  }
+}
+
+/// The pull requests of a thread, small enough for its row. A click opens the one, or the list of them.
+struct PullRequestMark: View {
+  let requests: [LinkedPullRequest]
+
+  var body: some View {
+    HStack(spacing: 2) {
+      PullRequestIcon(size: 11)
+      Text(requests.count == 1 ? "\(requests[0].number)" : "×\(requests.count)").monospacedDigit()
+    }
+    .foregroundStyle(Self.color(requests)).fixedSize()
+    .accessibilityElement().accessibilityLabel(requests.count == 1 ? "Pull request \(requests[0].number), \(Self.state(requests[0]))" : "\(requests.count) pull requests")
+  }
+
+  static func color(_ requests: [LinkedPullRequest]) -> Color {
+    let states = requests.compactMap(\.state)
+    if requests.contains(where: { $0.state == .open && !$0.isDraft }) { return .green }
+    if states.isEmpty || states.contains(.open) { return .secondary }
+    return states.contains(.merged) ? .purple : .red
+  }
+
+  private static func state(_ request: LinkedPullRequest) -> String {
+    request.isDraft && request.state == .open ? "draft" : request.state?.rawValue ?? "state unknown"
+  }
+}
+
+/// Opens the card of the row under the pointer. It waits until the pointer rests, and follows from
+/// row to row at once when one is open already. It never takes the keyboard.
+struct CardOnHover: NSViewRepresentable {
+  let isHovered: Bool
+  let card: () -> ThreadCard
+
+  /// Where the card points to.
+  final class Anchor: NSView {
+    var card: (() -> ThreadCard)?
+    /// As if the pointer rested here.
+    func studio() { if let card { Hovering.shared.rest(on: self, card) } }
+  }
+
+  func makeNSView(context: Context) -> Anchor { Anchor() }
+
+  func updateNSView(_ view: Anchor, context: Context) {
+    view.card = card
+    if isHovered { Hovering.shared.rest(on: view, card) } else { Hovering.shared.leave(view) }
+  }
+
+  static func dismantleNSView(_ view: Anchor, coordinator: ()) { Hovering.shared.leave(view) }
+
+  private final class Hovering {
+    static let shared = Hovering()
+    private let popover = NSPopover()
+    private weak var view: NSView?
+    private var waiting: Task<Void, Never>?
+    private var monitor: Any?
+    /// The row whose card was sent away with a click or a scroll. It stays away until the pointer leaves.
+    private weak var dismissed: NSView?
+
+    init() {
+      popover.behavior = .applicationDefined
+      popover.animates = false
+    }
+
+    func rest(on view: NSView, _ card: @escaping () -> ThreadCard) {
+      guard self.view !== view, dismissed !== view else { return }
+      self.view = view
+      waiting?.cancel()
+      waiting = Task { [weak self] in
+        try? await Task.sleep(for: .milliseconds(self?.popover.isShown == true ? 60 : 650))
+        guard let self, !Task.isCancelled, self.view === view, view.window != nil, NSEvent.pressedMouseButtons == 0 else { return }
+        let host = NSHostingController(rootView: card())
+        popover.contentViewController = host
+        popover.contentSize = host.view.fittingSize
+        popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxX)
+        if monitor == nil {
+          monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]) { [weak self] event in
+            self?.dismiss()
+            return event
+          }
+        }
+      }
+    }
+
+    func leave(_ view: NSView) {
+      if dismissed === view { dismissed = nil }
+      guard self.view === view else { return }
+      self.view = nil
+      waiting?.cancel()
+      waiting = Task { [weak self] in
+        try? await Task.sleep(for: .milliseconds(120))
+        if !Task.isCancelled { self?.close() }
+      }
+    }
+
+    private func dismiss() {
+      dismissed = view
+      view = nil
+      waiting?.cancel()
+      close()
+    }
+
+    private func close() {
+      popover.close()
+      if let monitor { NSEvent.removeMonitor(monitor) }
+      monitor = nil
+    }
+  }
+}

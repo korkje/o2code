@@ -16,8 +16,11 @@ struct TranscriptView: NSViewRepresentable {
   func makeNSView(context: Context) -> NSScrollView { context.coordinator.scroll }
 
   func updateNSView(_ view: NSScrollView, context: Context) {
+    let choices = Choices.shared
+    // While searching, there is more to find than answers.
+    let toolCalls = find?.isShown == true && choices.toolCalls == .answersOnly ? .none : choices.toolCalls
     context.coordinator.update(
-      blocks: thread.blocks, outputs: thread.outputs, pictures: thread.pictures, hasOlder: thread.detail.olderCursor != nil, insets: insets,
+      blocks: Transcript.blocks(thread.blocks, showing: toolCalls, isRunning: thread.detail.activeRun != nil), size: choices.textSize, width: Column.text, outputs: thread.outputs, pictures: thread.pictures, hasOlder: thread.detail.olderCursor != nil, insets: insets,
       reserve: reserve)
   }
 
@@ -27,7 +30,10 @@ struct TranscriptView: NSViewRepresentable {
     private let thread: ThreadModel
     private let model: AppModel
     private let find: ThreadFind?
-    private let renderer = BlockRenderer()
+    private var renderer = BlockRenderer()
+    private var widest = 0.0
+    /// Set until the thread has been brought to where a person wants to start reading.
+    private var isOpening = true
 
     private var pieces: [Piece] = []
     /// The views inside the text, by id. Nil for those no part wants to draw.
@@ -75,9 +81,12 @@ struct TranscriptView: NSViewRepresentable {
       center.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
     }
 
-    func update(blocks: [Block], outputs: [String: String], pictures: [String: NSImage], hasOlder: Bool, insets: EdgeInsets, reserve: Double) {
-      let isSame = blocks == self.blocks && outputs == self.outputs && pictures == self.pictures && reserve == self.reserve
+    func update(blocks: [Block], size: Double, width: Double, outputs: [String: String], pictures: [String: NSImage], hasOlder: Bool, insets: EdgeInsets, reserve: Double) {
+      let isSame = size == renderer.size && width == widest && blocks == self.blocks && outputs == self.outputs && pictures == self.pictures && reserve == self.reserve
       self.blocks = blocks
+      renderer.size = size
+      if widest != 0, width != widest { column = 0 }
+      widest = width
       self.outputs = outputs
       self.pictures = pictures
       self.hasOlder = hasOlder
@@ -142,7 +151,7 @@ struct TranscriptView: NSViewRepresentable {
     }
 
     private func fill() {
-      if settling == nil || column == 0 { column = min(Column.text, available - 2 * Column.margin) }
+      if settling == nil || column == 0 { column = min(widest, available - 2 * Column.margin) }
       text.place(column: column, x: max(Column.margin, (available - column) / 2))
 
       let isRunning = thread.detail.activeRun != nil
@@ -153,7 +162,7 @@ struct TranscriptView: NSViewRepresentable {
       }
       let lastAnswer = blocks.last { if case .answer = $0 { true } else { false } }?.id
 
-      let next = blocks.flatMap { block -> [Piece] in
+      var next = blocks.flatMap { block -> [Piece] in
         if case .answer(let entry) = block {
           let chunks = MarkdownChunks.split(entry.content.text)
           return chunks.enumerated().map { index, text in
@@ -188,9 +197,14 @@ struct TranscriptView: NSViewRepresentable {
         }
         return [piece]
       }
+      for index in next.indices { next[index].size = renderer.size }
       for key in wanted where pictures[key] == nil { Task { await thread.loadPicture(key) } }
       guard next != pieces else { return }
       apply(next)
+      if isOpening, !blocks.isEmpty {
+        isOpening = false
+        if Choices.shared.opensAtLastMessage { showLastMessage() }
+      }
     }
 
     private func fill(_ piece: inout Piece, with item: InlineItem) {
@@ -263,6 +277,14 @@ struct TranscriptView: NSViewRepresentable {
         // The change was above what is on screen: keep what the reader sees in place.
         move(to: oldTop + text.frame.height - oldHeight)
       }
+    }
+
+    /// The person's last message at the top, with the reply below it.
+    private func showLastMessage() {
+      guard let index = pieces.lastIndex(where: { if case .block(.user) = $0.content { true } else { false } }) else { return }
+      let y = min(end, max(-scroll.contentInsets.top, text.top(ofCharacter: lengths[..<index].reduce(0, +)) - scroll.contentInsets.top - 12))
+      move(to: y)
+      followsEnd = y >= end - 30
     }
 
     private func placeItems() {

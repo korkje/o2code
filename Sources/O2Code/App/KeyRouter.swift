@@ -23,7 +23,7 @@ final class KeyRouter {
     guard event.window === window, window.attachedSheet == nil else { return false }
     if (window.firstResponder as? NSTextInputClient)?.hasMarkedText() == true { return false }
     let presses = Self.presses(event)
-    let rules = Self.rules(model)
+    let rules = Choices.shared.sendNeedsCommand(model.draft) ? Self.rules(model).withCommandReturnFree : Self.rules(model)
     guard rules.knows(presses) else { return false }
     if let id = rules.command(for: presses, where: holds) {
       guard let command = Extensions.app.commands.first(where: { $0.id == id }), command.isAvailable(model) else {

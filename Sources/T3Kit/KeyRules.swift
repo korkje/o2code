@@ -69,6 +69,16 @@ public struct KeyRules: Equatable, Sendable {
     }
   }
 
+  /// The rules for when ⌘Return sends: what else it did moves to ⇧⌘Return, as in T3.
+  public var withCommandReturnFree: KeyRules {
+    var copy = self
+    let moved: Set = ["composer.sendAlternate", "composer.sendBackground", "composer.sendAndNextThread"]
+    for index in rules.indices where moved.contains(rules[index].command) && rules[index].keys == Keys("enter", command: true) {
+      copy.rules[index].keys.shift = true
+    }
+    return copy
+  }
+
   private static func fixed(_ name: String) -> Bool? { ["isMac": true, "isDesktop": true, "isWeb": false][name] }
 
   /// What a key press does. `presses` are the names the same press can go by, best first, since a

@@ -9,6 +9,7 @@ public struct Project: Identifiable, Hashable, Sendable {
   /// Where new threads start, "local" or "worktree", from before T3 kept it among the settings.
   var defaultWorkspace: String?
   public var isArchived: Bool
+  public var createdAt: Date
   /// Chosen in T3 Code. Without one, T3 shows an image from the project, else letters from its name.
   public var icon: ProjectIcon?
   /// The image file chosen for the project. Without one, the server looks for a likely file.
@@ -32,6 +33,7 @@ public struct Project: Identifiable, Hashable, Sendable {
     defaultModel = json["defaultModelSelection"].flatMap(ModelChoice.init)
     defaultWorkspace = json["defaultThreadEnvMode"]?.string
     isArchived = json["archivedAt"]?.string != nil
+    createdAt = json["createdAt"]?.date ?? .distantPast
   }
 }
 
@@ -133,6 +135,38 @@ public enum RuntimeMode: String, CaseIterable, Sendable {
 
 // MARK: - Threads
 
+/// A pull request that belongs to a thread.
+public struct LinkedPullRequest: Hashable, Sendable {
+  public enum State: String, Sendable { case open, closed, merged }
+  public let repository: String
+  public let number: Int
+  public let url: String
+  /// The rest is known once the server has looked it up.
+  public let title: String?
+  public let state: State?
+  public let isDraft: Bool
+
+  init?(_ json: JSON) {
+    guard let repository = json["repository"]?.string, let number = json["number"]?.int, let url = json["url"]?.string else { return nil }
+    (self.repository, self.number, self.url) = (repository, number, url)
+    let snapshot = json["snapshot"]
+    title = snapshot?["title"]?.string
+    state = snapshot?["state"]?.string.flatMap(State.init)
+    isDraft = snapshot?["isDraft"]?.bool == true
+  }
+
+  /// Those a person hid are left out, also when the branch would bring them back.
+  static func of(_ thread: JSON) -> [LinkedPullRequest] {
+    let links = thread["pullRequests"]?.array ?? []
+    var known = Set(links.compactMap { $0["url"]?.string })
+    var found = links.filter { $0["source"]?.string != "stack-dismissed" }.compactMap(LinkedPullRequest.init)
+    for key in ["linkedPullRequest", "branchPullRequest"] {
+      if let link = thread[key].flatMap(LinkedPullRequest.init), known.insert(link.url).inserted { found.append(link) }
+    }
+    return found
+  }
+}
+
 /// One row of the thread list.
 public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public enum Status: String, Sendable { case ready, working, waiting, approval, question, plan, failed, limited }
@@ -182,6 +216,9 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public var canBeUnread: Bool
   /// The server is writing a new title.
   public var isRetitling: Bool
+  public private(set) var pullRequests: [LinkedPullRequest]
+  /// The agents that had the thread before, by id, the first one first.
+  public private(set) var earlierAgents: [String]
   /// The child thread that `status` speaks for, when a subagent needs the person.
   public private(set) var askingChildId: String?
 
@@ -200,6 +237,8 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     isSideChat = lineage?["sideChat"]?.bool == true
     isChild = isSideChat || lineage?["relationshipToParent"]?.string == "subagent" || lineage?["workflowStep"]?.bool == true
     parentId = lineage?["parentThreadId"]?.string
+    pullRequests = LinkedPullRequest.of(json)
+    earlierAgents = (json["providerInstanceHistory"]?.array ?? []).compactMap(\.string).filter { [current = model?.agentId] in $0 != current }
     let raw = json["status"]?.string ?? "idle"
     let activity = json["activityRunStatus"]
     isLive = activity.map { !$0.isNull } ?? ["preparing", "starting", "running", "waiting"].contains(raw)
@@ -359,12 +398,13 @@ public struct ThreadShelves: Equatable, Sendable {
   public private(set) var snoozed: [ThreadSummary] = []
   public private(set) var settled: [ThreadSummary] = []
 
-  public init(_ threads: some Sequence<ThreadSummary>, now: Date) {
+  /// Without a section for busy threads, they stay among the active ones.
+  public init(_ threads: some Sequence<ThreadSummary>, now: Date, separatesWorking: Bool = true) {
     for thread in threads where !thread.isArchived && !thread.isChild {
       switch thread.shelf(at: now) {
       case .pinned: pinned.append(thread)
       case .active: active.append(thread)
-      case .working: working.append(thread)
+      case .working: if separatesWorking { working.append(thread) } else { active.append(thread) }
       case .snoozed: snoozed.append(thread)
       case .settled: settled.append(thread)
       }

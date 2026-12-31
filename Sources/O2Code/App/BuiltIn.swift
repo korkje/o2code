@@ -41,6 +41,8 @@ enum BuiltIn: FeatureModule {
     AppCommand("threadPanel.toggle", title: { $0.detailsAreOpen ? "Hide Details" : "Show Details" }, symbol: "list.bullet.rectangle", menu: .view, shortcut: .init("b", [.command, .shift])) { $0.detailsAreOpen.toggle() },
     AppCommand("terminal.toggle", title: { $0.showsTerminal ? "Hide Terminal" : "Show Terminal" }, symbol: "terminal", menu: .view, shortcut: .init("j")) { $0.showsTerminal.toggle() },
     AppCommand("rightPanel.toggle", title: { $0.showsInspector ? "Hide Inspector" : "Show Inspector" }, symbol: "sidebar.right", menu: .view, shortcut: .init("b", [.command, .option])) { $0.showsInspector.toggle() },
+    AppCommand("view.biggerText", "Make Text Bigger", symbol: "textformat.size.larger", menu: .view, group: 2, shortcut: .init("+", [.command, .option]), isAvailable: { _ in Choices.shared.textSize < Choices.textSizes.upperBound }) { _ in Choices.shared.textSize += 1 },
+    AppCommand("view.smallerText", "Make Text Smaller", symbol: "textformat.size.smaller", menu: .view, group: 2, shortcut: .init("-", [.command, .option]), isAvailable: { _ in Choices.shared.textSize > Choices.textSizes.lowerBound }) { _ in Choices.shared.textSize -= 1 },
     AppCommand("diff.toggle", "Changes", symbol: "plus.forwardslash.minus", menu: .view, group: 1, shortcut: .init("d"), isAvailable: hasThread) { model in
       if model.showsInspector, model.panels.selected?.kind == .changes { model.showsInspector = false } else { model.show(.branchChanges) }
     },
@@ -64,7 +66,7 @@ enum BuiltIn: FeatureModule {
       if let link = openLink(model) { model.copy(link) } else { model.copyLink(model.chosen) }
     },
     AppCommand("thread.archive", "Archive", symbol: "archivebox", menu: .thread, group: 3, isAvailable: hasThread) { $0.archive($0.chosen) },
-    AppCommand("thread.delete", "Delete…", symbol: "trash", menu: .thread, group: 3, isAvailable: hasThread) { $0.deleting = $0.chosen },
+    AppCommand("thread.delete", "Delete…", symbol: "trash", menu: .thread, group: 3, isAvailable: hasThread) { $0.delete($0.chosen) },
   ]
 
   private static let go = [

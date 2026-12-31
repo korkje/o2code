@@ -3,7 +3,14 @@ import SwiftUI
 
 /// Widths shared by the transcript, the composer and the details card, so they line up.
 package enum Column {
-  package nonisolated static let text = 720.0
+  /// As wide as the person wants messages to be.
+  package static var text: Double {
+    switch Choices.shared.chatWidth {
+    case .comfortable: 720
+    case .wide: 1152
+    case .full: .infinity
+    }
+  }
   package nonisolated static let margin = 24.0
   package nonisolated static let card = 270.0
 

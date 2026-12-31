@@ -71,8 +71,8 @@ import T3Kit
   package var renaming: Ref?
   /// Threads waiting for a wake time in the snooze sheet.
   package var snoozing: [Ref] = []
-  /// Threads to delete once that is confirmed.
-  package var deleting: [Ref] = []
+  /// What to do to some threads once that is confirmed.
+  package var asking: ThreadQuestion?
   package var undoNotice: UndoNotice?
   /// The message to go back to, once the person has said what happens to the files.
   package var rewinding: Entry?
@@ -329,9 +329,19 @@ import T3Kit
   package func project(_ ref: Ref?) -> Project? { server(ref?.server)?.project(ref?.id) }
   package var selectedThread: ThreadSummary? { if case .thread(let ref) = destination { server(ref.server)?.shell.threads[ref.id] } else { nil } }
 
-  /// Projects of all servers, by name.
+  /// Projects of all servers, in the order the person chose.
   package var projects: [Project] {
-    servers.flatMap(\.shell.projects).filter { !$0.isArchived }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    let named = servers.flatMap(\.shell.projects).filter { !$0.isArchived }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    func newest(_ date: (Project) -> Date) -> [Project] {
+      named.enumerated().map { ($0.element, date($0.element), $0.offset) }.sorted { ($1.1, $0.2) < ($0.1, $1.2) }.map(\.0)
+    }
+    switch Choices.shared.projectOrder {
+    case .name: return named
+    case .created: return newest(\.createdAt)
+    case .recent:
+      let used = Dictionary(servers.flatMap(\.shell.threads.values).map { ($0.projectRef, $0.lastMessageAt) }, uniquingKeysWith: max)
+      return newest { used[$0.ref] ?? $0.createdAt }
+    }
   }
 
   package func shelves(now: Date) -> ThreadShelves {
@@ -342,12 +352,13 @@ import T3Kit
   private func shelvesOnServer(now: Date) -> ThreadShelves {
     let threads = servers.filter { serverFilter == nil || $0.id == serverFilter }.flatMap(\.shell.listed)
       .filter { projectFilter == nil || $0.projectRef == projectFilter }
-    guard !search.isEmpty else { return ThreadShelves(threads, now: now) }
+    let separates = Choices.shared.showsWorkingSection
+    guard !search.isEmpty else { return ThreadShelves(threads, now: now, separatesWorking: separates) }
     return ThreadShelves(
       threads.filter {
         $0.title.localizedStandardContains(search) || ($0.branch ?? "").localizedStandardContains(search)
           || (project($0.projectRef)?.title ?? "").localizedStandardContains(search)
-      }, now: now)
+      }, now: now, separatesWorking: separates)
   }
 
   /// The threads in the order the sidebar shows them.
@@ -362,7 +373,7 @@ import T3Kit
     let now = Date.now
     let next = ThreadMove(
       thread, to: shelf, at: index, shown: shelves(now: now),
-      all: ThreadShelves(servers.flatMap(\.shell.listed), now: now), now: now
+      all: ThreadShelves(servers.flatMap(\.shell.listed), now: now, separatesWorking: Choices.shared.showsWorkingSection), now: now
     ) { server($0)?.status == .online }
     guard let next else { return }
     move = next

@@ -206,15 +206,18 @@ extension PromptTextView {
       if (code == 126 || code == 125) && onEdge(top: code == 126) { return draft.history(older: code == 126, model) }
     }
     if code == 36 || code == 76 {
+      let needsCommand = Choices.shared.sendNeedsCommand(string)
       if flags == [.command, .shift] || flags == .control {
         if let thread = model.openThread, let first = thread.detail.queued.first, let active = thread.detail.activeRun {
           model.run(.sendQueuedNow(threadId: thread.id.id, runId: first.id, activeRunId: active.id))
+        } else if needsCommand, flags != .control {
+          Task { await draft.send(model, alternate: true) }
         }
         return true
       }
       if flags == .command || flags == [.command, .option] {
         let after = flags.contains(.option) && !model.composingNew
-        Task { await draft.send(model, alternate: !after, newAfter: after) }
+        Task { await draft.send(model, alternate: !after && !needsCommand, newAfter: after) }
         return true
       }
       if flags == .shift || flags == .option { insertNewlineIgnoringFieldEditor(nil); return true }

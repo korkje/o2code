@@ -82,6 +82,9 @@ struct TabLayout: Codable, Equatable {
   var groups = [Group]()
   var selected: String?
   var closing: Session?
+  func askToClose(_ session: Session) {
+    if Choices.shared.asksBeforeClosingTerminal { closing = session } else { close(session.id) }
+  }
   var loaded = false
   var problem: String?
   var retry = 0

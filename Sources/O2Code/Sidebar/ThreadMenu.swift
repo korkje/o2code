@@ -40,7 +40,7 @@ struct ThreadMenu: View {
     }
     Divider()
     Button("Archive", systemImage: "archivebox") { model.archive(refs) }.disabled(threads.contains { $0.status == .working })
-    Button("Delete…", systemImage: "trash", role: .destructive) { model.deleting = refs }
+    Button("Delete…", systemImage: "trash", role: .destructive) { model.delete(refs) }
   }
 }
 
@@ -71,18 +71,30 @@ struct ThreadQuestions: ViewModifier {
   func body(content: Content) -> some View {
     content
       .sheet(isPresented: .init(get: { !model.snoozing.isEmpty }, set: { if !$0 { model.snoozing = [] } })) { SnoozeSheet(refs: model.snoozing) }
-      .alert(title, isPresented: .init(get: { !model.deleting.isEmpty }, set: { if !$0 { model.deleting = [] } })) {
-        let refs = model.deleting
-        Button("Delete", role: .destructive) { model.delete(refs) }
+      .alert(title, isPresented: .init(get: { model.asking != nil }, set: { if !$0 { model.asking = nil } }), presenting: model.asking) { question in
+        Button(verb(question), role: question.kind == .delete ? .destructive : nil) { model.confirmed(question) }
         Button("Cancel", role: .cancel) {}
-      } message: {
-        Text("The conversation can't be brought back. Files stay where they are.")
+      } message: { question in
+        switch question.kind {
+        case .unpin: Text("It goes back among the other threads.")
+        case .archive: Text("It leaves the sidebar and search. Settings > Archive has it.")
+        case .delete: Text("The conversation can't be brought back. Files stay where they are.")
+        }
       }
   }
 
   private var title: String {
-    let threads = model.threads(model.deleting)
-    return threads.count == 1 ? "Delete “\(threads[0].title)”?" : "Delete \(threads.count) threads?"
+    guard let question = model.asking else { return "" }
+    let threads = model.threads(question.refs)
+    return threads.count == 1 ? "\(verb(question)) “\(threads[0].title)”?" : "\(verb(question)) \(threads.count) threads?"
+  }
+
+  private func verb(_ question: ThreadQuestion) -> String {
+    switch question.kind {
+    case .unpin: "Unpin"
+    case .archive: "Archive"
+    case .delete: "Delete"
+    }
   }
 }
 

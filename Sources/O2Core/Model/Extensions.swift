@@ -34,6 +34,8 @@ package struct Extensions {
   package var codeViews: [String: (String, String, ThreadModel) -> InlineItem?] = [:]
   /// Buttons under an agent's message, after Copy and Fork.
   package var messageActions: [MessageAction] = []
+  /// Adds a file to the message box of what is open.
+  package var attachFile: ((URL, AppModel) -> Void)?
   /// Buttons in the message box, before the one that sends.
   package var composerButtons: [() -> AnyView] = []
   /// The link of what is open in front of the thread, for Copy Link.

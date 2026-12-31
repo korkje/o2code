@@ -26,6 +26,26 @@ public enum Block: Identifiable, Equatable, Sendable {
 }
 
 public enum Transcript {
+  /// How much of an agent's work is in the way of reading.
+  public enum ToolCalls: String, CaseIterable, Sendable { case all = "showAll", failures = "hideSuccessful", none = "hideAll", answersOnly = "zen" }
+
+  /// Leaves out what the person doesn't want to see. Errors and questions always stay.
+  public static func blocks(_ blocks: [Block], showing toolCalls: ToolCalls, isRunning: Bool = false) -> [Block] {
+    if toolCalls == .all { return blocks }
+    let question = blocks.lastIndex { if case .user = $0 { true } else { false } } ?? -1
+    return blocks.enumerated().compactMap { index, block in
+      switch block {
+      case .work(let id, let entries, let duration, let isBusy):
+        if toolCalls == .answersOnly { return nil }
+        let left = entries.filter { !$0.isToolCall || toolCalls == .failures && !$0.succeeded }
+        return left.isEmpty ? nil : .work(id: id, entries: left, duration: duration, isRunning: isBusy)
+      // What an agent says while it still works is not its answer yet.
+      case .answer: return toolCalls == .answersOnly && isRunning && index > question ? nil : block
+      default: return block
+      }
+    }
+  }
+
   public static func blocks(_ detail: ThreadDetail) -> [Block] {
     let entries = detail.visibleEntries
     var blocks: [Block] = []
@@ -98,5 +118,21 @@ public enum Transcript {
     if seconds < 60 { return "\(seconds)s" }
     if seconds < 3600 { return "\(seconds / 60)m \(seconds % 60)s" }
     return "\(seconds / 3600)h \(seconds % 3600 / 60)m"
+  }
+}
+
+extension Entry {
+  /// A command, an edit, a search or another tool, as opposed to a thought, a remark or a subagent.
+  var isToolCall: Bool {
+    switch content {
+    case .command, .fileChange, .search, .tool: true
+    default: false
+    }
+  }
+
+  var succeeded: Bool {
+    if failed || isRunning { return false }
+    if case .command(_, _, let code) = content { return (code ?? 0) == 0 }
+    return true
   }
 }
