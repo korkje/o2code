@@ -12,7 +12,7 @@ enum BuiltIn: FeatureModule {
       SettingsEntry(id: "notifications", title: "Notifications", pane: "notifications", section: "Notifications", terms: "alerts sound badge"),
     ]
     app.settings.append(SettingsPane("notifications", title: "Notifications", symbol: "bell", order: 20) { NoticesPane() })
-    app.commands += file + edit + view + thread + go
+    app.commands += Self.app + file + edit + view + thread + go
     app.panels[.thread] = { panel in AnyView(SidePanel(threadId: panel.value)) }
     app.panels[.subagents] = { _ in AnyView(SubagentsView()) }
     app.detailRows += [
@@ -25,6 +25,10 @@ enum BuiltIn: FeatureModule {
 
   private static func openLink(_ model: AppModel) -> String? { Extensions.app.openLinks.lazy.compactMap { $0(model) }.first }
   private static let hasThread: (AppModel) -> Bool = { $0.selectedThread != nil }
+
+  private static let app = [
+    AppCommand("app.checkForUpdates", "Check for Updates…", symbol: "arrow.down.circle", menu: .app, group: -1) { model in Task { await UpdateCheck.shared.run(model) } }
+  ]
 
   private static let file = [
     AppCommand("chat.new", "New Thread", symbol: "square.and.pencil", menu: .file, shortcut: .init("n"), isAvailable: { !$0.servers.isEmpty }) { $0.newThread() },

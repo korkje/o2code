@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     window.title = "O2 Code"
     window.setContentSize(NSSize(width: 1280, height: 820))
     Notices.shared.start(model)
+    AppUpdate.shared.start()
     model.start()
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model, router] event in Self.undoes(event, model) || router.handles(event) ? nil : event }
     NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { Self.leaveField($0); return $0 }
@@ -82,6 +83,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.visitOpenThread()
     Notices.shared.appBecameActive()
   }
+
+  func applicationWillTerminate(_ notification: Notification) { AppUpdate.shared.finish() }
 
   func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 }

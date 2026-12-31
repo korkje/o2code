@@ -39,6 +39,8 @@ extension Project {
   package private(set) var status = Status.connecting
   package private(set) var shell: Shell
   package private(set) var agents: [Agent] = []
+  /// The agents as the server reports them, with their versions.
+  package private(set) var providers: [JSON] = []
   /// Editors installed on the server's machine, in the server's order.
   package private(set) var editors: [String] = []
   /// The settings the server keeps, by T3's names. Values it leaves out are the defaults.
@@ -120,6 +122,7 @@ extension Project {
       for event in events {
         if let config = event["config"] {
           agents = Agent.list(config["providers"])
+          providers = config["providers"]?.array ?? []
           editors = (config["availableEditors"]?.array ?? []).compactMap(\.string)
           name = config["environment"]?["label"]?.string ?? name
           environmentId = config["environment"]?["environmentId"]?.string
@@ -132,7 +135,7 @@ extension Project {
           continue
         }
         guard let payload = event["payload"] else { continue }
-        if let providers = payload["providers"] { agents = Agent.list(providers) }
+        if let providers = payload["providers"] { (agents, self.providers) = (Agent.list(providers), providers.array ?? []) }
         if let rules = payload["keybindings"] { keyRules = KeyRules(rules) }
         if let settings = payload["settings"] { self.settings = settings }
         if event["type"]?.string == "settingsPatched" { settings = settings.patched(set: payload["set"], reset: payload["reset"]) }

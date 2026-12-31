@@ -248,6 +248,7 @@ struct SidebarView: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 6).help(reason)
         }
       }
+      UpdateNotice()
       HStack(spacing: 10) {
         if model.destination?.isPage == true {
           // Leads back to the thread, in the place where T3 has it.

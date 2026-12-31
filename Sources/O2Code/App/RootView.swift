@@ -31,6 +31,7 @@ struct RootView: View {
       Button("Close", role: .destructive) { model.close(closing.panel) }
       Button("Cancel", role: .cancel) {}
     } message: { Text($0.message) }
+    .modifier(UpdateAnswer())
     .alert("Something Went Wrong", isPresented: .init(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
     } message: {
       Text(model.problem ?? "")
