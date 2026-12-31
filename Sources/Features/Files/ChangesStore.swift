@@ -10,6 +10,21 @@ import T3Kit
   var wrap = read("diffWrap", true) { didSet { save(wrap, "diffWrap") } }
   var ignoreWhitespace = read("diffIgnoreWhitespace", true) { didSet { save(ignoreWhitespace, "diffIgnoreWhitespace") } }
 
+  /// The settings write the same choices.
+  private init() {
+    NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: .main) { _ in
+      MainActor.assumeIsolated { DiffOptions.shared.reread() }
+    }
+  }
+
+  private func reread() {
+    guard !AppModel.isStudio else { return }
+    let now = (Self.read("diffSplit", false), Self.read("diffWrap", true), Self.read("diffIgnoreWhitespace", true))
+    if now.0 != split { split = now.0 }
+    if now.1 != wrap { wrap = now.1 }
+    if now.2 != ignoreWhitespace { ignoreWhitespace = now.2 }
+  }
+
   private static func read(_ key: String, _ fallback: Bool) -> Bool {
     UserDefaults.standard.object(forKey: key) as? Bool ?? fallback
   }

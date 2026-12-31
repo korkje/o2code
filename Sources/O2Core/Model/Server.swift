@@ -43,6 +43,8 @@ extension Project {
   package private(set) var editors: [String] = []
   /// The settings the server keeps, by T3's names. Values it leaves out are the defaults.
   package private(set) var settings: JSON = [:]
+  /// Until they arrive, nothing is known about what the person chose.
+  package private(set) var hasSettings = false
   /// The shortcuts set in T3 Code. Empty until they arrive.
   package private(set) var keyRules = KeyRules()
   package private(set) var connection: Connection?
@@ -118,6 +120,7 @@ extension Project {
           name = config["environment"]?["label"]?.string ?? name
           environmentId = config["environment"]?["environmentId"]?.string
           settings = config["settings"] ?? [:]
+          hasSettings = config["settings"] != nil
           keyRules = KeyRules(config["keybindings"])
           onIdentity(self)
           continue
@@ -154,9 +157,14 @@ extension Project {
   package func project(_ id: String?) -> Project? { shell.projects.first { $0.id == id } }
   package func agent(_ id: String?) -> Agent? { agents.first { $0.id == id } }
 
-  /// What a new thread starts with: the project's own choice, else what was used last there or anywhere.
+  package func startDefaults(projectId: String) -> StartDefaults { StartDefaults(settings: settings, project: project(projectId)) }
+
+  /// What a new thread may do. While the settings are unknown it asks first, never the other way.
+  package func defaultMode(projectId: String) -> RuntimeMode { hasSettings ? startDefaults(projectId: projectId).mode : .askFirst }
+
+  /// What a new thread starts with: the model from the settings, else what was used last there or anywhere.
   package func defaultModel(projectId: String) -> ModelChoice? {
-    if let choice = project(projectId)?.defaultModel, agent(choice.agentId)?.isReady == true { return choice }
+    if let choice = startDefaults(projectId: projectId).model, agent(choice.agentId)?.isReady == true { return choice }
     let recent = shell.threads.values.sorted { $0.lastMessageAt > $1.lastMessageAt }.filter { agent($0.model?.agentId)?.isReady == true }
     if let choice = (recent.first { $0.projectId == projectId } ?? recent.first)?.model { return choice }
     guard let agent = agents.first(where: { $0.isReady && !$0.models.isEmpty }) else { return nil }

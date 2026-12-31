@@ -1,0 +1,311 @@
+import O2Core
+import SwiftUI
+import T3Kit
+
+enum Tab: String, CaseIterable {
+  case summary = "Summary", timeline = "Timeline", commits = "Commits", files = "Files", guide = "Guide"
+}
+
+enum Editor: Identifiable {
+  case comment, review, edit, labels, reviewers
+  case reply(String), line(JSON), quote(String), rewrite(JSON)
+
+  var id: String {
+    switch self {
+    case .comment, .quote: "Comment"
+    case .review: "Submit Review"
+    case .edit: "Edit Pull Request"
+    case .labels: "Labels"
+    case .reviewers: "Request Reviewers"
+    case .rewrite: "Edit Comment"
+    case .reply: "Reply"
+    case .line: "Add Review Comment"
+    }
+  }
+}
+
+@Observable final class Review {
+  let ref: Request
+  var server: Server?
+  var data: JSON = .null
+  var activity: JSON = .null
+  var stack: JSON = .null
+  var stackUnread = true
+  var guide: JSON = .null
+  var linked: [JSON] = []
+  var tab = Tab.summary
+  var editor: Editor?
+  var problem: String?
+  /// Something the person asked for that did not happen; reloading would not repeat it.
+  var refusal: String?
+  var activityError: String?
+  var extraErrors = [String]()
+  var saving = false
+  var loading = false
+  var revision = 0
+  var newer = false
+  var preparing = false
+  var guidesEnabled = false
+  var pending: Pending?
+  var commit: String?
+  var path: String?
+  var drafts = [JSON]()
+  /// Summary sections the person has opened or closed; T3 starts with the checks closed.
+  var folded: Set<String> = ["Checks"]
+  var permissions: Permissions { Permissions(detail: data) }
+  var connection: Connection? { server?.connection }
+
+  init(_ ref: Request) {
+    self.ref = ref
+    if let saved = Self.saved[ref] { drafts = saved.comments }
+  }
+
+  // Switching tabs or selecting another request must not silently discard a review.
+  private static var saved = [Request: (head: JSON?, comments: [JSON])]()
+  func saveDrafts() {
+    Self.saved[ref] = drafts.isEmpty ? nil : (Self.saved[ref]?.head ?? data["headSha"], drafts)
+  }
+
+  func load() async {
+    guard let connection else { return }
+    loading = true
+    defer { if !Task.isCancelled { loading = false } }
+    do {
+      let detail = try await connection.call("pullRequests.detail", ref.input, limit: .seconds(60))
+      try Task.checkCancellation()
+      if let head = Self.saved[ref]?.head ?? data["headSha"], head != detail["headSha"] {
+        newer = true
+        if !data.isNull { return }
+      }
+      data = detail
+      problem = nil
+      extraErrors = []
+      var methods = ["activity", "reviewGuide", "linkedThreads"]
+      if permissions.host.has("stacks") { methods.append("stack") }
+      if let settings = try? await connection.call("server.getSettings") { guidesEnabled = settings.has("reviewGuidesEnabled") }
+      await withTaskGroup(of: (String, JSON, String?).self) { group in
+        for method in methods {
+          group.addTask { [ref] in
+            do { return (method, try await connection.call("pullRequests." + method, ref.input, limit: .seconds(60)), nil) }
+            catch { return (method, .null, explain(error)) }
+          }
+        }
+        for await (method, result, error) in group {
+          if Task.isCancelled { return }
+          if let error, method != "activity" { extraErrors.append(error); continue }
+          switch method {
+          case "activity": activity = result; activityError = error
+          case "stack": stack = result; stackUnread = false
+          case "reviewGuide": guide = result
+          case "linkedThreads": linked = result.items("threads")
+          default: break
+          }
+        }
+      }
+    } catch { if !Task.isCancelled { problem = explain(error) } }
+  }
+
+  func send(_ change: Change) async throws {
+    guard let connection, !saving else { throw ConnectionError.closed("Check your connection and try again.") }
+    saving = true
+    defer { saving = false }
+    let request = change.request(ref, head: data["headSha"])
+    _ = try await connection.call(request.method, request.input, limit: .seconds(60))
+    if case .review = change { drafts = []; saveDrafts() }
+    revision += 1
+  }
+
+  func perform(_ change: Change) {
+    Task {
+      do {
+        try await send(change)
+        refusal = nil
+      } catch {
+        if case .stack(_, let action, _) = change {
+          let name = ["merge": "merge-stack", "enable-auto-merge": "auto-merge-stack", "update-branch": "rebase-stack"][action] ?? action
+          refusal = Permissions.failure(name, explain(error))
+          revision += 1
+          return
+        }
+        guard case .action(let action, _) = change else { return refusal = explain(error) }
+        refusal = Permissions.failure(action, explain(error))
+        // A refused merge usually means new commits, so look at what the host has now.
+        if action == "merge" || action == "enable-auto-merge" { revision += 1 }
+      }
+    }
+  }
+
+  func writeGuide() {
+    if guide["guide"]?.object == nil { tab = .guide }
+    perform(.writeGuide)
+  }
+
+  func showFile(_ name: String?, commit: String? = nil) {
+    self.commit = commit
+    path = name
+    tab = .files
+  }
+}
+
+struct Detail: View {
+  @Environment(AppModel.self) private var model
+  @State private var review: Review
+  var dismiss: (() -> Void)?
+  @State private var discard = false
+
+  init(ref: Request, dismiss: (() -> Void)? = nil) {
+    _review = State(initialValue: Review(ref))
+    self.dismiss = dismiss
+  }
+
+  private var data: JSON { review.data }
+  private var server: Server? { model.server(review.ref.server) }
+  private var permissions: Permissions { review.permissions }
+  private var tabs: [Tab] {
+    Tab.allCases.filter { tab in
+      switch tab {
+      case .files: permissions.host.has("diff")
+      case .guide: review.guide["guide"]?.object != nil || review.guide["run"]?.object != nil || review.tab == .guide
+      default: true
+      }
+    }
+  }
+
+  var body: some View {
+    @Bindable var review = review
+    VStack(alignment: .leading, spacing: 0) {
+      HStack {
+        if let dismiss {
+          Button("Back to List", systemImage: "chevron.left", action: dismiss).labelStyle(.iconOnly)
+        }
+        Text("\(review.ref.repository) \(review.ref.label)").lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+        Spacer()
+        if (review.loading && !data.isNull) || review.saving { ProgressView().controlSize(.small) }
+        Button("Refresh", systemImage: "arrow.clockwise") { review.revision += 1 }.labelStyle(.iconOnly)
+        if !data.isNull {
+          Menu("Actions", systemImage: "ellipsis.circle") { ActionsMenu() }
+            .labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
+        }
+      }.buttonStyle(.borderless).padding(12)
+      if server?.connection == nil { notice("This machine is offline.") }
+      if let problem = review.problem { notice(problem) }
+      if let refusal = review.refusal {
+        HStack {
+          Text(refusal).textSelection(.enabled)
+          Button("Dismiss") { review.refusal = nil }
+        }.font(.callout).padding(10)
+      }
+      if review.preparing {
+        HStack {
+          ProgressView().controlSize(.small)
+          Text("Preparing the checkout…")
+        }.font(.callout).padding(.horizontal, 12).padding(.bottom, 8)
+      }
+      if review.newer {
+        HStack {
+          Text("New commits are available.")
+          Button("Load New Commits") {
+            if review.drafts.isEmpty { reload() } else { discard = true }
+          }
+        }.padding(10)
+      }
+      if data.isNull {
+        if review.loading { ProgressView("Loading pull request…").frame(maxHeight: .infinity) }
+        else { Spacer() }
+      } else {
+        Text(data.text("title")).font(.title3.bold()).lineLimit(3).textSelection(.enabled).padding(.horizontal, 12)
+        HStack {
+          Text(data.stateLabel).fontWeight(.medium)
+          Counts(added: data["additions"]?.int ?? 0, removed: data["deletions"]?.int ?? 0).fixedSize()
+          Spacer()
+          if permissions.allows("comment") {
+            Button("Comment", systemImage: "bubble.left") { review.editor = .comment }.labelStyle(.iconOnly)
+          }
+          if !permissions.verdicts.isEmpty {
+            Button(review.drafts.isEmpty ? "Review…" : "Review (\(review.drafts.count))…") { review.editor = .review }
+              .disabled(review.newer)
+          }
+          PrimaryButton()
+        }.padding(12).controlSize(.small)
+        ViewThatFits(in: .horizontal) {
+          picker.pickerStyle(.segmented).fixedSize()
+          picker.pickerStyle(.menu)
+        }.frame(maxWidth: .infinity).padding(.bottom, 10)
+        Divider()
+        content.frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .environment(review)
+    .environment(\.openURL, OpenURLAction { url in
+      guard ["http", "https", "mailto"].contains(url.scheme) else { return .discarded }
+      model.open(link: url)
+      return .handled
+    })
+    .sheet(item: $review.editor) { editor in EditorSheet(editor: editor, review: review).environment(review) }
+    .confirmationDialog(review.pending?.title ?? "", isPresented: Binding(get: { review.pending != nil }, set: { if !$0 { review.pending = nil } }),
+                        titleVisibility: .visible, presenting: review.pending) { item in
+      Button(item.title, role: .destructive) { review.perform(item.change) }
+    } message: { item in
+      Text("\(review.ref.repository) \(review.ref.label) · \(data.text("headBranch")) → \(data.text("baseBranch"))"
+        + (item.note.map { "\n" + $0 } ?? ""))
+    }
+    .confirmationDialog("Discard line comments and load new commits?", isPresented: $discard) {
+      Button("Discard and Reload", role: .destructive) { review.drafts = []; review.saveDrafts(); reload() }
+    }
+    .task(id: server?.connection.map(ObjectIdentifier.init)) {
+      review.server = server
+      review.revision += 1
+      await watch(server?.connection) { review.revision += 1 }
+    }
+    .task(id: review.revision) { await review.load() }
+    .task(id: server?.connection.map(ObjectIdentifier.init)) {
+      while server?.connection != nil && !Task.isCancelled {
+        do { try await Task.sleep(for: .seconds(60)) } catch { return }
+        review.revision += 1
+      }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .requestTab)) { event in
+      if let value = event.object as? String, let tab = Tab(rawValue: value), tabs.contains(tab) { review.tab = tab }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: .requestErrand)) { event in
+      if let errand = (event.object as? String).flatMap(Errand.init) { review.hand(errand, model: model) }
+    }
+  }
+
+  private func reload() {
+    review.newer = false
+    review.data = .null
+    review.activity = .null
+    review.commit = nil
+    review.path = nil
+    review.revision += 1
+  }
+
+  private func notice(_ text: String) -> some View {
+    HStack {
+      Text(text).textSelection(.enabled)
+      Button("Retry") { review.revision += 1 }
+    }.font(.callout).padding(10)
+  }
+
+  private var picker: some View {
+    @Bindable var review = review
+    return Picker("View", selection: $review.tab) {
+      ForEach(tabs, id: \.self) { Text($0.rawValue) }
+    }.labelsHidden()
+  }
+
+  @ViewBuilder private var content: some View {
+    switch review.tab {
+    case .summary: Summary()
+    case .guide: Guide()
+    case .files: Files()
+    case .timeline, .commits:
+      if let error = review.activityError { notice(error) }
+      else if review.activity.isNull { ProgressView() }
+      else if review.tab == .timeline { Timeline() }
+      else { Commits() }
+    }
+  }
+}

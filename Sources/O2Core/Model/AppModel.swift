@@ -16,6 +16,11 @@ import T3Kit
         past = past.suffix(49) + [oldValue]
         future = []
       }
+      if case .newThread(let project) = destination {
+        // What was picked for an earlier thread says nothing about this one.
+        if case .newThread = oldValue {} else if draft.isEmpty, contexts.isEmpty { setup = Setup() }
+        if let project { Task { await readProjectFile(project) } }
+      }
       destinationChanged()
     }
   }
@@ -440,14 +445,26 @@ import T3Kit
     contexts.append(context)
   }
 
-  /// How the next thread starts. An open thread keeps these on the server instead.
+  /// How the next thread starts. An open thread keeps these on the server instead. What nobody
+  /// picked follows the settings.
   package struct Setup {
     package var model: ModelChoice?
-    package var mode = RuntimeMode.fullAccess
+    package var mode: RuntimeMode?
     package var isPlanning = false
-    package var inNewWorktree = false
+    package var inNewWorktree: Bool?
   }
   private var setup = Setup()
+  private var startingProject: Ref? { if case .newThread(let project) = destination { project } else { nil } }
+
+  /// The projects whose t3.json starts threads in a new worktree. The settings go before it.
+  private var worktreeProjects: Set<Ref> = []
+  private func readProjectFile(_ ref: Ref) async {
+    guard let server = server(ref.server), let path = server.project(ref.id)?.path, let connection = server.connection,
+      let answer = try? await connection.call("projects.readFile", ["cwd": .string(path), "relativePath": "t3.json", "allowMissing": true])
+    else { return }
+    let file = answer["contents"]?.string.flatMap { try? JSON.parse($0) }
+    if file?["defaultThreadEnvMode"] == "worktree" { worktreeProjects.insert(ref) } else { worktreeProjects.remove(ref) }
+  }
 
   package var choice: ModelChoice? {
     get {
@@ -462,7 +479,10 @@ import T3Kit
   }
 
   package var mode: RuntimeMode {
-    get { selectedThread?.mode ?? setup.mode }
+    get {
+      if let thread = selectedThread { return thread.mode }
+      return setup.mode ?? startingProject.flatMap { server($0.server)?.defaultMode(projectId: $0.id) } ?? .askFirst
+    }
     set { if let thread = selectedThread { run(.setMode(threadId: thread.id, newValue)) } else { setup.mode = newValue } }
   }
 
@@ -472,7 +492,11 @@ import T3Kit
   }
 
   package var inNewWorktree: Bool {
-    get { setup.inNewWorktree }
+    get {
+      setup.inNewWorktree ?? startingProject.map { ref in
+        server(ref.server)?.startDefaults(projectId: ref.id).inNewWorktree ?? worktreeProjects.contains(ref)
+      } ?? false
+    }
     set { setup.inNewWorktree = newValue }
   }
 
@@ -495,9 +519,9 @@ import T3Kit
     var sent = false
     if case .newThread(let project?) = destination, let choice {
       sent = await launch(
-        in: project, text: text, model: choice, mode: setup.mode, isPlanning: setup.isPlanning,
-        inNewWorktree: setup.inNewWorktree)
-      if sent { setup = Setup(mode: setup.mode) }
+        in: project, text: text, model: choice, mode: mode, isPlanning: setup.isPlanning,
+        inNewWorktree: inNewWorktree)
+      if sent { setup = Setup() }
     } else if let thread = selectedThread {
       sent = await perform(.send(threadId: thread.id, text: text, delivery: delivery))
     }

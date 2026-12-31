@@ -54,6 +54,7 @@ struct Studio {
     case "pane":
       model.settingsPane = value
       model.destination = .settings
+    case "starts": print("starts:", model.mode, "| new worktree", model.inNewWorktree, "| model", model.choice?.model ?? "none", "| thread", model.selectedThread?.title ?? "new")
     case "width":
       print("window", window.frame.width)
       func splits(_ view: NSView, _ depth: Int) {

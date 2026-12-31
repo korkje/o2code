@@ -6,6 +6,8 @@ public struct Project: Identifiable, Hashable, Sendable {
   public var title: String
   public var path: String
   public var defaultModel: ModelChoice?
+  /// Where new threads start, "local" or "worktree", from before T3 kept it among the settings.
+  var defaultWorkspace: String?
   public var isArchived: Bool
   /// Chosen in T3 Code. Without one, T3 shows an image from the project, else letters from its name.
   public var icon: ProjectIcon?
@@ -28,6 +30,7 @@ public struct Project: Identifiable, Hashable, Sendable {
     }
     path = json["workspaceRoot"]?.string ?? ""
     defaultModel = json["defaultModelSelection"].flatMap(ModelChoice.init)
+    defaultWorkspace = json["defaultThreadEnvMode"]?.string
     isArchived = json["archivedAt"]?.string != nil
   }
 }

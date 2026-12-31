@@ -3,12 +3,12 @@ import SwiftUI
 
 /// Widths shared by the transcript, the composer and the details card, so they line up.
 package enum Column {
-  package static let text = 720.0
-  package static let margin = 24.0
-  package static let card = 270.0
+  package nonisolated static let text = 720.0
+  package nonisolated static let margin = 24.0
+  package nonisolated static let card = 270.0
 
   /// Room kept free on the right for the details card. None when the window is too narrow for both.
-  package static func reserve(for width: Double, showsDetails: Bool) -> Double {
+  package nonisolated static func reserve(for width: Double, showsDetails: Bool) -> Double {
     showsDetails && width >= 480 + card + 3 * margin ? card + margin : 0
   }
 }

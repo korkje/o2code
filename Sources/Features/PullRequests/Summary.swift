@@ -1,0 +1,214 @@
+import O2Core
+import SwiftUI
+import T3Kit
+
+struct Summary: View {
+  @Environment(Review.self) private var review
+  @Environment(AppModel.self) private var model
+  @AppStorage("pullRequests.mergeMethod") private var lastMethod = "squash"
+  private var data: JSON { review.data }
+  private var access: Permissions { review.permissions }
+
+  var body: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 14) {
+        HStack {
+          Text(data["author"]?.text("login") ?? "Unknown author").bold()
+          if let date = data["createdAt"]?.date { Ago(date) }
+          Spacer()
+          Text(data["changedFiles"]?.int == 1 ? "1 file" : "\(data["changedFiles"]?.int ?? 0) files").foregroundStyle(.secondary)
+        }
+        Text("\(data.text("headBranch")) → \(data.text("baseBranch"))").font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+        if !review.stack.items("layers").isEmpty {
+          DisclosureGroup("Stack · \(review.stack.items("layers").count) layers") {
+            ForEach(review.stack.items("layers"), id: \.self) { layer in
+              if let ref = Request(review.ref.input.adding(["number": layer["number"] ?? .null]), server: review.ref.server) {
+                Button("\(ref.label)  \(layer["title"]?.string ?? layer.text("headBranch")) · \(layer.stateLabel)") {
+                  model.show(ref.panel)
+                }.buttonStyle(.link).disabled(ref == review.ref)
+              }
+            }
+            if let plan = review.stackPlan, review.data.text("state") == "open" {
+              HStack { StackActions(method: access.merges.contains(lastMethod) ? lastMethod : access.merges.first ?? "merge") }
+              if plan.blocked { Text("Every layer being merged must be open and ready for review.").foregroundStyle(.secondary) }
+            }
+          }
+        }
+        Divider()
+        Fold("Description") {
+          if data.text("body").isEmpty { Text("No description.").foregroundStyle(.secondary) }
+          else { Markdown(data.text("body")) }
+          Reactions(item: review.activity)
+        }
+        Divider()
+        metadata
+        if !review.linked.isEmpty {
+          Text("Linked threads").font(.headline)
+          ForEach(review.linked, id: \.self) { thread in
+            Button(thread.text("title")) { model.destination = .thread(Ref(server: review.ref.server, id: thread.text("id"))) }
+              .buttonStyle(.link)
+          }
+        }
+        Divider()
+        checks
+        Divider()
+        Comments()
+        if !review.extraErrors.isEmpty || review.activityError != nil {
+          Text((review.extraErrors + [review.activityError].compactMap { $0 }).joined(separator: "\n")).foregroundStyle(.secondary)
+          Button("Retry") { review.revision += 1 }
+        }
+      }.padding(16)
+    }
+  }
+
+  @ViewBuilder private var metadata: some View {
+    let reviewers = Activity.reviewers(activity: review.activity, requested: review.activity["reviewers"]?.array ?? data.items("reviewers"))
+    VStack(alignment: .leading, spacing: 4) {
+      Text("Reviewers").font(.headline)
+      if reviewers.isEmpty { Text("None").foregroundStyle(.secondary) }
+      ForEach(reviewers, id: \.self) { reviewer in
+        HStack {
+          StatusMark(state: reviewer.state.isEmpty ? "review-required" : reviewer.state.lowercased().replacingOccurrences(of: "_", with: "-"))
+          Text(reviewer.login.isEmpty ? "Unknown author" : reviewer.login)
+          Text((reviewer.state.isEmpty ? "Awaiting review" : Activity.verdict(reviewer.state))
+            + (reviewer.outdated ? " · Earlier changes" : "")).foregroundStyle(.secondary)
+        }
+      }
+    }
+    VStack(alignment: .leading, spacing: 4) {
+      Text("Labels").font(.headline)
+      Text(data.items("labels").isEmpty ? "None" : data.items("labels").map { $0.text("name") }.joined(separator: ", "))
+        .foregroundStyle(.secondary).textSelection(.enabled)
+    }
+    if let decision = data["reviewDecision"]?.string {
+      HStack { StatusMark(state: decision); Text(decision.human) }
+    }
+    if data.text("state") == "open" {
+      if data.text("mergeability") == "conflicting" { Label("Conflicts with the base branch", systemImage: "exclamationmark.triangle") }
+      if data.text("baseComparison") == "behind" { Label("Behind \(data.text("baseBranch"))", systemImage: "arrow.triangle.branch") }
+      if data.has("autoMergeEnabled") { Text("Auto-merge enabled") }
+      if let queue = data["mergeQueue"] { Text("Merge queue · \(queue.text("state").human)") }
+    }
+  }
+
+  @ViewBuilder private var checks: some View {
+    let checks = data.items("checks")
+    Fold("Checks", note: Activity.describe(checks: checks)) { list(checks) }
+  }
+
+  @ViewBuilder private func list(_ checks: [JSON]) -> some View {
+    ForEach(Array(checks.enumerated()), id: \.offset) { _, check in
+      HStack(alignment: .firstTextBaseline) {
+        StatusMark(state: check.text("status"))
+        VStack(alignment: .leading) {
+          Text(check.text("name"))
+          Text(Activity.status(check: check) + (check.has("required") ? " · Required" : "")).font(.caption).foregroundStyle(.secondary)
+          if let note = check["description"]?.string, !note.isEmpty { Text(note).font(.callout).textSelection(.enabled) }
+        }
+        Spacer()
+        if let url = check.webURL { Link("Logs", destination: url) }
+      }
+    }
+  }
+}
+
+/// A titled section that opens and closes, with its controls beside the title while open.
+struct Fold<Actions: View, Content: View>: View {
+  @Environment(Review.self) private var review
+  let title: String
+  let name: String
+  var note = ""
+  @ViewBuilder let content: Content
+  @ViewBuilder let actions: Actions
+
+  init(_ title: String, name: String? = nil, note: String = "",
+       @ViewBuilder content: () -> Content, @ViewBuilder actions: () -> Actions = { EmptyView() }) {
+    self.title = title
+    self.name = name ?? title
+    self.note = note
+    self.content = content()
+    self.actions = actions()
+  }
+
+  var body: some View {
+    let open = !review.folded.contains(name)
+    HStack {
+      Button {
+        if open { review.folded.insert(name) } else { review.folded.remove(name) }
+      } label: {
+        HStack {
+          Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.secondary)
+            .rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
+          Text(title).font(.headline)
+          if !note.isEmpty { Text(note).foregroundStyle(.secondary) }
+        }.contentShape(.rect)
+      }.buttonStyle(.plain).accessibilityValue(open ? "Expanded" : "Collapsed")
+        .accessibilityAddTraits(.isHeader)
+      Spacer()
+      if open { actions }
+    }
+    if open { content }
+  }
+}
+
+struct Guide: View {
+  @Environment(Review.self) private var review
+  var body: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 12) {
+        if let run = review.guide["run"], !run.isNull {
+          Text(run["detail"]?.string ?? "Writing guide…")
+        }
+        if let guide = review.guide["guide"], !guide.isNull {
+          if guide["headSha"] != review.data["headSha"] { Text("This guide covers an earlier commit.").foregroundStyle(.secondary) }
+          ForEach(guide.items("stops"), id: \.self) { stop in
+            Text(stop.text("title")).font(.title3.bold())
+            Markdown(stop.text("summary"))
+            if let attention = stop["attention"], !attention.isNull {
+              Label("Look closely · \(attention.text("kind").human)", systemImage: "eye").bold()
+              Markdown(attention.text("note"))
+            }
+            ForEach(stop.items("excerpts") + stop.items("files") + stop.items("notes"), id: \.self) { item in
+              Button(item.text("path") + ((item["start"]?.int ?? item["line"]?.int).map { " · \($0)" } ?? "")) {
+                review.showFile(item.text("path"))
+              }.buttonStyle(.link)
+              forNote(item)
+            }
+            ForEach(stop.names("questions"), id: \.self) { Text($0).italic() }
+            Divider()
+          }
+        }
+      }.padding(16)
+    }
+  }
+
+  @ViewBuilder private func forNote(_ item: JSON) -> some View {
+    ForEach(["caption","note","title","body"], id: \.self) { key in
+      if let text = item[key]?.string, !text.isEmpty { Markdown(text) }
+    }
+  }
+}
+
+struct Commits: View {
+  @Environment(Review.self) private var review
+  var body: some View {
+    let commits = review.activity.items("commits")
+    if commits.isEmpty { ContentUnavailableView("No Commits", systemImage: "arrow.triangle.branch") }
+    else {
+      List(commits, id: \.self) { commit in
+        Button { review.showFile(nil, commit: commit.text("oid")) } label: {
+          VStack(alignment: .leading, spacing: 6) {
+            Text(commit.text("messageHeadline")).font(.headline)
+            Text(commit.items("authors").map { $0.text("login") }.joined(separator: ", "))
+            HStack {
+              Text(String(commit.text("oid").prefix(8))).monospaced()
+              if let date = commit["committedDate"]?.date { Text(date, style: .date) }
+              Spacer()
+              if let added = commit["additions"]?.int { Counts(added: added, removed: commit["deletions"]?.int ?? 0).fixedSize() }
+            }.foregroundStyle(.secondary)
+          }.contentShape(.rect).padding(.vertical, 5)
+        }.buttonStyle(.plain).disabled(!review.permissions.host.has("diff"))
+      }
+    }
+  }
+}

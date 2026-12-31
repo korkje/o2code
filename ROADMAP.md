@@ -25,9 +25,9 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Git | Commit with a written message, push, pull, publish, create a pull request, switch and create branches, worktrees, several repositories | ✅ |
 | Project scripts | Run, add, edit | ✅ |
 | Terminal | Drawer and tabs, split, links, search, send a selection to the message box | ✅ |
-| Pull requests | List with filters, summary, timeline, checks, files, review, merge, linked ones on threads | 🔨 |
-| Issues | List, detail, comment, start a thread | ⬜ |
-| Browser | Local servers and pages, point at elements, zoom | ⬜ |
+| Pull requests | ✅ List with filters, summary, timeline, checks, files, review, merge, stacks, linked ones on threads. Left: comment threads inside the diff, merge from a row, a Fix button on each finding | 🔨 |
+| Issues | List, detail, comment, start a thread | 🔨 |
+| Browser | Local servers and pages, point at elements, zoom | 🔨 |
 
 ## 3. Finding and organising
 
@@ -45,11 +45,11 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 
 | Part | What it takes | State |
 | --- | --- | --- |
-| Settings | General, threads, chat, diffs, projects, agents, source control, connections, archive, storage, diagnostics | ⬜ |
-| Usage | Tokens and cost by day and model, limits | ⬜ |
-| Workflows and schedules | Runs, questions, schedules, webhooks | ⬜ |
-| Agents | Sign-in, install and update, accounts, custom models | ⬜ |
-| MCP servers, skills, secrets | Lists, sign-in, requests in a thread | ⬜ |
+| Settings | ✅ General, threads, chat, changes, projects, source control, shortcuts, archive, storage, diagnostics. Left: agents, and what T3 keeps per device (sidebar layout and sorting, send key, confirmations, time format) | 🔨 |
+| Usage | Tokens and cost by day and model, limits | 🔨 |
+| Workflows and schedules | Runs, questions, schedules, webhooks | 🔨 |
+| Agents | Sign-in, install and update, accounts, custom models | 🔨 |
+| MCP servers, skills, secrets | Lists, sign-in, requests in a thread | 🔨 |
 | Handoff | Move a thread to another machine | ⬜ |
 | Voice | Dictation, read aloud, with Apple's own speech first | ⬜ |
 | Visual replies and MCP apps | Pages an agent shows inside a thread | ⬜ |
