@@ -180,6 +180,8 @@ struct Studio {
     guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
     // Lists wait for the release inside the press, so it has to be on its way already.
     NSApp.postEvent(up, atStart: false)
+    // Sent straight to the window, it passes the app's own look at clicks by.
+    AppDelegate.leaveField(down)
     window.sendEvent(down)
     window.displayIfNeeded()
     CATransaction.flush()

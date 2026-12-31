@@ -109,7 +109,7 @@ struct ThreadRow: View {
 
 /// The title as it is being edited, in its place in the row. It takes the keyboard by itself, with
 /// everything selected, and gives it back when done.
-private struct TitleField: NSViewRepresentable {
+struct TitleField: NSViewRepresentable {
   @Environment(AppModel.self) private var model
   let thread: ThreadSummary
 

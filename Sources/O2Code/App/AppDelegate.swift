@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     Notices.shared.start(model)
     model.start()
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model, router] event in Self.undoes(event, model) || router.handles(event) ? nil : event }
+    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { Self.leaveField($0); return $0 }
     menu.followShortcuts()
 
     if let studio {
@@ -44,6 +45,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       window.setFrameAutosaveName("main")
       window.makeKeyAndOrderFront(nil)
     }
+  }
+
+  /// A click elsewhere ends searching and renaming. AppKit only moves the keyboard when what was
+  /// clicked wants it, and most of the window doesn't.
+  static func leaveField(_ click: NSEvent) {
+    guard let window = click.window, let editor = window.firstResponder as? NSTextView, editor.isFieldEditor,
+      let field = editor.delegate as? NSView, field is NSSearchField || field is TitleField.Field,
+      !field.convert(field.bounds, to: nil).contains(click.locationInWindow)
+    else { return }
+    window.makeFirstResponder(nil)
   }
 
   /// ⌘Z takes back what just happened to a thread, until something is typed. After that it belongs to the text.
