@@ -120,6 +120,21 @@ import ObjectiveC
     return image
   }
 
+  /// The app stays in the background, but its window gets the colours of the one in front.
+  static func drawAsActive(_ window: NSWindow) {
+    let yes: @convention(block) (NSObject) -> Bool = { _ in true }
+    replace(#selector(getter: NSApplication.isActive), in: NSApplication.self) { _ in yes }
+    for name in ["_hasActiveAppearance", "_hasActiveAppearanceIgnoringKeyFocus", "hasKeyAppearance", "hasMainAppearance", "_hasKeyAppearance", "_hasMainAppearance"] {
+      let selector = NSSelectorFromString(name)
+      if class_getInstanceMethod(NSWindow.self, selector) != nil { replace(selector) { _ in yes } }
+    }
+    let center = NotificationCenter.default
+    center.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+    center.post(name: NSWindow.didBecomeMainNotification, object: window)
+    center.post(name: NSWindow.didBecomeKeyNotification, object: window)
+    window.contentView?.superview?.needsDisplay = true
+  }
+
   /// Ends the run when the window server says one of its windows is on a screen after all.
   private static func watch() {
     Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in

@@ -202,6 +202,17 @@ struct Studio {
       print("[\(value)]", names.joined(separator: " | "), "| problem", model.problem ?? "none")
     case "focus": print("focus:", window.firstResponder.map { String(describing: type(of: $0)) } ?? "none")
     case "shot": shoot(window, to: value)
+    // Draws the app as the active one, without making it so. For pictures that are shown to others.
+    case "active": Unseen.drawAsActive(window)
+    // The window with its shadow, as macOS takes them.
+    case "portrait":
+      guard let image = picture(of: window) else { return print("no picture") }
+      let scale = window.backingScaleFactor
+      let (width, height, edge) = (Double(image.width), Double(image.height), 56 * scale)
+      guard let page = CGContext(data: nil, width: Int(width + 2 * edge), height: Int(height + 2 * edge), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+      page.setShadow(offset: CGSize(width: 0, height: -14 * scale), blur: 40 * scale, color: CGColor(gray: 0, alpha: 0.4))
+      page.draw(image, in: CGRect(x: edge, y: edge, width: width, height: height))
+      if let done = page.makeImage() { try? NSBitmapImageRep(cgImage: done).representation(using: .png, properties: [:])?.write(to: URL(filePath: value)) }
     // The sidebar frame by frame while another step happens: film:folder|settle:Sync offline
     case "film":
       let parts = value.split(separator: "|", maxSplits: 1).map(String.init)

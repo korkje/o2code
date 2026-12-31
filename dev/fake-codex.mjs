@@ -6,6 +6,7 @@
 // What a turn does is chosen by tags in the prompt:
 //   [tools] reasoning, commands, a file edit and a to-do list    [approval] asks to run a command
 //   [question] asks a question    [plan] proposes a plan    [fail] ends in an error
+// dev/showcase.sh has its own prompts without tags; FAKE_SCENES names a file with the tags for each.
 //   [long=N] streams N words (default 120)    [rate=N] words per second (default 80)
 import fs from "node:fs";
 import path from "node:path";
@@ -17,6 +18,7 @@ if (args.includes("--version")) { console.log("codex-cli 0.156.1"); process.exit
 if (!args.includes("app-server")) { if (args[0] === "login") console.log("Logged in using ChatGPT"); process.exit(0); }
 
 const recorded = JSON.parse(fs.readFileSync(new URL("./fake-codex-replies.json", import.meta.url), "utf8"));
+const scenes = process.env.FAKE_SCENES ? JSON.parse(fs.readFileSync(process.env.FAKE_SCENES, "utf8")) : {};
 const effort = (reasoningEffort) => ({ reasoningEffort, description: reasoningEffort });
 const model = (id, displayName, isDefault) => ({
   id, model: id, displayName, description: displayName, hidden: false, isDefault, upgrade: null, upgradeInfo: null,
@@ -85,9 +87,13 @@ async function runTurn(id, threadId, input) {
   const turn = { id, items: [], itemsView: "notLoaded", status: "inProgress", error: null, startedAt: now(), completedAt: null, durationMs: null };
   const start = (item) => notify("item/started", { turnId: id, item, startedAtMs: Date.now() });
   const complete = (item) => notify("item/completed", { turnId: id, item, completedAtMs: Date.now() });
-  const prompt = input.map((part) => part.text ?? "").join(" ");
+  const typed = input.map((part) => part.text ?? "").join(" ");
+  const prompt = `${typed} ${Object.entries(scenes).find(([start]) => typed.startsWith(start))?.[1] ?? ""}`;
   const has = (tag) => prompt.includes(`[${tag}]`);
   const amount = (tag, fallback) => Number(prompt.match(new RegExp(`\\[${tag}=(\\d+)\\]`))?.[1] ?? fallback);
+  // `[answer=visuals]` says what is in dev/fake-answers/visuals.md.
+  const written = prompt.match(/\[answer=([\w-]+)\]/)?.[1];
+  const answer = written && fs.readFileSync(new URL(`./fake-answers/${written}.md`, import.meta.url), "utf8");
   const pace = has("tools") ? 350 : 0;
 
   notify("turn/started", { turn });
@@ -136,10 +142,13 @@ async function runTurn(id, threadId, input) {
     await run("rg -n 'sendEdit' src", "src/editor.ts:42:  sendEdit(edit)\nsrc/socket.ts:18:export function sendEdit(edit) {\n");
     await run("cat src/socket.ts", "export function sendEdit(edit) {\n  socket.send(JSON.stringify(edit))\n}\n");
     plan(["completed", "inProgress", "pending"]);
-    const file = path.join(cwd, "queue.md");
-    const line = `- queued edit ${new Date().toISOString()}\n`;
-    fs.appendFileSync(file, line);
-    const edit = { type: "fileChange", id: `edit-${randomUUID()}`, changes: [{ path: file, kind: { type: "update", move_path: null }, diff: `@@ -1,0 +1,1 @@\n+${line}` }], status: "inProgress" };
+    // `[file=queue.ts]` writes the code from the answer to that file instead.
+    const named = prompt.match(/\[file=([\w.-]+)\]/)?.[1];
+    const file = path.join(cwd, named ?? "queue.md");
+    const added = named ? answer.match(/```\w+\n([^]*?)```/)[1] : `- queued edit ${new Date().toISOString()}\n`;
+    const lines = added.trimEnd().split("\n");
+    fs.appendFileSync(file, added);
+    const edit = { type: "fileChange", id: `edit-${randomUUID()}`, changes: [{ path: file, kind: { type: "update", move_path: null }, diff: `@@ -1,0 +1,${lines.length} @@\n${lines.map((line) => `+${line}\n`).join("")}` }], status: "inProgress" };
     start(edit);
     await sleep(pace);
     complete({ ...edit, status: "completed" });
@@ -171,9 +180,7 @@ async function runTurn(id, threadId, input) {
     start(item);
     complete({ ...item, text });
   }
-  // `[answer=visuals]` says what is in dev/fake-answers/visuals.md.
-  const written = prompt.match(/\[answer=([\w-]+)\]/)?.[1];
-  if (written) await say(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "fake-answers", `${written}.md`), "utf8"), amount("rate", 200));
+  if (answer) await say(answer, amount("rate", 200));
   else if (!has("fail")) {
     const words = PROSE.match(/\s*\S+/g);
     const count = amount("long", 120);
@@ -190,7 +197,7 @@ async function runTurn(id, threadId, input) {
 const replies = {
   initialize: () => recorded.initialize,
   "account/read": () => ({ account: null, requiresOpenaiAuth: false }),
-  "model/list": () => ({ data: [model("fake-large", "Fake Large", true), model("fake-small", "Fake Small", false)], nextCursor: null }),
+  "model/list": () => ({ data: [model("fake-large", process.env.FAKE_SCENES ? "Large" : "Fake Large", true), model("fake-small", process.env.FAKE_SCENES ? "Small" : "Fake Small", false)], nextCursor: null }),
   "skills/list": () => ({ data: [] }),
   "config/read": () => ({ config: {}, origins: {} }),
   "turn/steer": (params) => ({ turnId: params?.expectedTurnId ?? [...turns.keys()].at(-1) }),

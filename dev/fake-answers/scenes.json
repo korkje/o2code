@@ -1,0 +1,10 @@
+{
+  "Notes typed offline": "[tools] [answer=offline] [file=queue.ts]",
+  "Search feels slow": "[tools] [long=50000] [rate=2]",
+  "What happens when two devices": "[question]",
+  "Move the search index": "[approval] [long=40]",
+  "The checkout test": "[long=40]",
+  "Rewrite the quickstart": "[long=60]",
+  "Add keyboard shortcuts": "[plan]",
+  "Bring the changelog": "[long=30]"
+}

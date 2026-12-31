@@ -4,6 +4,11 @@ A native Mac client for [T3 Code](https://github.com/pingdotgg/t3code). It looks
 
 O2 Code is only a client. It pairs with the T3 server you already run, so your threads, projects and agents stay in one place, and you can use T3 Code and O2 Code side by side.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
+  <img src="docs/light.png" alt="O2 Code with the thread list on the left, a conversation in the middle and the thread’s details on the right">
+</picture>
+
 ## Run it
 
 You need macOS 26 or later and Xcode 26 or later.
@@ -60,6 +65,8 @@ dev/seed.sh             # projects and threads in every state, run by a scripted
 dev/serve.sh second 4774 # one more server; pair.sh --print second gives its link
 dev/studio.sh 'thread:Sync offline;wait:2;shot:.dev/shots/thread.png'
 ```
+
+`dev/showcase.sh` takes the pictures at the top again, with example threads on a server of its own.
 
 When T3 Code has a new version:
 
