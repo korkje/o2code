@@ -97,6 +97,7 @@ public final class Connection: Sendable {
   // MARK: Requests
 
   public func call(_ method: String, _ payload: JSON = [:]) async throws -> JSON {
+    if Self.isBlocked(method) { throw ConnectionError.rejected(["message": .string("\(method) is blocked in tests")]) }
     let id = newId()
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
@@ -203,5 +204,15 @@ public final class Connection: Sendable {
     case "Defect": close(reason: "server fault")
     default: break
     }
+  }
+}
+
+extension Connection {
+  /// `O2_BLOCK` names calls this process must never make, such as `pullRequests.comment` or
+  /// `issues.*`. dev/feature.sh sets it, so a test can't act on someone's real account.
+  private static let blocked = (ProcessInfo.processInfo.environment["O2_BLOCK"] ?? "").split(separator: ",").map(String.init)
+
+  static func isBlocked(_ method: String) -> Bool {
+    blocked.contains { $0.hasSuffix("*") ? method.hasPrefix($0.dropLast()) : method == $0 }
   }
 }

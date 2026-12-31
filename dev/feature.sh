@@ -18,6 +18,14 @@ scratch=".build/features/$name"
 data=".dev/$name"
 port=$((4800 + $(ls Sources/Features | grep -nx "$name" | cut -d: -f1)))
 [ -f "$data/port" ] && port=$(cat "$data/port")
+# Calls that act on real accounts or cost money. The app and the probe refuse them under this script.
+block=$(for m in comment replyToThread requestReviewers runAction setFilesViewed setLabels setReaction setThreadResolution submitReview update updateComment generateReviewGuide; do printf 'pullRequests.%s,' $m; done)
+block+=$(for m in comment create react setState update; do printf 'issues.%s,' $m; done)
+block+="issueTrackers.connect,sourceControl.star,sourceControl.publish*,sourceControl.signIn*,provider.auth.*,provider.install.*,provider.mcpSignIn.*"
+block+=",provider.uploadFeedback,provider.consumeResetCredit,server.updateServer*,server.updateProvider,server.commitDesktopUpdate,mcpGateway.signIn.*,cloud.*,secrets.*,guestShare.*"
+# This one has a project that points at a public repo, so it may not push at all.
+[ "$name" = PullRequests ] && block+=",git.runStackedAction"
+export O2_BLOCK="$block"
 build() { swift build --scratch-path "$scratch" --product "$1" 2>&1 | grep -E "error|warning:|Compiling|Build" | grep -v "^\[" || true; }
 probe="$scratch/debug/o2probe"
 case "$action" in

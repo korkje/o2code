@@ -35,7 +35,7 @@ Others' unfinished code never breaks your build this way. A plain `swift build` 
 - Bring an app to the front, switch Spaces, move the pointer, or use `open`, `osascript`, `screencapture` or Simulator. The person is working on this Mac. `studio` is the way to look.
 - Touch `~/.t3`, the T3 server on port 3773, or the running T3 Code and o2code apps.
 - Add a dependency. Ask in your report instead.
-- Act on real accounts: no pushes, pull requests, comments, merges or sign-ins against GitHub or any other service. Test git against bare repos in your part's `.dev/<Name>` folder. What needs a real account is checked against T3's source and recorded or made-up answers in a test.
+- Act on real accounts: no pushes, pull requests, comments, merges or sign-ins against GitHub or any other service. Test git against bare repos in your part's `.dev/<Name>` folder. `dev/feature.sh` makes the app and the probe refuse such calls; don't work around it, and don't use `gh` or `curl` for them either. What needs a real account is checked against T3's source and recorded or made-up answers in a test.
 - Put secrets, names or addresses in code, tests or fixtures.
 
 ## Behaviour comes from T3
