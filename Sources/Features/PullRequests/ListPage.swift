@@ -7,11 +7,25 @@ private struct Feed: Hashable {
   let role: String
 }
 
-private struct PageLoad: Hashable {
+struct PageLoad: Hashable {
   let filters: Filters
   let connections: [String: ObjectIdentifier]
   let generation: Int
   let page: Int
+
+  // Only a press of Load More can advance a cursor.
+  func continues(_ previous: PageLoad?) -> Bool {
+    guard let previous else { return false }
+    return page > previous.page && generation == previous.generation &&
+      filters == previous.filters && connections == previous.connections
+  }
+}
+
+/// A merge read and ready, waiting for a yes.
+private struct RowMerge {
+  let row: Entry
+  let method: String
+  let head: JSON?
 }
 
 struct ListPage: View {
@@ -25,7 +39,7 @@ struct ListPage: View {
   @State private var generation = 0
   @State private var page = 0
   @State private var cursors = [Feed: JSON]()
-  @State private var last = Filters()
+  @State private var last: PageLoad?
   @State private var options = false
   @State private var hosts = Set<String>()
   @State private var authors = [String]()
@@ -33,6 +47,11 @@ struct ListPage: View {
   @State private var name = ""
   @State private var closing: (row: Entry, action: String)?
   @State private var refusal: String?
+  /// What each machine's hosts say they can do.
+  @State private var actions = [String: [String: Set<String>]]()
+  @State private var reading: Request?
+  @State private var merging: RowMerge?
+  @AppStorage("pullRequests.mergeMethod") private var lastMethod = "merge"
   @AppStorage("pullRequests.savedViews") private var saved = ""
 
   private var servers: [Server] { model.servers.filter { filters.machine.isEmpty || $0.id == filters.machine } }
@@ -71,6 +90,9 @@ struct ListPage: View {
         }
       } else { selection = entries.first?.id }
     }
+    .onReceive(NotificationCenter.default.publisher(for: .mergeRequest)) { event in
+      if let row = entries.first(where: { $0.id.number == event.object as? Int }) { askToMerge(row) }
+    }
   }
 
   private var column: some View {
@@ -96,7 +118,7 @@ struct ListPage: View {
             ForEach(["all","open","closed","merged"], id: \.self) { Text($0.capitalized) }
           }.labelsHidden().fixedSize()
           Spacer()
-          if loading && !entries.isEmpty { ProgressView().controlSize(.small) }
+          if (loading && !entries.isEmpty) || reading != nil { ProgressView().controlSize(.small) }
           if !loading || !entries.isEmpty {
             Text("\(entries.count)\(cursors.isEmpty ? "" : "+") shown").foregroundStyle(.secondary).font(.callout)
           }
@@ -131,7 +153,7 @@ struct ListPage: View {
         let query = filters.input.text("query")
         List(selection: $selection) {
           ForEach(["Authored", "Review requested", "Others"], id: \.self) { group in
-            let rows = entries.filter { $0.group == group }.sorted { $0.before($1, by: sort, searching: query) }
+            let rows = Entry.ordered(entries.filter { $0.group == group }, by: sort, searching: query)
             if !rows.isEmpty {
               Section("\(group)  \(rows.count)") {
                 ForEach(rows) { row in
@@ -153,26 +175,54 @@ struct ListPage: View {
                         titleVisibility: .visible, presenting: closing) { item in
       Button("Close Pull Request", role: .destructive) { act(item.action, on: item.row) }
     } message: { item in Text("\(item.row.id.repository) \(item.row.id.label) · \(item.row.data.text("title"))") }
+    .confirmationDialog("Merge pull request?", isPresented: Binding(get: { merging != nil }, set: { if !$0 { merging = nil } }),
+                        titleVisibility: .visible, presenting: merging) { item in
+      Button("Merge") { act("merge", on: item.row, method: item.method, head: item.head) }
+    } message: { item in
+      Text("\(Merge.question(number: item.row.id.number, method: item.method))\n\(item.row.data.text("title"))")
+    }
   }
 
-  /// T3's quick actions for a row; merging needs the pull request open, to choose how.
+  /// T3's quick actions for a row.
   @ViewBuilder private func menu(_ row: Entry) -> some View {
-    switch row.data.text("state") {
-    case "open":
-      if row.data.has("isDraft") { Button("Ready for Review") { act("ready", on: row) } }
-      Button("Close Pull Request…") { closing = (row, "close") }
-      Divider()
-    case "closed":
-      Button("Reopen Pull Request") { act("reopen", on: row) }
-      Divider()
-    default: EmptyView()
+    let offered = Merge.quickActions(row.data, host: row.id.host, reported: actions[row.id.server] ?? [:])
+    if offered.contains("merge") {
+      // A stack is merged from the pull request, where its layers can be seen.
+      if row.data["stack"]?.isNull == false { Button("Open to Merge Stack") { selection = row.id } }
+      else { Button("Merge…") { askToMerge(row) }.disabled(reading != nil) }
     }
+    if offered.contains("ready") { Button("Ready for Review") { act("ready", on: row) } }
+    if offered.contains("close") { Button("Close Pull Request…") { closing = (row, "close") } }
+    if offered.contains("reopen") { Button("Reopen Pull Request") { act("reopen", on: row) } }
+    if !offered.isEmpty { Divider() }
     RequestLinks(ref: row.id, data: row.data)
   }
 
-  private func act(_ action: String, on row: Entry) {
+  /// A row says too little to merge from, so the pull request is read before anything is asked.
+  private func askToMerge(_ row: Entry) {
     guard let connection = model.server(row.id.server)?.connection else { refusal = "This machine is offline."; return }
-    let request = Change.action(action).request(row.id, head: nil)
+    reading = row.id
+    Task {
+      defer { reading = nil }
+      do {
+        let found = try await connection.call("pullRequests.detail", row.id.input, limit: .seconds(60))
+        let detail = found.laid(under: PullRequestsFeature.fakes["detail"] ?? .null)
+        let access = Permissions(detail: detail)
+        let stack = access.host.has("stackActions")
+          ? try await connection.call("pullRequests.stack", row.id.input, limit: .seconds(60)) : .null
+        if let reason = Merge.refusal(detail, stack: stack) { refusal = "\(row.id.label): \(reason)"; return }
+        let settings = try? await connection.call("server.getSettings")
+        let method = Merge.method(access.merges, project: settings.flatMap { Merge.projectDefault($0, project: row.id.project) },
+                                  last: lastMethod)
+        refusal = nil
+        merging = RowMerge(row: row, method: method, head: detail["headSha"])
+      } catch { refusal = Permissions.failure("merge", explain(error)) }
+    }
+  }
+
+  private func act(_ action: String, on row: Entry, method: String? = nil, head: JSON? = nil) {
+    guard let connection = model.server(row.id.server)?.connection else { refusal = "This machine is offline."; return }
+    let request = Change.action(action, method).request(row.id, head: head)
     Task {
       do {
         _ = try await connection.call(request.method, request.input, limit: .seconds(60))
@@ -287,8 +337,9 @@ struct ListPage: View {
   }
 
   private func refresh(_ key: PageLoad) async {
-    let more = last == key.filters && key.page > 0 && !cursors.isEmpty
-    if last != key.filters { entries = []; cursors = [:]; issues = []; last = key.filters }
+    let more = key.continues(last) && !cursors.isEmpty
+    if last?.filters != key.filters { entries = []; cursors = [:]; issues = [] }
+    last = key
     loading = true
     defer { if !Task.isCancelled { loading = false } }
     do { try await Task.sleep(for: .milliseconds(260)) } catch { return }
@@ -327,6 +378,7 @@ struct ListPage: View {
         }
         pages[feed] = result["nextCursors"]?.object?.isEmpty == false ? result["nextCursors"] : nil
         hosts.formUnion(result.items("providers").map { $0.text("host") })
+        actions[feed.machine, default: [:]].merge(Merge.hostActions(result.items("providers"))) { $1 }
         for issue in result.items("errors") { errors.insert("\(issue.text("projectTitle")) · \(issue.text("message"))") }
         for provider in result.items("providers") where !provider.has("configured") && !provider.text("detail").isEmpty {
           errors.insert(provider.text("detail"))
@@ -335,8 +387,7 @@ struct ListPage: View {
       }
     }
     guard !Task.isCancelled else { return }
-    var seen = Set<String>()
-    next = next.sorted { $0.group < $1.group }.filter { seen.insert($0.data["url"]?.string ?? $0.id.id).inserted }
+    next = Entry.merged(next, machines: servers.map(\.id))
     entries = next
     issues = errors.sorted()
     cursors = pages
@@ -345,7 +396,9 @@ struct ListPage: View {
       let refs = next.filter { !$0.measured && $0.id.server == server.id }.map(\.id.input)
       for start in stride(from: 0, to: refs.count, by: 500) {
         let payload: JSON = ["refs": .array(Array(refs.dropFirst(start).prefix(500)))]
-        guard let result = try? await connection.call("pullRequests.listStats", payload, limit: .seconds(60)), !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return }
+        guard let result = try? await connection.call("pullRequests.listStats", payload, limit: .seconds(60)) else { continue }
+        guard !Task.isCancelled else { return }
         var stats = [Request: JSON]()
         for item in result.items("stats") { if let ref = Request(item, server: server.id) { stats[ref] = item } }
         for i in next.indices {

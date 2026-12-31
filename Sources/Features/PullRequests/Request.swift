@@ -6,6 +6,11 @@ nonisolated extension JSON {
   func items(_ key: String) -> [JSON] { self[key]?.array ?? [] }
   func has(_ key: String) -> Bool { self[key]?.bool == true }
   func names(_ key: String) -> [String] { items(key).compactMap(\.string) }
+  /// Objects merge key by key, anything else is replaced.
+  func laid(under top: JSON) -> JSON {
+    guard let fields = object, let over = top.object else { return top.isNull ? self : top }
+    return .object(fields.merging(over) { $0.laid(under: $1) })
+  }
   func adding(_ values: [String: JSON]) -> JSON {
     .object((object ?? [:]).merging(values) { $1 }.filter { !$0.value.isNull })
   }

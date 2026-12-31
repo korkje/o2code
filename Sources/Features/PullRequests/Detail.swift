@@ -8,7 +8,7 @@ enum Tab: String, CaseIterable {
 
 enum Editor: Identifiable {
   case comment, review, edit, labels, reviewers
-  case reply(String), line(JSON), quote(String), rewrite(JSON)
+  case quote(String), rewrite(JSON)
 
   var id: String {
     switch self {
@@ -18,8 +18,6 @@ enum Editor: Identifiable {
     case .labels: "Labels"
     case .reviewers: "Request Reviewers"
     case .rewrite: "Edit Comment"
-    case .reply: "Reply"
-    case .line: "Add Review Comment"
     }
   }
 }
@@ -50,6 +48,19 @@ enum Editor: Identifiable {
   var commit: String?
   var path: String?
   var drafts = [JSON]()
+  /// The line comment being written, and the replies that are open, by thread.
+  var composing: Composing? { didSet { saveDrafts() } }
+  var replies = [String: String]() { didSet { saveDrafts() } }
+  /// Conversations opened or closed by hand, and long comments shown whole.
+  var expanded = [String: Bool]()
+  var unclipped = Set<String>()
+  /// The conversation last jumped to, and the jump still to be made.
+  var focus: String?
+  var jump: (thread: String, number: Int)?
+  private var jumps = 0
+  /// A merge method picked here, and the project's own.
+  var chosenMethod: String?
+  var projectMethod: String?
   /// Summary sections the person has opened or closed; T3 starts with the checks closed.
   var folded: Set<String> = ["Checks"]
   var permissions: Permissions { Permissions(detail: data) }
@@ -57,13 +68,67 @@ enum Editor: Identifiable {
 
   init(_ ref: Request) {
     self.ref = ref
-    if let saved = Self.saved[ref] { drafts = saved.comments }
+    if let saved = Self.saved[ref] { (drafts, replies, composing) = (saved.comments, saved.replies, saved.composing) }
   }
 
-  // Switching tabs or selecting another request must not silently discard a review.
-  private static var saved = [Request: (head: JSON?, comments: [JSON])]()
+  // Switching tabs or selecting another request must not silently discard what was written.
+  private struct Saved { let head: JSON?; let comments: [JSON]; let replies: [String: String]; let composing: Composing? }
+  private static var saved = [Request: Saved]()
   func saveDrafts() {
-    Self.saved[ref] = drafts.isEmpty ? nil : (Self.saved[ref]?.head ?? data["headSha"], drafts)
+    // Line comments belong to one commit; a reply does not.
+    let head = drafts.isEmpty && composing?.text.isEmpty != false ? nil : Self.saved[ref]?.head ?? data["headSha"]
+    Self.saved[ref] = drafts.isEmpty && replies.isEmpty && composing == nil ? nil
+      : Saved(head: head, comments: drafts, replies: replies, composing: composing)
+  }
+
+  /// Line comments and one being written would be lost with the commit they are on.
+  var hasLineComments: Bool { !drafts.isEmpty || composing?.text.isEmpty == false }
+
+  /// The conversations on lines; those on the whole pull request have none.
+  var threads: [JSON] { activity.items("reviewThreads") }
+
+  /// The diff rows that have something under them.
+  func slots(_ file: Patch) -> [Int] {
+    guard commit == nil else { return [] }
+    var rows = Set(threads.compactMap { file.row(of: $0) })
+    rows.formUnion(drafts.compactMap { file.row(ofDraft: $0) })
+    if let composing, let row = file.row(ofDraft: composing.draft) { rows.insert(row) }
+    return rows.sorted()
+  }
+
+  /// Opens the diff at a conversation.
+  func showThread(_ thread: JSON) {
+    jumps += 1
+    let id = thread.text("id")
+    (focus, expanded[id]) = (id, true)
+    showFile(thread["path"]?.string)
+    jump = (id, jumps)
+  }
+
+  func compose(_ file: Patch, _ selection: ClosedRange<Int>) {
+    guard let draft = file.draft(selection, range: permissions.host["review"]?.has("rangeComment") == true) else { return }
+    let rows = selection.filter { file.lines.indices.contains($0) && file.lines[$0].position != nil }
+    guard let first = rows.first, let last = rows.last else { return }
+    func number(_ row: Int) -> String { "L\(file.lines[row].after ?? file.lines[row].before ?? 0)" }
+    // Words already written move to the lines picked now.
+    composing = Composing(draft: draft, text: composing?.text ?? "", lines: first...last,
+                          range: first == last ? number(first) : "\(number(first)) to \(number(last))",
+                          diff: rows.map { file.lines[$0].text }.joined(separator: "\n"))
+  }
+
+  func keepComposed() {
+    guard let composing else { return }
+    let draft = composing.draft.adding(["body": JSON(composing.text)])
+    if let index = composing.replaces, drafts.indices.contains(index) { drafts[index] = draft } else { drafts.append(draft) }
+    self.composing = nil
+    saveDrafts()
+  }
+
+  func discardDraft(_ index: Int) {
+    guard drafts.indices.contains(index) else { return }
+    drafts.remove(at: index)
+    if composing?.replaces == index { composing = nil }
+    saveDrafts()
   }
 
   func load() async {
@@ -77,12 +142,15 @@ enum Editor: Identifiable {
         newer = true
         if !data.isNull { return }
       }
-      data = detail
+      data = detail.laid(under: PullRequestsFeature.fakes["detail"] ?? .null)
       problem = nil
       extraErrors = []
       var methods = ["activity", "reviewGuide", "linkedThreads"]
       if permissions.host.has("stacks") { methods.append("stack") }
-      if let settings = try? await connection.call("server.getSettings") { guidesEnabled = settings.has("reviewGuidesEnabled") }
+      if let settings = try? await connection.call("server.getSettings") {
+        guidesEnabled = settings.has("reviewGuidesEnabled")
+        projectMethod = Merge.projectDefault(settings, project: ref.project)
+      }
       await withTaskGroup(of: Answer<String>.self) { group in
         for method in methods {
           group.addTask { [ref] in
@@ -95,7 +163,7 @@ enum Editor: Identifiable {
           if Task.isCancelled { return }
           if let error, method != "activity" { extraErrors.append(error); continue }
           switch method {
-          case "activity": activity = result; activityError = error
+          case "activity": activity = result.laid(under: PullRequestsFeature.fakes["activity"] ?? .null); activityError = error
           case "stack": stack = result; stackUnread = false
           case "reviewGuide": guide = result
           case "linkedThreads": linked = result.items("threads")
@@ -128,6 +196,7 @@ enum Editor: Identifiable {
           revision += 1
           return
         }
+        if case .resolve = change { return refusal = "The conversation could not be updated. \(explain(error))" }
         guard case .action(let action, _) = change else { return refusal = explain(error) }
         refusal = Permissions.failure(action, explain(error))
         // A refused merge usually means new commits, so look at what the host has now.
@@ -139,6 +208,11 @@ enum Editor: Identifiable {
   func writeGuide() {
     if guide["guide"]?.object == nil { tab = .guide }
     perform(.writeGuide)
+  }
+
+  /// The merge method a button here would use.
+  func method(_ last: String) -> String {
+    Merge.method(permissions.merges, current: chosenMethod, project: projectMethod, last: last)
   }
 
   func showFile(_ name: String?, commit: String? = nil) {
@@ -206,7 +280,7 @@ struct Detail: View {
         HStack {
           Text("New commits are available.")
           Button("Load New Commits") {
-            if review.drafts.isEmpty { reload() } else { discard = true }
+            if !review.hasLineComments { reload() } else { discard = true }
           }
         }.padding(10)
       }
@@ -255,7 +329,7 @@ struct Detail: View {
         + (item.note.map { "\n" + $0 } ?? ""))
     }
     .confirmationDialog("Discard line comments and load new commits?", isPresented: $discard) {
-      Button("Discard and Reload", role: .destructive) { review.drafts = []; review.saveDrafts(); reload() }
+      Button("Discard and Reload", role: .destructive) { review.drafts = []; review.composing = nil; review.saveDrafts(); reload() }
     }
     .task(id: server?.connection.map(ObjectIdentifier.init)) {
       review.server = server
@@ -312,4 +386,16 @@ struct Detail: View {
       else { Commits() }
     }
   }
+}
+
+/// A comment on lines while it is being written.
+struct Composing: Equatable {
+  var draft: JSON
+  var text = ""
+  /// The pending comment this one rewrites.
+  var replaces: Int?
+  /// What an agent is told the lines are.
+  var lines = 0...0
+  var range = ""
+  var diff = ""
 }

@@ -5,7 +5,7 @@ import T3Kit
 struct Summary: View {
   @Environment(Review.self) private var review
   @Environment(AppModel.self) private var model
-  @AppStorage("pullRequests.mergeMethod") private var lastMethod = "squash"
+  @AppStorage("pullRequests.mergeMethod") private var lastMethod = "merge"
   private var data: JSON { review.data }
   private var access: Permissions { review.permissions }
 
@@ -29,7 +29,7 @@ struct Summary: View {
               }
             }
             if let plan = review.stackPlan, review.data.text("state") == "open" {
-              HStack { StackActions(method: access.merges.contains(lastMethod) ? lastMethod : access.merges.first ?? "merge") }
+              HStack { StackActions(method: review.method(lastMethod)) }
               if plan.blocked { Text("Every layer being merged must be open and ready for review.").foregroundStyle(.secondary) }
             }
           }
@@ -84,11 +84,24 @@ struct Summary: View {
       HStack { StatusMark(state: decision); Text(decision.human) }
     }
     if data.text("state") == "open" {
-      if data.text("mergeability") == "conflicting" { Label("Conflicts with the base branch", systemImage: "exclamationmark.triangle") }
+      if data.text("mergeability") == "conflicting" {
+        HStack {
+          Label("Conflicts with the base branch", systemImage: "exclamationmark.triangle")
+          Spacer()
+          fix { review.hand(.conflicts, model: model) }
+        }
+      }
       if data.text("baseComparison") == "behind" { Label("Behind \(data.text("baseBranch"))", systemImage: "arrow.triangle.branch") }
       if data.has("autoMergeEnabled") { Text("Auto-merge enabled") }
       if let queue = data["mergeQueue"] { Text("Merge queue · \(queue.text("state").human)") }
     }
+  }
+
+  /// Hands one finding to an agent: here beside a thread, else in a new one.
+  private func fix(_ run: @escaping () -> Void) -> some View {
+    let beside = if case .thread = model.destination { true } else { false }
+    return Button("Fix", systemImage: "hammer", action: run).buttonStyle(.borderless).disabled(review.preparing)
+      .help(beside ? "Fix in This Thread" : "Fix in a New Thread")
   }
 
   @ViewBuilder private var checks: some View {
@@ -106,6 +119,7 @@ struct Summary: View {
           if let note = check["description"]?.string, !note.isEmpty { Text(note).font(.callout).textSelection(.enabled) }
         }
         Spacer()
+        if Finding.fails(check) { fix { review.hand(.finding(.check(check)), model: model) } }
         if let url = check.webURL { Link("Logs", destination: url) }
       }
     }

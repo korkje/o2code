@@ -7,10 +7,17 @@ extension Notification.Name {
   static let selectRequest = Self("o2.selectRequest")
   static let requestTab = Self("o2.requestTab")
   static let requestErrand = Self("o2.requestErrand")
+  static let stepConversation = Self("o2.stepConversation")
+  static let commentOnLines = Self("o2.commentOnLines")
+  static let mergeRequest = Self("o2.mergeRequest")
 }
 
 package enum PullRequestsFeature: FeatureModule {
   static var selected: Request?
+  /// How many conversations the diff on screen has, for the menu.
+  static var conversations = 0
+  /// Answers the studio lays over the server's, so what needs write access can be looked at without it.
+  static var fakes = JSON.null
 
   private static func current(_ model: AppModel) -> Request? {
     if model.showsInspector, let panel = model.panels.selected, panel.kind == .pullRequest,
@@ -41,6 +48,13 @@ package enum PullRequestsFeature: FeatureModule {
                                    shortcut: .init("k", [.command, .shift]), isAvailable: { current($0) != nil }) { model in
       if let ref = current(model) { copy(ref.label) }
     })
+    for (id, title, symbol, key, direction) in [("next", "Next Conversation", "chevron.down", "\u{F701}", 1),
+                                                ("previous", "Previous Conversation", "chevron.up", "\u{F700}", -1)] {
+      app.commands.append(AppCommand("pullRequest.\(id)Conversation", title, symbol: symbol, menu: .go, group: 2,
+                                     shortcut: .init(key, [.command, .option]), isAvailable: { _ in conversations > 0 }) { _ in
+        NotificationCenter.default.post(name: .stepConversation, object: direction)
+      })
+    }
     app.commands.append(AppCommand("pullRequests.open", "Pull Requests", symbol: Page.pullRequests.symbol, menu: .go) {
       $0.destination = .page(.pullRequests)
     })
@@ -48,6 +62,17 @@ package enum PullRequestsFeature: FeatureModule {
     app.studioSteps["pr-tab"] = { value, _, _ in NotificationCenter.default.post(name: .requestTab, object: value) }
     // The actions menu can't be opened in a test run, so its handoffs are asked for by name.
     app.studioSteps["pr-do"] = { value, _, _ in NotificationCenter.default.post(name: .requestErrand, object: value) }
+    // Lines can't be dragged over in a test run either, nor a row's menu opened.
+    app.studioSteps["pr-comment"] = { value, _, _ in
+      let rows = value.split(separator: "-").compactMap { Int($0) }
+      if let first = rows.first, let last = rows.last, first <= last {
+        NotificationCenter.default.post(name: .commentOnLines, object: first...last)
+      }
+    }
+    app.studioSteps["pr-merge"] = { value, _, _ in NotificationCenter.default.post(name: .mergeRequest, object: Int(value)) }
+    app.studioSteps["pr-fake"] = { value, _, _ in
+      fakes = (try? JSON.parse(String(contentsOfFile: value, encoding: .utf8))) ?? .null
+    }
   }
 }
 

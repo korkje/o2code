@@ -7,6 +7,8 @@ struct LinkedRequests: View {
   let thread: ThreadSummary
   @State private var links = [JSON]()
   @State private var revision = 0
+  /// Bumped when the host may have something new, which is rarer than the thread changing.
+  @State private var stale = 0
   @State private var problem: String?
   @State private var input = ""
   @State private var linking = false
@@ -38,23 +40,7 @@ struct LinkedRequests: View {
         }
       ForEach(links, id: \.self) { item in
         if let ref = Request(item.adding(["projectId": item["projectId"] ?? JSON(thread.projectId)]), server: thread.serverId) {
-          let snapshot = item["snapshot"] ?? .null
-          HStack {
-            Button { model.show(ref.panel) } label: {
-              VStack(alignment: .leading, spacing: 2) {
-                Text("\(ref.label)  \(snapshot["title"]?.string ?? ref.repository)").lineLimit(2)
-                HStack {
-                  Text(snapshot.stateLabel.isEmpty ? ref.host : snapshot.stateLabel)
-                  StatusMark(state: snapshot.text("checksState"))
-                  StatusMark(state: snapshot.text("reviewDecision"))
-                }.font(.caption).foregroundStyle(.secondary)
-              }.frame(maxWidth: .infinity, alignment: .leading)
-            }.buttonStyle(CardButtonStyle())
-            Menu("More", systemImage: "ellipsis") {
-              RequestLinks(ref: ref, data: item)
-              Button("Unlink") { change(ref, url: nil) }.disabled(busy)
-            }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().menuStyle(.borderlessButton)
-          }
+          LinkedRow(ref: ref, item: item, stale: stale, linking: busy) { change(ref, url: nil) }
         }
       }
       if let problem {
@@ -64,7 +50,7 @@ struct LinkedRequests: View {
     }
     .task(id: connection.map(ObjectIdentifier.init)) {
       revision += 1
-      await watch(connection) { revision += 1 }
+      await watch(connection) { revision += 1; stale += 1 }
     }
     .task(id: revision) {
       guard let connection else { problem = "This machine is offline."; return }
@@ -104,6 +90,113 @@ struct LinkedRequests: View {
         input = ""
         revision += 1
       } catch { problem = explain(error) }
+    }
+  }
+}
+
+/// One linked pull request, with the one thing T3 offers for it (ThreadDetailsPrRow).
+private struct LinkedRow: View {
+  @Environment(AppModel.self) private var model
+  let ref: Request
+  let item: JSON
+  let stale: Int
+  let linking: Bool
+  let unlink: () -> Void
+  @State private var detail = JSON.null
+  @State private var confirming: String?
+  @State private var head: JSON?
+  @State private var busy = false
+  @State private var refusal: String?
+  @State private var changes = 0
+  @AppStorage("pullRequests.mergeMethod") private var lastMethod = "merge"
+  private var connection: Connection? { model.server(ref.server)?.connection }
+  private var snapshot: JSON { item["snapshot"] ?? .null }
+  /// What the host has now wins over what was noted when it was linked.
+  private var shown: JSON { detail.isNull ? snapshot : detail }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      HStack {
+        Button { model.show(ref.panel) } label: {
+          VStack(alignment: .leading, spacing: 2) {
+            Text("\(ref.label)  \(shown["title"]?.string ?? ref.repository)").lineLimit(2)
+            HStack {
+              Text(shown.stateLabel.isEmpty ? ref.host : shown.stateLabel)
+              StatusMark(state: detail.isNull ? snapshot.text("checksState") : Permissions(detail: detail).checksState ?? "")
+              StatusMark(state: shown.text("reviewDecision"))
+            }.font(.caption).foregroundStyle(.secondary)
+          }.frame(maxWidth: .infinity, alignment: .leading)
+        }.buttonStyle(CardButtonStyle())
+        if busy { ProgressView().controlSize(.small) } else { action.controlSize(.small) }
+        Menu("More", systemImage: "ellipsis") {
+          RequestLinks(ref: ref, data: item)
+          Button("Unlink", action: unlink).disabled(linking)
+        }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().menuStyle(.borderlessButton)
+      }
+      if let refusal { Text(refusal).font(.caption).textSelection(.enabled) }
+    }
+    .task(id: [stale, changes, connection == nil ? 0 : 1]) { await read() }
+    .confirmationDialog("Merge pull request?", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                        titleVisibility: .visible, presenting: confirming) { method in
+      Button("Merge") { act("merge", method: method, head: head) }
+    } message: { method in Text(Merge.question(number: ref.number, method: method)) }
+  }
+
+  @ViewBuilder private var action: some View {
+    let access = Permissions(detail: detail)
+    switch access.rowAction {
+    case .resolve:
+      Button("Resolve") { Handoff.conflicts(detail, inThisThread: true).write(into: model) }
+        .help("Resolve the conflicts in this thread")
+    case .ready:
+      Button("Ready") { act("ready") }.help("Mark this pull request as ready for review")
+    case .fix:
+      // Only the failing checks: the conversation is not read for a row.
+      Button("Fix") { Handoff.fix(detail, activity: .null, inThisThread: true).write(into: model) }
+        .help("Fix the failing checks in this thread")
+    case .merge:
+      Button("Merge") { askToMerge() }
+        .disabled(detail.has("unresolvedThreadsBlockMerge"))
+        .help(detail.has("unresolvedThreadsBlockMerge") ? Permissions.threadsBlockMerge : "Merge this pull request")
+    case nil: EmptyView()
+    }
+  }
+
+  private func read() async {
+    guard let connection, !["merged", "closed"].contains(snapshot.text("state")) || changes > 0 else { return }
+    guard let found = try? await connection.call("pullRequests.detail", ref.input, limit: .seconds(60)), !Task.isCancelled else { return }
+    detail = found.laid(under: PullRequestsFeature.fakes["detail"] ?? .null)
+  }
+
+  private func askToMerge() {
+    guard let connection else { refusal = "This machine is offline."; return }
+    busy = true
+    let detail = detail
+    Task {
+      defer { busy = false }
+      do {
+        let access = Permissions(detail: detail)
+        let stack = access.host.has("stackActions") ? try await connection.call("pullRequests.stack", ref.input, limit: .seconds(60)) : .null
+        if let reason = Merge.refusal(detail, stack: stack) { refusal = reason; return }
+        let settings = try? await connection.call("server.getSettings")
+        refusal = nil
+        head = detail["headSha"]
+        confirming = Merge.method(access.merges, project: settings.flatMap { Merge.projectDefault($0, project: ref.project) }, last: lastMethod)
+      } catch { refusal = Permissions.failure("merge", explain(error)) }
+    }
+  }
+
+  private func act(_ action: String, method: String? = nil, head: JSON? = nil) {
+    guard let connection else { refusal = "This machine is offline."; return }
+    let request = Change.action(action, method).request(ref, head: head)
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        _ = try await connection.call(request.method, request.input, limit: .seconds(60))
+        refusal = nil
+      } catch { refusal = Permissions.failure(action, explain(error)) }
+      changes += 1
     }
   }
 }

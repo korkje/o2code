@@ -159,10 +159,24 @@ nonisolated struct Entry: Identifiable {
   }
 
   /// A search replaces the two sorts that rank by state with how well each row matches.
-  func before(_ other: Entry, by sort: Ordering, searching query: String) -> Bool {
-    guard !query.isEmpty, sort == .ready || sort == .blocked else { return before(other, by: sort) }
-    let mine = score(query), theirs = other.score(query)
-    return mine != theirs ? mine > theirs : updated > other.updated
+  static func ordered(_ rows: [Entry], by sort: Ordering, searching query: String) -> [Entry] {
+    guard !query.isEmpty, sort == .ready || sort == .blocked else { return rows.sorted { $0.before($1, by: sort) } }
+    // Fold each title once, even when hundreds of rows match.
+    return rows.map { (row: $0, score: $0.score(query)) }.sorted {
+      $0.score != $1.score ? $0.score > $1.score : $0.row.updated > $1.row.updated
+    }.map { $0.row }
+  }
+
+  /// The first machine in the list owns a shared URL, regardless of which call finished first.
+  static func merged(_ rows: [Entry], machines: [String]) -> [Entry] {
+    let order = Dictionary(machines.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: min)
+    var seen = Set<String>()
+    return rows.sorted { a, b in
+      if a.id.server != b.id.server { return (order[a.id.server] ?? .max) < (order[b.id.server] ?? .max) }
+      if a.updated != b.updated { return a.updated > b.updated }
+      if a.group == b.group { return false }
+      return a.group == "Authored" || b.group == "Others"
+    }.filter { seen.insert($0.data["url"]?.string ?? $0.id.id).inserted }
   }
 
   func before(_ other: Entry, by sort: Ordering) -> Bool {

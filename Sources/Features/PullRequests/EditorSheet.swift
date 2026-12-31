@@ -31,7 +31,6 @@ struct EditorSheet: View {
       return !review.newer && review.permissions.verdicts.contains(verdict) &&
         (verdict == "approve" || !trimmed.isEmpty || (!review.drafts.isEmpty && verdict != "request-changes"))
     case .edit: return !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && title.utf16.count <= 1024
-    case .line: return !review.newer && !trimmed.isEmpty
     default: return !trimmed.isEmpty
     }
   }
@@ -44,10 +43,6 @@ struct EditorSheet: View {
       else {
         if case .edit = editor { TextField("Title", text: $title) }
         if case .review = editor { reviewForm }
-        if case .line(let draft) = editor {
-          Text(draft.text("path")).font(.callout.monospaced())
-          Text("This comment stays on this Mac until you submit your review.").foregroundStyle(.secondary)
-        }
         TextEditor(text: $message).font(.body).scrollContentBackground(.hidden).padding(6)
           .background(.background, in: .rect(cornerRadius: 6))
           .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
@@ -65,10 +60,7 @@ struct EditorSheet: View {
         Button(choosing ? "Done" : "Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
         if !choosing {
           Button(actionTitle) {
-            switch editor {
-            case .line, .rewrite: submit()
-            default: confirm = true
-            }
+            if case .rewrite = editor { submit() } else { confirm = true }
           }.keyboardShortcut(.defaultAction).disabled(!valid)
         }
       }
@@ -95,7 +87,6 @@ struct EditorSheet: View {
     case .review: verdict == "comment" ? "Submit Review" : verdict.human
     case .edit: "Save Changes"
     case .rewrite: "Save Changes"
-    case .line: "Add to Review"
     default: editor.id
     }
   }
@@ -176,14 +167,9 @@ struct EditorSheet: View {
         return
       }
       send(.edit(title.trimmingCharacters(in: .whitespacesAndNewlines), message))
-    case .line(let draft):
-      review.drafts.append(draft.adding(["body": JSON(message)]))
-      review.saveDrafts()
-      dismiss()
     case .review:
       guard head == review.data["headSha"] else { problem = "Load new commits before submitting."; return }
       send(.review(verdict, message, review.drafts))
-    case .reply(let id): send(.reply(id, message))
     case .quote, .comment: send(.comment(message))
     default: break
     }

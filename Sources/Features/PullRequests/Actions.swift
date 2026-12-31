@@ -154,6 +154,7 @@ struct Pending: Identifiable {
 /// Work handed to an agent.
 enum Errand {
   case ask, explain, fix, conflicts
+  case finding(Finding)
   case checkout(local: Bool)
 
   init?(_ name: String) {
@@ -194,9 +195,28 @@ extension Review {
     case .conflicts:
       let handoff = Handoff.conflicts(detail, inThisThread: beside)
       if beside { handoff.write(into: model) } else { checkOut(local: false, then: handoff, model: model) }
+    case .finding(let finding):
+      let handoff = Handoff.fix(finding, in: detail, inThisThread: beside)
+      if beside { handoff.write(into: model) } else { checkOut(local: false, then: handoff, model: model) }
     case .checkout(let local):
       checkOut(local: local, then: nil, model: model)
     }
+  }
+
+  /// Puts a remark beside the message being written, with the pull request it belongs to, and
+  /// nothing else: what to ask about it is the reader's to write.
+  func addToChat(_ finding: Finding, model: AppModel) {
+    guard let context = Handoff.remark(finding, detail: data, activity: activity) else { return }
+    let reference = Handoff.context(data, instructions: [])
+    if !model.contexts.contains(where: { $0.id == reference.id }) { model.attach(reference.draft) }
+    model.attach(context.draft)
+  }
+
+  /// Selected lines and what was written about them, for the agent beside.
+  func ask(about composing: Composing, model: AppModel) {
+    Handoff.selection(composing.text, path: composing.draft.text("path"), range: composing.range, lines: composing.lines,
+                      diff: composing.diff, detail: data).write(into: model)
+    self.composing = nil
   }
 
   /// git.preparePullRequestThread, then a thread on what it checked out, linked to the pull request.
@@ -252,11 +272,12 @@ nonisolated extension Request {
 struct PrimaryButton: View {
   @Environment(Review.self) private var review
   @Environment(AppModel.self) private var model
-  @AppStorage("pullRequests.mergeMethod") private var lastMethod = "squash"
+  @AppStorage("pullRequests.mergeMethod") private var lastMethod = "merge"
 
   var body: some View {
     let access = review.permissions
-    let method = access.merges.contains(lastMethod) ? lastMethod : access.merges.first ?? "merge"
+    let method = review.method(lastMethod)
+    let blocked = review.data.has("unresolvedThreadsBlockMerge")
     let primary = access.primary(stacked: review.stackOwnsMerge)
     if primary == nil, let plan = review.stackPlan, plan.selectedOpen, access.can("merge") {
       Button("Merge Stack (\(plan.merging.count))…") {
@@ -271,7 +292,7 @@ struct PrimaryButton: View {
     case .merge:
       Button(Permissions.mergeName(method) + "…") {
         review.pending = Pending(title: Permissions.mergeName(method), change: .action("merge", method))
-      }.disabled(review.newer || review.saving)
+      }.disabled(review.newer || review.saving || blocked).help(blocked ? Permissions.threadsBlockMerge : "")
     case .autoMerge:
       Button("Enable Auto-Merge…") {
         review.pending = Pending(title: "Enable Auto-Merge", change: .action("enable-auto-merge", method),
@@ -329,15 +350,16 @@ struct StackActions: View {
 struct ActionsMenu: View {
   @Environment(Review.self) private var review
   @Environment(AppModel.self) private var model
-  @AppStorage("pullRequests.mergeMethod") private var lastMethod = "squash"
+  @AppStorage("pullRequests.mergeMethod") private var lastMethod = "merge"
   private var data: JSON { review.data }
   private var access: Permissions { review.permissions }
-  private var method: String { access.merges.contains(lastMethod) ? lastMethod : access.merges.first ?? "merge" }
+  private var method: String { review.method(lastMethod) }
 
   var body: some View {
     Button("Ask a Question", systemImage: "questionmark.bubble") { review.hand(.ask, model: model) }
     Button("Explain This Pull Request", systemImage: "text.bubble") { review.hand(.explain, model: model) }
-    Button("Fix Findings", systemImage: "hammer") { review.hand(.fix, model: model) }
+    let beside = if case .thread = model.destination { true } else { false }
+    Button(beside ? "Fix Findings in This Thread" : "Fix Findings in a Thread", systemImage: "hammer") { review.hand(.fix, model: model) }
       .disabled(review.preparing || review.activity.isNull)
     Menu("Check Out") {
       Button("In a Separate Worktree") { review.hand(.checkout(local: false), model: model) }
@@ -391,11 +413,11 @@ struct ActionsMenu: View {
     if review.stackPlan != nil { StackActions(method: method) }
     if access.can("merge") {
       if access.merges.count > 1 {
-        Picker("Merge Method", selection: Binding(get: { method }, set: { lastMethod = $0 })) {
+        Picker("Merge Method", selection: Binding(get: { method }, set: { (review.chosenMethod, lastMethod) = ($0, $0) })) {
           ForEach(access.merges, id: \.self) { Text(Permissions.mergeName($0)).tag($0) }
         }
       }
-      if !review.stackOwnsMerge {
+      if !review.stackOwnsMerge && !data.has("unresolvedThreadsBlockMerge") {
         confirmed("Merge Now", .action("merge", method), title: Permissions.mergeName(method)).disabled(review.newer)
       }
     }

@@ -139,7 +139,7 @@ private let detail: JSON = [
 
   @Test func searchRanksByMatch() {
     let rows = [entry(1, "Other", author: "sync"), entry(2, "Sync offline edits"), entry(3, "Offline sync"), entry(12, "Nothing")].compactMap { $0 }
-    #expect(rows.sorted { $0.before($1, by: .ready, searching: "sync") }.map(\.id.number) == [2, 3, 1, 12])
+    #expect(PullRequests.Entry.ordered(rows, by: .ready, searching: "sync").map(\.id.number) == [2, 3, 1, 12])
     #expect(rows.first { $0.id.number == 12 }?.score("#12") == 100)
   }
 
