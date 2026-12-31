@@ -23,6 +23,18 @@ import Preferences
 #if HAS_PALETTE
 import Palette
 #endif
+#if HAS_ISSUES
+import Issues
+#endif
+#if HAS_BROWSER
+import Browser
+#endif
+#if HAS_WORKFLOWS
+import Workflows
+#endif
+#if HAS_AGENTS
+import Agents
+#endif
 
 /// Adds the features this build has: every one in Package.swift, or those named in O2_ONLY.
 enum Features {
@@ -51,6 +63,18 @@ enum Features {
     #endif
     #if HAS_PALETTE
     PaletteFeature.add(to: &Extensions.app)
+    #endif
+    #if HAS_ISSUES
+    IssuesFeature.add(to: &Extensions.app)
+    #endif
+    #if HAS_BROWSER
+    BrowserFeature.add(to: &Extensions.app)
+    #endif
+    #if HAS_WORKFLOWS
+    WorkflowsFeature.add(to: &Extensions.app)
+    #endif
+    #if HAS_AGENTS
+    AgentsFeature.add(to: &Extensions.app)
     #endif
   }
 }

@@ -4,7 +4,10 @@ import PackageDescription
 
 /// The parts of the app that build on their own, in Sources/Features. `O2_ONLY=Files,Git` builds the
 /// app with just those, so work on one part never waits for another. See AGENTS.md.
-let features = ["Composer", "Files", "Terminal", "Git", "PullRequests", "Usage", "Preferences", "Palette"]
+let features = [
+  "Composer", "Files", "Terminal", "Git", "PullRequests", "Usage", "Preferences", "Palette",
+  "Issues", "Browser", "Workflows", "Agents",
+]
 let chosen = ProcessInfo.processInfo.environment["O2_ONLY"].map { $0.split(separator: ",").map(String.init) } ?? features
 let outside: [String: [Target.Dependency]] = ["Terminal": [.product(name: "SwiftTerm", package: "SwiftTerm")]]
 let onMain: [SwiftSetting] = [.defaultIsolation(MainActor.self)]
