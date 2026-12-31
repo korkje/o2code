@@ -33,7 +33,9 @@ enum Editor: Identifiable {
   /// Changed lines by kind of file, where the server can tell them.
   var breakdown: JSON = .null
   var linked: [JSON] = []
-  var tab = Tab.summary
+  /// Kept apart from the view, which is made anew when the panel moves over the thread in a narrow window.
+  var tab = Tab.summary { didSet { Self.places[ref] = (tab, path) } }
+  private static var places: [Request: (tab: Tab, path: String?)] = [:]
   var editor: Editor?
   var problem: String?
   /// Something the person asked for that did not happen; reloading would not repeat it.
@@ -48,7 +50,7 @@ enum Editor: Identifiable {
   var guidesEnabled = false
   var pending: Pending?
   var commit: String?
-  var path: String?
+  var path: String? { didSet { Self.places[ref] = (tab, path) } }
   var drafts = [JSON]()
   /// The line comment being written, and the replies that are open, by thread.
   var composing: Composing? { didSet { saveDrafts() } }
@@ -71,6 +73,7 @@ enum Editor: Identifiable {
   init(_ ref: Request) {
     self.ref = ref
     if let saved = Self.saved[ref] { (drafts, replies, composing) = (saved.comments, saved.replies, saved.composing) }
+    if let place = Self.places[ref] { (tab, path) = place }
   }
 
   // Switching tabs or selecting another request must not silently discard what was written.
