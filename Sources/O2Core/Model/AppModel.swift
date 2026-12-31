@@ -55,6 +55,8 @@ import T3Kit
   /// Threads to delete once that is confirmed.
   package var deleting: [Ref] = []
   package var undoNotice: UndoNotice?
+  /// The message to go back to, once the person has said what happens to the files.
+  package var rewinding: Entry?
 
   private let store: SessionStore
 
@@ -344,7 +346,7 @@ import T3Kit
   /// Drafts belong to a thread, or to the project a new thread is for.
   private var draftKey: String {
     switch destination {
-    case .thread(let ref): "\(ref.server) \(ref.id)"
+    case .thread(let ref): key(ref)
     case .newThread: "new"
     default: ""
     }
@@ -353,6 +355,20 @@ import T3Kit
   package struct Draft {
     package var text = ""
     package var contexts: [DraftContext] = []
+    package var isEmpty: Bool { contexts.isEmpty && text.allSatisfy(\.isWhitespace) }
+  }
+
+  // Side chats have a message of their own while another thread is open.
+  private func key(_ ref: Ref) -> String { "\(ref.server) \(ref.id)" }
+  package func sideDraft(_ ref: Ref) -> Draft { drafts[key(ref)] ?? Draft() }
+  package func setSideDraft(_ ref: Ref, _ change: (inout Draft) -> Void) { change(&drafts[key(ref), default: Draft()]) }
+
+  package func sendSide(_ ref: Ref) async {
+    let draft = sideDraft(ref)
+    guard !draft.isEmpty else { return }
+    let quotes = draft.contexts.compactMap { $0.fields["link"]?.string }
+    let text = (quotes + [draft.text.trimmingCharacters(in: .whitespacesAndNewlines)]).filter { !$0.isEmpty }.joined(separator: "\n\n")
+    if await perform(.send(threadId: ref.id, text: text, delivery: .auto), on: server(ref.server)), sideDraft(ref).text == draft.text { drafts[key(ref)] = nil }
   }
 
   package var draft: String {

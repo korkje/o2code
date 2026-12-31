@@ -14,8 +14,15 @@ public struct Entry: Identifiable, Equatable, Sendable {
     public var removed: Int
   }
 
+  public struct Attachment: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var mimeType: String
+    public var isImage: Bool
+  }
+
   public enum Content: Equatable, Sendable {
-    case user(String, attachments: [String])
+    case user(String, attachments: [Attachment])
     case assistant(String)
     case reasoning(String)
     case command(String, output: String?, exitCode: Int?)
@@ -27,7 +34,8 @@ public struct Entry: Identifiable, Equatable, Sendable {
     case approval(requestId: String)
     case question(requestId: String)
     case checkpoint([File])
-    case subagent(String)
+    /// `threadId` leads to its own conversation, when it has one.
+    case subagent(String, threadId: String?)
     case notice(String)
     case error(String)
     /// A row type this version does not draw yet.
@@ -36,6 +44,8 @@ public struct Entry: Identifiable, Equatable, Sendable {
 
   public let id: String
   public var runId: String?
+  /// The message this entry shows, for quoting it.
+  public var messageId: String?
   public var ordinal: Double
   public var isLocal: Bool
   public var isQueued: Bool
@@ -45,6 +55,12 @@ public struct Entry: Identifiable, Equatable, Sendable {
   public var startedAt: Date?
   public var completedAt: Date?
   public var content: Content
+  /// Names the plan of a `plan` entry, for the turn that carries it out.
+  public var planId: String?
+  /// Set on an error that a waiting period cures.
+  public var isLimit = false
+  /// The message a person started or queued a turn with, rather than one given to a running turn.
+  public var startsTurn: Bool
 
   public var failed: Bool { status == "failed" }
   public var isRunning: Bool { status == "running" || status == "pending" }
@@ -54,17 +70,25 @@ public struct Entry: Identifiable, Equatable, Sendable {
     self.id = id
     self.isLocal = isLocal
     runId = json["runId"]?.string
+    messageId = json["messageId"]?.string
     ordinal = json["ordinal"]?.number ?? 0
     status = json["status"]?.string ?? ""
     isStreaming = json["streaming"]?.bool ?? false
     isQueued = json["inputIntent"]?.string == "queued_turn"
+    startsTurn = isQueued || json["inputIntent"]?.string == "turn_start"
+    planId = json["planId"]?.string
+    isLimit = json["failure"]?["class"]?.string == "usage_limit"
     title = json["title"]?.string
     startedAt = json["startedAt"]?.date
     completedAt = json["completedAt"]?.date
     let text = json["text"]?.string ?? ""
     switch type {
     case "user_message":
-      content = .user(text, attachments: (json["attachments"]?.array ?? []).map { $0["name"]?.string ?? "Attachment" })
+      content = .user(text, attachments: (json["attachments"]?.array ?? []).map {
+        Attachment(
+          id: $0["id"]?.string ?? "", name: $0["name"]?.string ?? "Attachment", mimeType: $0["mimeType"]?.string ?? "",
+          isImage: $0["type"]?.string == "image")
+      })
     case "assistant_message": content = .assistant(text)
     case "reasoning": content = .reasoning(text)
     case "command_execution":
@@ -89,7 +113,7 @@ public struct Entry: Identifiable, Equatable, Sendable {
       content = .checkpoint((json["files"]?.array ?? []).map {
         File(path: $0["path"]?.string ?? "", added: $0["additions"]?.int ?? 0, removed: $0["deletions"]?.int ?? 0)
       })
-    case "subagent": content = .subagent(json["prompt"]?.string ?? "")
+    case "subagent": content = .subagent(json["title"]?.string ?? json["prompt"]?.string ?? "", threadId: json["childThreadId"]?.string)
     case "error": content = .error(json["failure"]?["message"]?.string ?? "Something went wrong.")
     case "system_notice", "run_interrupt_result", "run_interrupt_request": content = .notice(json["message"]?.string ?? "")
     case "notification": content = .notice(json["summary"]?.string ?? "Notification")
@@ -214,6 +238,9 @@ public struct ThreadDetail: Sendable {
   public private(set) var isDeleted = false
   /// Set while older entries exist on the server.
   public private(set) var olderCursor: String?
+  private var checkpoints: [Checkpoint] = []
+  /// Scopes of other repositories in the project; the thread itself goes back by its own.
+  private var repositoryScopes: Set<String> = []
   private var requests: [String: (status: String, createdAt: String)] = [:]
   private var requestItems: [String: JSON] = [:]
   /// What people wrote, by message id. A waiting message has no entry yet, only this.
@@ -255,6 +282,9 @@ public struct ThreadDetail: Sendable {
     for key in ["turnItems", "visibleTurnItems"] {
       for row in projection[key]?.array ?? [] { track(requestItem: row["item"] ?? row) }
     }
+    checkpoints = (projection["checkpoints"]?.array ?? []).compactMap(Checkpoint.init)
+    repositoryScopes = []
+    for scope in projection["checkpointScopes"]?.array ?? [] { track(scope: scope) }
     olderCursor = item["hasMoreHistory"]?.bool == true ? item["historyCursor"]?.string : nil
     newestAtSnapshot = item["latestLocalTurnOrdinal"]?.number ?? -1
     sequence = item["snapshotSequence"]?.number ?? 0
@@ -273,6 +303,12 @@ public struct ThreadDetail: Sendable {
     case "run.created", "run.updated": if let run = Run(payload) { runs[run.id] = run }
     case "runtime-request.updated": track(payload)
     case "message.updated": track(message: payload)
+    case "checkpoint-scope.created": track(scope: payload)
+    case "checkpoint.captured":
+      if let checkpoint = Checkpoint(payload) {
+        checkpoints.removeAll { $0.id == checkpoint.id }
+        checkpoints.append(checkpoint)
+      }
     case "thread.deleted": isDeleted = true
     default: break
     }
@@ -305,6 +341,60 @@ public struct ThreadDetail: Sendable {
   private mutating func track(message: JSON) {
     guard message["role"]?.string == "user", let id = message["id"]?.string else { return }
     written[id] = message["text"]?.string ?? ""
+  }
+
+  private mutating func track(scope: JSON) {
+    if let id = scope["id"]?.string, scope["repositoryPath"]?.string != nil { repositoryScopes.insert(id) }
+  }
+
+  // MARK: Going back
+
+  /// A point the thread can go back to.
+  public struct Checkpoint: Equatable, Sendable {
+    public let id: String
+    public let scopeId: String
+    var isStale: Bool
+    var isReady: Bool
+    var isConversationOnly: Bool
+    /// The turn it was taken after. Missing for the state before the first one.
+    var turn: Int?
+    var place: Int
+    /// Files can go back too, not just the conversation.
+    public var restoresFiles: Bool { isReady && !isConversationOnly }
+
+    init?(_ json: JSON) {
+      guard let id = json["id"]?.string, let scope = json["scopeId"]?.string else { return nil }
+      self.id = id
+      scopeId = scope
+      isStale = json["status"]?.string == "stale"
+      isReady = json["status"]?.string == "ready"
+      isConversationOnly = json["conversationOnly"]?.bool == true
+      turn = json["appRunOrdinal"]?.int
+      place = json["ordinalWithinScope"]?.int ?? 0
+    }
+  }
+
+  /// Where the thread was just before a message, so it can be written again. Nil when it can't go there.
+  public func checkpoint(before entry: Entry) -> Checkpoint? {
+    guard entry.isLocal, entry.startsTurn, activeRun == nil, let run = entry.runId.flatMap({ runs[$0] }) else { return nil }
+    let earlier = runs.values.filter { $0.ordinal < run.ordinal && $0.status != "rolled_back" && !$0.holdsMessage }.max { $0.ordinal < $1.ordinal }
+    let turn = earlier.map { Int($0.ordinal) } ?? 0
+    // Turns before the loaded part exist but aren't here, so an unknown first one is not the start.
+    if turn == 0, olderCursor != nil { return nil }
+    return checkpoints.last {
+      !repositoryScopes.contains($0.scopeId) && !$0.isStale
+        && ($0.turn == turn || ($0.turn == nil && $0.place == turn && (turn == 0 || $0.isConversationOnly)))
+    }
+  }
+
+  /// The thread went back to before this message.
+  public func hasLeft(_ entry: Entry) -> Bool { entry.runId.flatMap { runs[$0] }.map { $0.status == "rolled_back" } ?? !entries.contains { $0.id == entry.id } }
+
+  /// The last turn, when it was cut short and can go on from there.
+  public var resumableRun: Run? {
+    guard let last = runs.values.filter({ !$0.holdsMessage && $0.status != "rolled_back" }).max(by: { $0.ordinal < $1.ordinal }) else { return nil }
+    if last.status == "interrupted" { return last }
+    return last.status == "failed" && entries.contains { $0.runId == last.id && $0.isLimit } ? last : nil
   }
 
   // MARK: Requests

@@ -83,6 +83,9 @@ package struct Panel: Hashable, Identifiable {
 
   package var id: String { kind.isSingle ? kind.rawValue : "\(kind.rawValue) \(value)" }
 
+  /// Another conversation beside this one: a subagent or a side chat on the same server.
+  package static func thread(_ id: String, title: String? = nil) -> Panel { Panel(.thread, id, title: title) }
+
   /// All changes on the branch.
   package static let branchChanges = Panel(.changes)
   /// What one turn changed.

@@ -56,13 +56,32 @@ package nonisolated final class QuoteBlock: NSTextBlock {
   }
 }
 
+extension NSAttributedString.Key {
+  /// Text that shows only while the pointer is on the message with this id.
+  package nonisolated static let shownWithPointerOn = NSAttributedString.Key("o2.shownWithPointerOn")
+}
+
 /// Draws inline code on a rounded chip.
 package nonisolated final class ChipLayoutManager: NSLayoutManager {
   package static let chip = NSColor.quaternarySystemFill
+  /// The message the pointer is on.
+  package var pointedAt: String?
+
+  /// Leaves out the small lines under messages the pointer is not on. They keep their place, so
+  /// nothing moves when they show.
+  package override func drawGlyphs(forGlyphRange glyphs: NSRange, at origin: NSPoint) {
+    guard let textStorage else { return }
+    textStorage.enumerateAttribute(.shownWithPointerOn, in: characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)) { owner, range, _ in
+      if let owner = owner as? String, owner != pointedAt { return }
+      super.drawGlyphs(forGlyphRange: glyphRange(forCharacterRange: range, actualCharacterRange: nil), at: origin)
+    }
+  }
 
   package override func fillBackgroundRectArray(_ rects: UnsafePointer<NSRect>, count: Int, forCharacterRange range: NSRange, color: NSColor) {
     guard color == Self.chip else { return super.fillBackgroundRectArray(rects, count: count, forCharacterRange: range, color: color) }
     color.setFill()
+    // The text system fills by replacing, which would cut a hole in the bubble behind.
+    NSGraphicsContext.current?.compositingOperation = .sourceOver
     for index in 0..<count {
       NSBezierPath(roundedRect: rects[index].insetBy(dx: -2, dy: 0), xRadius: 4, yRadius: 4).fill()
     }

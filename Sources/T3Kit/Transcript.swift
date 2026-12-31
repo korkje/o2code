@@ -11,11 +11,14 @@ public enum Block: Identifiable, Equatable, Sendable {
   case changes(id: String, files: [Entry.File], turn: Int?)
   case error(Entry)
   case notice(Entry)
+  /// Offers to go on with the last turn, which was cut short.
+  case resume(runId: String)
 
   public var id: String {
     switch self {
     case .user(let entry), .answer(let entry), .plan(let entry), .error(let entry), .notice(let entry): entry.id
     case .work(let id, _, _, _), .changes(let id, _, _): id
+    case .resume(let run): "resume:\(run)"
     }
   }
 }
@@ -32,6 +35,7 @@ public enum Transcript {
       turn(entries[index..<end], run: runId.flatMap { detail.runs[$0] }, into: &blocks)
       index = end
     }
+    if detail.activeRun == nil, let run = detail.resumableRun { blocks.append(.resume(runId: run.id)) }
     return blocks
   }
 

@@ -285,6 +285,7 @@ func thread(_ name: String) throws -> ThreadDetail {
       case .changes: "changes"
       case .error: "error"
       case .notice: "notice"
+      case .resume: "resume"
       }
     }
     #expect(kinds == ["user", "work", "answer", "changes"])
@@ -506,5 +507,83 @@ func thread(_ name: String) throws -> ThreadDetail {
     #expect(pinned.undo(settling: true)[0].request().payload["restoreUnsettledAt"] == .null)
     #expect(types(pinned.undo(snoozing: true)) == ["thread.snooze"])
     #expect(types(pinned.undo(unpinning: true)) == ["thread.pin", "thread.snooze"])
+  }
+}
+
+@Suite struct Quotes {
+  func quote(_ part: String, of answer: String) throws -> Quote {
+    try #require(Quote((answer as NSString).range(of: part), of: answer, environmentId: "env 1", threadId: "thread:a%3Ab", messageId: "m/1"))
+  }
+
+  @Test func writesWhatItReads() throws {
+    let quote = try quote("én  ting & to", of: "Først\n\nén  ting & to, (så) mer")
+    #expect(quote.text == "én  ting & to")
+    #expect((quote.range, quote.prefix, quote.suffix) == (6..<18, "Først ", ", (så) mer"))
+    #expect(quote.link.hasPrefix("t3-citation://v1/env%201/thread%3Aa%253Ab/m%2F1?text="))
+    #expect(!quote.link.contains { " ()".contains($0) })
+    #expect(Quote(link: quote.link) == quote)
+    #expect(Quote(link: "t3-citation://v1/e/t/m?text=a+b%2Bc&start=0&end=5&prefix=&suffix=")?.text == "a b+c")
+    #expect(quote.label == "én ting & to")
+  }
+
+  @Test func keepsWholeCharactersAround() throws {
+    let quote = try quote("X", of: String(repeating: "👩‍👩‍👧", count: 20) + "X" + String(repeating: "👍🏽", count: 20))
+    #expect(quote.prefix.utf16.count <= 32 && quote.prefix.allSatisfy { $0 == "👩‍👩‍👧" } && !quote.prefix.isEmpty)
+    #expect(quote.suffix == String(repeating: "👍🏽", count: 8))
+  }
+
+  @Test func refusesWhatT3Would() {
+    #expect(Quote(NSRange(location: 1, length: 2), of: "a  b", environmentId: "e", threadId: "t", messageId: "m") == nil)
+    #expect(Quote(NSRange(location: 0, length: 8001), of: String(repeating: "a", count: 9000), environmentId: "e", threadId: "t", messageId: "m") == nil)
+    #expect(Quote(link: "t3-citation://v1/e/t?text=a&start=0&end=1") == nil)
+  }
+}
+
+@Suite struct GoingBack {
+  /// Two finished turns, each with the checkpoint taken after it, and the one before the first.
+  func detail(active: Bool = false, conversationOnly: Bool = false) throws -> ThreadDetail {
+    var detail = ThreadDetail()
+    let runs: [JSON] = [1, 2].map { ["id": .string("r\($0)"), "ordinal": .number(Double($0)), "status": .string(active && $0 == 2 ? "running" : "completed")] }
+    let items: [JSON] = [1, 2].map {
+      ["id": .string("u\($0)"), "type": "user_message", "runId": .string("r\($0)"), "ordinal": .number(Double($0 * 10)), "status": "completed", "text": "hello", "inputIntent": "turn_start"]
+    }
+    let checkpoints: [JSON] = [0, 1, 2].map {
+      ["id": .string("c\($0)"), "scopeId": "s", "status": "ready", "appRunOrdinal": .number(Double($0)), "ordinalWithinScope": .number(Double($0)), "conversationOnly": .bool(conversationOnly)]
+    }
+    _ = detail.apply(["kind": "snapshot", "snapshotSequence": 1, "projection": [
+      "runs": .array(runs), "visibleTurnItems": .array(items.map { ["visibility": "local", "item": $0] }), "checkpoints": .array(checkpoints), "checkpointScopes": [["id": "s", "kind": "root_run"]],
+    ]])
+    return detail
+  }
+
+  @Test func goesToTheStateBeforeTheMessage() throws {
+    let detail = try detail()
+    try #require(detail.entries.count == 2)
+    #expect(detail.checkpoint(before: detail.entries[1])?.id == "c1")
+    #expect(detail.checkpoint(before: detail.entries[0])?.id == "c0")
+    #expect(detail.checkpoint(before: detail.entries[1])?.restoresFiles == true)
+  }
+
+  @Test func leavesARunningThreadAlone() throws {
+    let detail = try detail(active: true)
+    #expect(detail.entries.allSatisfy { detail.checkpoint(before: $0) == nil })
+  }
+
+  @Test func offersNoFilesWithoutASnapshotOfThem() throws {
+    let detail = try detail(conversationOnly: true)
+    let last = try #require(detail.entries.last)
+    #expect(detail.checkpoint(before: last)?.restoresFiles == false)
+  }
+
+  @Test func asksAsT3Does() throws {
+    let checkpoint = try #require(ThreadDetail.Checkpoint(["id": "c", "scopeId": "s"]))
+    let rewind = Command.rewind(threadId: "t", checkpoint, restoringFiles: false).request().payload
+    #expect(rewind["type"] == "checkpoint.rollback" && rewind["scopeId"] == "s" && rewind["checkpointId"] == "c" && rewind["restoreFiles"] == false)
+    let side = Command.fork(threadId: "t", runId: nil, into: "n", title: nil, isSideChat: true).request().payload
+    #expect(side["type"] == "thread.fork" && side["sourcePoint"]?["type"] == "latest_stable" && side["sideChat"] == true)
+    let fork = Command.fork(threadId: "t", runId: "r", into: "n", title: "A fork", isSideChat: false).request().payload
+    #expect(fork["sourcePoint"]?["runId"] == "r" && fork["sideChat"] == nil && fork["title"] == "A fork")
+    let plan = Command.implement(threadId: "t", planId: "p", plan: "Do it").request().payload
+    #expect(plan["sourcePlanRef"]?["planId"] == "p" && plan["text"] == "PLEASE IMPLEMENT THIS PLAN:\nDo it")
   }
 }

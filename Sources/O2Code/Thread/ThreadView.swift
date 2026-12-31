@@ -27,6 +27,17 @@ struct ThreadView: View {
         }
       }
     }
+    .alert("Edit from Here?", isPresented: .init(get: { model.rewinding != nil }, set: { if !$0 { model.rewinding = nil } }), presenting: model.rewinding) { entry in
+      Button(model.canRestoreFiles(thread, to: entry) ? "Keep Files" : "Go Back") { model.rewind(thread, to: entry, restoringFiles: false) }
+      if model.canRestoreFiles(thread, to: entry) {
+        Button("Restore Files Too", role: .destructive) { model.rewind(thread, to: entry, restoringFiles: true) }
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: { entry in
+      Text(
+        "The conversation goes back to before this message, and its text returns to the message box."
+          + (model.canRestoreFiles(thread, to: entry) ? " Restoring the files also undoes edits you made yourself." : " Files stay as they are."))
+    }
   }
 
   /// Text fades out behind the composer instead of showing below it.

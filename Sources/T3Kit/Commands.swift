@@ -10,6 +10,15 @@ public enum Command: Sendable {
   }
 
   case send(threadId: String, text: String, delivery: Delivery)
+  /// Has the agent carry out a plan it proposed.
+  case implement(threadId: String, planId: String, plan: String)
+  /// Goes on with a turn that was cut short.
+  case resume(threadId: String, runId: String)
+  /// A new thread with everything up to and including a turn. A side chat stays with its parent and
+  /// out of the thread list.
+  case fork(threadId: String, runId: String?, into: String, title: String?, isSideChat: Bool)
+  /// Takes the conversation back, and the files too if asked.
+  case rewind(threadId: String, ThreadDetail.Checkpoint, restoringFiles: Bool)
   case stop(threadId: String)
   /// Takes back a waiting message, or gives it to the running turn at once.
   case unqueue(threadId: String, runId: String), sendQueuedNow(threadId: String, runId: String, activeRunId: String)
@@ -49,6 +58,23 @@ public enum Command: Sendable {
         fields["dispatchMode"] = ["type": "start_immediately"]
       case .queue: fields["dispatchMode"] = ["type": "queue_after_active"]
       }
+    case .implement(let id, let planId, let plan):
+      fields = Self.message(id, Self.implementing(plan))
+      fields["sourcePlanRef"] = ["threadId": .string(id), "planId": .string(planId)]
+    case .resume(let id, let run):
+      fields = Self.message(id, "Continue where you left off.")
+      fields["manualContinuationOfRunId"] = .string(run)
+    case .fork(let id, let run, let target, let title, let isSideChat):
+      fields = [
+        "type": "thread.fork", "createdBy": "user", "creationSource": "web", "sourceThreadId": .string(id), "targetThreadId": .string(target),
+        "sourcePoint": run.map { ["type": "run", "runId": .string($0)] } ?? ["type": "latest_stable"],
+      ]
+      fields["title"] = title.map(JSON.string)
+      if isSideChat { fields["sideChat"] = true }
+    case .rewind(let id, let checkpoint, let restoringFiles):
+      fields = command("checkpoint.rollback", id, [
+        "scopeId": .string(checkpoint.scopeId), "checkpointId": .string(checkpoint.id), "restoreFiles": .bool(restoringFiles),
+      ])
     case .stop(let id): fields = command("thread.stop", id)
     case .unqueue(let id, let run): fields = command("queued-run.cancel", id, ["runId": .string(run)])
     case .sendQueuedNow(let id, let run, let active):
@@ -80,6 +106,15 @@ public enum Command: Sendable {
     }
     fields["commandId"] = Self.newId()
     return Request(method: "orchestration.dispatchCommand", payload: .object(fields))
+  }
+
+  public static func implementing(_ plan: String) -> String { "PLEASE IMPLEMENT THIS PLAN:\n" + plan }
+
+  private static func message(_ threadId: String, _ text: String) -> [String: JSON] {
+    [
+      "type": "message.dispatch", "threadId": .string(threadId), "createdBy": "user", "creationSource": "web", "messageId": newId(),
+      "text": .string(text), "attachments": [], "deliveryIntent": "auto", "dispatchMode": ["type": "start_immediately"],
+    ]
   }
 
   /// Creates a thread with its first message; the answer holds `threadId`. The server writes the title.
@@ -126,7 +161,12 @@ extension Connection {
   public func image(of project: Project) async throws -> Data? {
     var resource: [String: JSON] = ["_tag": "project-favicon", "cwd": .string(project.path)]
     resource["path"] = project.imagePath.map(JSON.string)
-    let reply = try await call("assets.createUrl", ["resource": .object(resource)])
+    return try await asset(.object(resource))
+  }
+
+  /// A file the server keeps or can reach, named as T3's `AssetResource`. Nil when there is none.
+  public func asset(_ resource: JSON) async throws -> Data? {
+    let reply = try await call("assets.createUrl", ["resource": resource])
     guard let path = reply["relativeUrl"]?.string, path.hasPrefix("/api/assets/"), let url = URL(string: path, relativeTo: session.server.base),
       url.lastPathComponent != "project-favicon-missing"
     else { return nil }

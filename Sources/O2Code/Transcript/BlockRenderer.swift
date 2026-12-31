@@ -2,32 +2,6 @@ import AppKit
 import O2Core
 import T3Kit
 
-/// What a click inside the transcript does. Travels as a link, so the text view handles the
-/// pointer, the keyboard and VoiceOver.
-enum TranscriptAction {
-  case toggle(String)
-  case diff(turn: Int)
-
-  var url: URL {
-    var parts = URLComponents()
-    parts.scheme = "o2"
-    switch self {
-    case .toggle(let id): parts.host = "toggle"; parts.queryItems = [.init(name: "id", value: id)]
-    case .diff(let turn): parts.host = "diff"; parts.queryItems = [.init(name: "turn", value: "\(turn)")]
-    }
-    return parts.url!
-  }
-
-  init?(_ url: URL) {
-    guard url.scheme == "o2", let value = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value else { return nil }
-    switch url.host() {
-    case "toggle": self = .toggle(value)
-    case "diff": guard let turn = Int(value) else { return nil }; self = .diff(turn: turn)
-    default: return nil
-    }
-  }
-}
-
 /// A stretch of the transcript with everything that decides how it looks. Equal pieces are not
 /// drawn again. An answer is several pieces, so only its end is redrawn while it streams.
 struct Piece: Equatable {
@@ -35,8 +9,21 @@ struct Piece: Equatable {
     case block(Block)
     case answer(String, isLast: Bool)
   }
+
+  /// The small line under a message, seen while the pointer is on the message.
+  struct Footer: Equatable {
+    var entryId: String
+    var date: Date?
+    var canEdit = false
+    var forkRunId: String?
+    var isAlwaysShown = false
+  }
+
   var id: String
   var content: Content
+  var footer: Footer?
+  /// The pictures in it that have arrived.
+  var pictures: [String: NSImage] = [:]
   /// The opened rows of a work block, with the output of the commands among them.
   var opened: [String: String] = [:]
   /// Set for blocks whose layout depends on the column.
@@ -49,20 +36,26 @@ struct BlockRenderer {
 
   func render(_ piece: Piece) -> NSAttributedString {
     if case .answer(let text, let isLast) = piece.content {
-      let out = Markdown(size: size).render(text)
+      let out = Markdown(size: size, pictures: piece.pictures).render(text)
+      if let footer = piece.footer { out.append(self.footer(footer, alignment: .left)) }
       if isLast { out.append(gap) }
       return out
     }
     guard case .block(let block) = piece.content else { return NSAttributedString() }
     let out: NSMutableAttributedString
     switch block {
-    case .user(let entry): out = user(entry, width: piece.width ?? 720)
+    case .user(let entry): 
+      out = user(entry, width: piece.width ?? 720, pictures: piece.pictures)
+      if let footer = piece.footer { out.append(self.footer(footer, alignment: .right)) }
     case .work(let id, let entries, let duration, let isRunning): out = work(id, entries, duration, isRunning, piece.opened)
     case .answer(let entry): out = Markdown(size: size).render(entry.content.text)
     case .plan(let entry): out = plan(entry)
     case .changes(_, let files, let turn): out = changes(files, turn)
     case .error(let entry): out = line(entry.content.text, symbol: "exclamationmark.triangle", color: .systemRed)
     case .notice(let entry): out = line(entry.content.text, symbol: "info.circle", color: .secondaryLabelColor)
+    case .resume(let runId):
+      out = line("Stopped before it was done", symbol: "pause.circle", color: .secondaryLabelColor)
+      out.insert(button("Resume", .init(.resume, runId)), at: out.length - 1)
     }
     out.append(gap)
     return out
@@ -76,31 +69,111 @@ struct BlockRenderer {
     return NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: 8), .paragraphStyle: style])
   }
 
+  private func footer(_ footer: Piece.Footer, alignment: NSTextAlignment) -> NSAttributedString {
+    let out = NSMutableAttributedString()
+    func icon(_ symbol: String, _ help: String, _ action: TranscriptAction) {
+      let image = NSMutableAttributedString(attributedString: Self.symbol(symbol, color: .secondaryLabelColor, size: 12))
+      image.addAttributes([.link: action.url, .toolTip: help], range: NSRange(location: 0, length: image.length))
+      out.append(image)
+      out.append(NSAttributedString(string: "\u{2003}"))
+    }
+    icon("doc.on.doc", "Copy", .init(.copy, footer.entryId))
+    if footer.canEdit { icon("pencil", "Edit from here", .init(.edit, footer.entryId)) }
+    if let run = footer.forkRunId { icon("arrow.triangle.branch", "Fork from here", .init(.fork, run)) }
+    if let date = footer.date {
+      let isToday = Calendar.current.isDateInToday(date)
+      out.append(NSAttributedString(string: date.formatted(date: isToday ? .omitted : .abbreviated, time: .shortened)))
+    }
+    out.append(NSAttributedString(string: "\n"))
+    let style = NSMutableParagraphStyle()
+    style.alignment = alignment
+    style.paragraphSpacingBefore = 2
+    let all = NSRange(location: 0, length: out.length)
+    out.addAttributes([.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style], range: all)
+    if !footer.isAlwaysShown { out.addAttribute(.shownWithPointerOn, value: footer.entryId, range: all) }
+    return out
+  }
+
+  private func button(_ title: String, _ action: TranscriptAction) -> NSAttributedString {
+    NSAttributedString(string: "\u{2003}" + title, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.linkColor, .link: action.url])
+  }
+
   // MARK: Messages
 
-  private func user(_ entry: Entry, width: Double) -> NSMutableAttributedString {
+  /// Pictures stand above the bubble, to the right like it.
+  private func attached(_ pictures: [(Entry.Attachment, NSImage)]) -> NSMutableAttributedString {
+    let out = NSMutableAttributedString()
+    for (attachment, image) in pictures {
+      let drawn = Self.picture(image, name: attachment.name, within: NSSize(width: 260, height: 200))
+      drawn.addAttribute(.link, value: TranscriptAction(.picture, "attachment:\(attachment.id)").url, range: NSRange(location: 0, length: drawn.length))
+      if out.length > 0 { out.append(NSAttributedString(string: " ")) }
+      out.append(drawn)
+    }
+    guard out.length > 0 else { return out }
+    out.append(NSAttributedString(string: "\n"))
+    let style = NSMutableParagraphStyle()
+    style.alignment = .right
+    style.paragraphSpacing = 6
+    out.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: out.length))
+    return out
+  }
+
+  static func picture(_ image: NSImage, name: String, within limit: NSSize) -> NSMutableAttributedString {
+    let scale = min(1, limit.width / max(image.size.width, 1), limit.height / max(image.size.height, 1))
+    let size = NSSize(width: ceil(image.size.width * scale), height: ceil(image.size.height * scale))
+    let attachment = NSTextAttachment()
+    attachment.image = NSImage(size: size, flipped: false) { frame in
+      NSBezierPath(roundedRect: frame, xRadius: 10, yRadius: 10).addClip()
+      image.draw(in: frame)
+      return true
+    }
+    attachment.image?.accessibilityDescription = name
+    attachment.bounds = NSRect(origin: .zero, size: size)
+    return NSMutableAttributedString(attributedString: NSAttributedString(attachment: attachment))
+  }
+
+  private func user(_ entry: Entry, width: Double, pictures: [String: NSImage]) -> NSMutableAttributedString {
     guard case .user(let text, let attachments) = entry.content else { return .init() }
     let font = NSFont.systemFont(ofSize: size)
-    let shown = ([text] + attachments.map { "📎 \($0)" }).filter { !$0.isEmpty }.joined(separator: "\n")
+    let seen = attachments.compactMap { attachment in pictures["attachment:\(attachment.id)"].map { (attachment, $0) } }
+    let unseen = attachments.filter { attachment in !seen.contains { $0.0.id == attachment.id } }
+    let out = attached(seen)
+    let shown = ([text] + unseen.map { "📎 \($0.name)" }).filter { !$0.isEmpty }.joined(separator: "\n")
+    guard !shown.isEmpty else { return out }
     let style = NSMutableParagraphStyle()
     style.lineSpacing = 4
     let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style]
     let padding = 14.0
     let widest = width * 0.82 - 2 * padding
-    let measured = (shown as NSString).boundingRect(
-      with: NSSize(width: widest, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin, attributes: attributes)
+    let message = MessageText.render(shown, attributes)
+    let measured = message.boundingRect(with: NSSize(width: widest, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin)
     // Text views break lines a hair earlier than measuring does.
     let bubble = min(ceil(measured.width) + 4, widest) + 2 * padding
     style.textBlocks = [
       RoundedBlock(
         fill: .tertiarySystemFill, radius: 16, padding: NSSize(width: padding, height: 10),
-        margin: .init(top: 0, left: width - bubble, bottom: 6, right: 0))
+        margin: .init(top: 0, left: width - bubble, bottom: 4, right: 0))
     ]
-    return NSMutableAttributedString(string: shown + "\n", attributes: attributes)
+    message.append(NSAttributedString(string: "\n", attributes: attributes))
+    message.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: message.length))
+    out.append(message)
+    return out
   }
 
   private func plan(_ entry: Entry) -> NSMutableAttributedString {
     let text = Markdown(size: size).render(entry.content.text)
+    if entry.planId != nil, !entry.isStreaming {
+      let buttons = NSMutableAttributedString()
+      buttons.append(button("Implement", .init(.implement, entry.id)))
+      buttons.append(button("In a New Thread", .init(.implementElsewhere, entry.id)))
+      buttons.append(button("Copy", .init(.copy, entry.id)))
+      buttons.append(NSAttributedString(string: "\n"))
+      let style = NSMutableParagraphStyle()
+      style.paragraphSpacingBefore = 6
+      buttons.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: buttons.length))
+      buttons.deleteCharacters(in: NSRange(location: 0, length: 1))
+      text.append(buttons)
+    }
     let box = RoundedBlock(fill: .quaternarySystemFill, radius: 14, padding: NSSize(width: 18, height: 14))
     text.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: text.length)) { value, range, _ in
       guard let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle else { return }
@@ -128,11 +201,11 @@ struct BlockRenderer {
       if entries.count > Self.shownWhileRunning, !isOpen {
         let hidden = entries.count - Self.shownWhileRunning
         shown = entries.suffix(Self.shownWhileRunning)
-        out.append(link("\(hidden) earlier steps", .toggle(id), chevron: "chevron.right"))
+        out.append(link("\(hidden) earlier steps", .init(.toggle, id), chevron: "chevron.right"))
       }
     } else {
       let title = duration.map { "Worked for \(Transcript.format(duration: $0))" } ?? "\(entries.count) steps"
-      out.append(link(title, .toggle(id), chevron: isOpen ? "chevron.down" : "chevron.right"))
+      out.append(link(title, .init(.toggle, id), chevron: isOpen ? "chevron.down" : "chevron.right"))
       if !isOpen { return out }
     }
     for entry in shown { append(entry, opened, to: out) }
@@ -144,7 +217,7 @@ struct BlockRenderer {
     case .command(let command, _, let code):
       let failed = entry.failed || (code ?? 0) != 0
       let first = command.split(whereSeparator: \.isNewline).first.map(String.init) ?? command
-      out.append(step("terminal", first, isCode: true, failed: failed, isRunning: entry.isRunning, action: .toggle(entry.id)))
+      out.append(step("terminal", first, isCode: true, failed: failed, isRunning: entry.isRunning, action: .init(.toggle, entry.id)))
       if let output = opened[entry.id] {
         let text = [command == first ? nil : command, output.isEmpty ? "…" : output].compactMap { $0 }.joined(separator: "\n\n")
         out.append(box(String(text.suffix(20_000))))
@@ -156,7 +229,8 @@ struct BlockRenderer {
     case .search(let text): out.append(step("magnifyingglass", "Searched for \(text)", failed: entry.failed, isRunning: entry.isRunning))
     case .tool(let name, let detail):
       out.append(step("wrench.and.screwdriver", [name, detail].compactMap { $0 }.joined(separator: ": "), failed: entry.failed, isRunning: entry.isRunning))
-    case .subagent(let prompt): out.append(step("person.2", "Asked a subagent: \(prompt)", failed: entry.failed, isRunning: entry.isRunning))
+    case .subagent(let title, let threadId):
+      out.append(step("person.2", "Subagent: \(title)", failed: entry.failed, isRunning: entry.isRunning, action: threadId.map { .init(.thread, $0) }))
     case .steps(let steps):
       for item in steps {
         let symbol = ["completed": "checkmark.circle", "running": "circle.dotted"][item.state.rawValue] ?? "circle"
@@ -244,7 +318,7 @@ struct BlockRenderer {
     if let turn {
       out.append(NSAttributedString(string: "    "))
       out.append(NSAttributedString(string: "Open Diff", attributes: [
-        .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.linkColor, .link: TranscriptAction.diff(turn: turn).url,
+        .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.linkColor, .link: TranscriptAction(.diff, "\(turn)").url,
       ]))
     }
     out.append(NSAttributedString(string: "\n"))

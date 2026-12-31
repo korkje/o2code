@@ -28,12 +28,16 @@ const model = (id, displayName, isDefault) => ({
 // T3 runs many threads over one process, so each keeps its own folder.
 const folders = new Map();
 const turns = new Map();
+// The turns of each thread since this process started, oldest first, so a thread can go back.
+const history = new Map();
 const waiting = new Map();
 let lastRequest = 0;
 
 const write = (frame) => process.stdout.write(JSON.stringify(frame) + "\n");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const thread = (id) => ({ ...recorded["thread/start"].thread, id, sessionId: id, cwd: folders.get(id) });
+
+const listed = (id) => ({ id, items: [], itemsView: "summary", status: "completed", error: null, startedAt: null, completedAt: null, durationMs: null });
 
 const PROSE = `The sync queue now keeps every edit until the server confirms it. **Nothing is lost on reload**, and edits replay in the order they were made.
 
@@ -206,9 +210,20 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     }
     case "turn/start": {
       const turnId = randomUUID();
+      history.set(params.threadId, [...(history.get(params.threadId) ?? []), turnId]);
       write({ id, result: { turn: { id: turnId, items: [], itemsView: "notLoaded", status: "inProgress", error: null, startedAt: null, completedAt: null, durationMs: null } } });
       if (params?.cwd) folders.set(params.threadId, params.cwd);
       void runTurn(turnId, params.threadId, (params?.input ?? []).map((part) => ({ ...part, text_elements: [] })));
+      return;
+    }
+    case "thread/read": write({ id, result: { thread: thread(params.threadId) } }); return;
+    case "thread/turns/list":
+      write({ id, result: { data: [...(history.get(params.threadId) ?? [])].reverse().map(listed), nextCursor: null } });
+      return;
+    case "thread/revert": {
+      const kept = history.get(params.threadId) ?? [];
+      history.set(params.threadId, kept.slice(0, kept.indexOf(params.beforeTurnId)));
+      write({ id, result: { thread: thread(params.threadId) } });
       return;
     }
     case "turn/interrupt": {

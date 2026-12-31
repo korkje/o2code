@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Observation
 import T3Kit
 
@@ -83,6 +83,24 @@ import T3Kit
     olderPages.append(page)
     detail.add(page)
     blocks = Transcript.blocks(detail)
+  }
+
+  // MARK: Pictures
+
+  /// Pictures in messages: `attachment:<id>` or `file:<path>`. A missing one stays out.
+  package private(set) var pictures: [String: NSImage] = [:]
+  @ObservationIgnored private var picturesAsked: Set<String> = []
+
+  package func loadPicture(_ key: String) async {
+    guard let connection, picturesAsked.insert(key).inserted else { return }
+    let value = String(key[key.index(after: key.firstIndex(of: ":")!)...])
+    let resource: JSON = key.hasPrefix("attachment:")
+      ? ["_tag": "attachment", "attachmentId": .string(value)] : ["_tag": "media-file", "threadId": .string(id.id), "path": .string(value)]
+    do {
+      if let data = try await connection.asset(resource), let image = NSImage(data: data) { pictures[key] = image }
+    } catch ConnectionError.closed {
+      picturesAsked.remove(key)
+    } catch {}
   }
 
   // MARK: Command output

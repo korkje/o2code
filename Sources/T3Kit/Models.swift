@@ -154,7 +154,7 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   var request: (status: Status, date: Date?)? { requestStatus.map { ($0, askedAt) } }
   private var requestStatus: Status?
   private var askedAt: Date?
-  private var isSideChat: Bool
+  public private(set) var isSideChat: Bool
   private var isLive: Bool
   private var requestOutlivesRun: Bool
   private var wakesOnAnswer: Bool

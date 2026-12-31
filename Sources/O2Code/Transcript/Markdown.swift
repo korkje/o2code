@@ -5,6 +5,18 @@ import O2Core
 struct Markdown {
   var size = 14.0
   var color = NSColor.labelColor
+  /// Pictures to draw in their place, by the keys of `ThreadModel.pictures`.
+  var pictures: [String: NSImage] = [:]
+
+  /// Files a text shows as pictures. Those on the web stay links: loading one would tell its owner
+  /// that the message was read.
+  static func files(in text: String) -> [String] {
+    guard text.contains("![") else { return [] }
+    return text.matches(of: /!\[[^\]]*\]\(<?([^)>\s]+)>?[^)]*\)/).compactMap { match in
+      let path = String(match.1).removingPercentEncoding ?? String(match.1)
+      return URL(string: String(match.1))?.scheme.map { $0 == "file" } ?? true ? "file:" + path.replacing(/^file:\/\//, with: "") : nil
+    }
+  }
 
   private static let step = 24.0
 
@@ -15,7 +27,7 @@ struct Markdown {
     }
     var builder = Builder(style: self)
     for run in parsed.runs {
-      builder.add(String(parsed[run.range].characters), run.presentationIntent?.components ?? [], run.inlinePresentationIntent ?? [], run.link)
+      builder.add(String(parsed[run.range].characters), run.presentationIntent?.components ?? [], run.inlinePresentationIntent ?? [], run.link ?? run.imageURL, image: run.imageURL)
     }
     builder.finish()
     return builder.out
@@ -55,13 +67,19 @@ struct Markdown {
 
     init(style: Markdown) { self.style = style }
 
-    mutating func add(_ text: String, _ intents: [PresentationIntent.IntentType], _ inline: InlinePresentationIntent, _ link: URL?) {
+    mutating func add(_ text: String, _ intents: [PresentationIntent.IntentType], _ inline: InlinePresentationIntent, _ link: URL?, image: URL?) {
       if intents.first?.identity != leaf || leaf == nil {
         endParagraph()
         leaf = intents.first?.identity
         begin(intents)
       }
       if case .thematicBreak = intents.first?.kind { return }
+      if let image, image.scheme == nil || image.isFileURL, let picture = style.pictures["file:" + image.path(percentEncoded: false)] {
+        let drawn = BlockRenderer.picture(picture, name: text, within: NSSize(width: 560, height: 420))
+        drawn.addAttributes([.link: image, .paragraphStyle: paragraph, .font: font], range: NSRange(location: 0, length: drawn.length))
+        out.append(drawn)
+        return
+      }
       var text = text
       if isCode, text.hasSuffix("\n") { text.removeLast() }
       if inline.contains(.lineBreak) { text = "\u{2028}" }
@@ -78,6 +96,7 @@ struct Markdown {
           attributes[.font] = NSFont(descriptor: descriptor, size: font.pointSize)
         }
       }
+      if isCode { attributes[.codeToCopy] = text }
       if inline.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
       if let link {
         attributes[.link] = link

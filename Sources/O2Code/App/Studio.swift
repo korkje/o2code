@@ -88,6 +88,18 @@ struct Studio {
       } else {
         await model.perform(.decide(threadId: thread.id.id, requestId: request.id, decision: value))
       }
+    case "side-transcript":
+      func all(_ view: NSView) -> [TranscriptTextView] { (view as? TranscriptTextView).map { [$0] } ?? view.subviews.flatMap(all) }
+      if let view = window.contentView { all(view).last?.studio(value) }
+    case "side-send":
+      guard let server = model.server, let panel = model.panels.selected, panel.kind == .thread else { return print("no side chat") }
+      let ref = Ref(server: server.id, id: panel.value)
+      model.setSideDraft(ref) { $0.text = value }
+      await model.sendSide(ref)
+    // Goes back to the last message, keeping the files.
+    case "rewind":
+      guard let thread = model.openThread, let entry = thread.detail.entries.last(where: { thread.detail.checkpoint(before: $0) != nil }) else { return print("nowhere to go back to") }
+      model.rewind(thread, to: entry, restoringFiles: false)
     case "queue": await model.send(.queue)
     case "unqueue":
       if let thread = model.openThread, let first = thread.detail.queued.first { await model.perform(.unqueue(threadId: thread.id.id, runId: first.id)) }

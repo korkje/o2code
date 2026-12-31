@@ -15,7 +15,9 @@ struct TranscriptView: NSViewRepresentable {
   func makeNSView(context: Context) -> NSScrollView { context.coordinator.scroll }
 
   func updateNSView(_ view: NSScrollView, context: Context) {
-    context.coordinator.update(blocks: thread.blocks, outputs: thread.outputs, hasOlder: thread.detail.olderCursor != nil, insets: insets, reserve: reserve)
+    context.coordinator.update(
+      blocks: thread.blocks, outputs: thread.outputs, pictures: thread.pictures, hasOlder: thread.detail.olderCursor != nil, insets: insets,
+      reserve: reserve)
   }
 
   final class Coordinator: NSObject, NSTextViewDelegate {
@@ -29,6 +31,7 @@ struct TranscriptView: NSViewRepresentable {
     private var lengths: [Int] = []
     private var opened: Set<String> = []
     private var outputs: [String: String] = [:]
+    private var pictures: [String: NSImage] = [:]
     private var blocks: [Block] = []
     private var hasOlder = false
     private var reserve = 0.0
@@ -40,6 +43,13 @@ struct TranscriptView: NSViewRepresentable {
       text = TranscriptTextView.make()
       super.init()
       text.delegate = self
+      text.quote = { [weak self] in self?.quote($0) }
+      text.act = { [weak self] quote, aside in
+        guard let self else { return }
+        if aside { self.model.startSideChat(quoting: quote) } else { self.model.attach(DraftContext(quote)) }
+      }
+      text.canAskAside = { [weak self] in self?.model.selectedThread?.isChild == false && self?.model.selectedThread?.ref == self?.thread.id }
+      text.owner = { [weak self] in self?.owner(of: $0) }
       scroll.documentView = text
       scroll.drawsBackground = false
       scroll.hasVerticalScroller = true
@@ -51,9 +61,10 @@ struct TranscriptView: NSViewRepresentable {
       center.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
     }
 
-    func update(blocks: [Block], outputs: [String: String], hasOlder: Bool, insets: EdgeInsets, reserve: Double) {
+    func update(blocks: [Block], outputs: [String: String], pictures: [String: NSImage], hasOlder: Bool, insets: EdgeInsets, reserve: Double) {
       self.blocks = blocks
       self.outputs = outputs
+      self.pictures = pictures
       self.hasOlder = hasOlder
       let next = NSEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
       let changesInsets = scroll.contentInsets.top != next.top || scroll.contentInsets.bottom != next.bottom
@@ -76,16 +87,36 @@ struct TranscriptView: NSViewRepresentable {
       let column = min(Column.text, available - 2 * Column.margin)
       text.place(column: column, x: (available - column) / 2)
 
+      let isRunning = thread.detail.activeRun != nil
+      var wanted: Set<String> = []
+      func arrived(_ keys: [String]) -> [String: NSImage] {
+        wanted.formUnion(keys)
+        return Dictionary(keys.compactMap { key in pictures[key].map { (key, $0) } }, uniquingKeysWith: { $1 })
+      }
+      let lastAnswer = blocks.last { if case .answer = $0 { true } else { false } }?.id
+
       let next = blocks.flatMap { block -> [Piece] in
         if case .answer(let entry) = block {
           let chunks = MarkdownChunks.split(entry.content.text)
           return chunks.enumerated().map { index, text in
-            Piece(id: "\(entry.id)#\(index)", content: .answer(text, isLast: index == chunks.count - 1))
+            let isLast = index == chunks.count - 1
+            var piece = Piece(id: "\(entry.id)#\(index)", content: .answer(text, isLast: isLast))
+            piece.pictures = arrived(Markdown.files(in: text))
+            let isDone = entry.runId.flatMap { thread.detail.runs[$0] }.map { !$0.isActive } ?? true
+            if isLast, isDone {
+              piece.footer = .init(
+                entryId: entry.id, date: entry.completedAt ?? entry.startedAt, forkRunId: entry.isLocal ? entry.runId : nil,
+                isAlwaysShown: entry.id == lastAnswer && !isRunning)
+            }
+            return piece
           }
         }
         var piece = Piece(id: block.id, content: .block(block))
         switch block {
-        case .user: piece.width = column
+        case .user(let entry):
+          piece.width = column
+          piece.footer = .init(entryId: entry.id, date: entry.startedAt ?? entry.completedAt, canEdit: thread.detail.checkpoint(before: entry) != nil)
+          if case .user(_, let attachments) = entry.content { piece.pictures = arrived(attachments.filter(\.isImage).map { "attachment:\($0.id)" }) }
         case .work(let id, let entries, _, _):
           if opened.contains(id) { piece.opened[id] = "" }
           for entry in entries where opened.contains(entry.id) { piece.opened[entry.id] = outputs[entry.id] ?? "" }
@@ -93,6 +124,7 @@ struct TranscriptView: NSViewRepresentable {
         }
         return [piece]
       }
+      for key in wanted where pictures[key] == nil { Task { await thread.loadPicture(key) } }
       guard next != pieces else { return }
       apply(next)
     }
@@ -178,12 +210,59 @@ struct TranscriptView: NSViewRepresentable {
 
     func textView(_ view: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
       guard let url = link as? URL else { return true }
-      switch TranscriptAction(url) {
-      case .toggle(let id): toggle(id)
-      case .diff(let turn): model.show(.changes(threadId: thread.id.id, turn: turn))
-      case nil: model.open(link: url)
+      guard let action = TranscriptAction(url) else {
+        model.open(link: url)
+        return true
+      }
+      let entry = thread.detail.entries.last { $0.id == action.value }
+      switch action.kind {
+      case .toggle: toggle(action.value)
+      case .diff: if let turn = Int(action.value) { model.show(.changes(threadId: thread.id.id, turn: turn)) }
+      case .copy: if let entry { model.copy(entry.content.text) }
+      case .edit: model.rewinding = entry
+      case .implement: if let entry { model.implement(entry, in: thread) }
+      case .implementElsewhere: if let entry { model.implementElsewhere(entry, from: thread) }
+      case .fork: model.fork(thread, after: action.value)
+      case .resume: model.run(.resume(threadId: thread.id.id, runId: action.value), on: model.server(thread.id.server))
+      case .thread: model.show(.thread(action.value, title: model.server(thread.id.server)?.shell.threads[action.value]?.title))
+      case .picture: if let image = pictures[action.value] { PictureWindow.show(image, name: self.name(of: action.value)) }
       }
       return true
+    }
+
+    private func name(of picture: String) -> String {
+      for case .user(let entry) in blocks {
+        if case .user(_, let attachments) = entry.content, let match = attachments.first(where: { "attachment:\($0.id)" == picture }) { return match.name }
+      }
+      return "Picture"
+    }
+
+    private func owner(of character: Int) -> String? {
+      var end = 0
+      for (piece, length) in zip(pieces, lengths) {
+        end += length
+        if character < end { return piece.id.split(separator: "#").first.map(String.init) }
+      }
+      return nil
+    }
+
+    /// The selection as a quote, when it lies within one answer.
+    private func quote(_ selection: NSRange) -> Quote? {
+      guard selection.length > 0, let storage = text.textStorage, model.selectedThread?.ref == thread.id,
+        let environment = model.server(thread.id.server)?.environmentId,
+        let id = owner(of: selection.location), id == owner(of: NSMaxRange(selection) - 1),
+        case let entry? = thread.detail.entries.last(where: { $0.id == id }), case .assistant = entry.content, let message = entry.messageId
+      else { return nil }
+      var place = 0
+      var answer: NSRange?
+      for (piece, length) in zip(pieces, lengths) {
+        if piece.id.hasPrefix(id + "#") { answer = NSRange(location: answer?.location ?? place, length: (answer?.length ?? 0) + length) }
+        place += length
+      }
+      guard let answer else { return nil }
+      return Quote(
+        NSRange(location: selection.location - answer.location, length: selection.length),
+        of: (storage.string as NSString).substring(with: answer), environmentId: environment, threadId: thread.id.id, messageId: message)
     }
 
     func toggle(_ id: String) {
@@ -207,66 +286,28 @@ struct TranscriptView: NSViewRepresentable {
           if let command = entries.first(where: { if case .command = $0.content { true } else { false } }) { toggle(command.id) }
         }
       case "scroll": Studio.measureScroll(scroll)
+      case "point":  // At the first message a person wrote, then its answer.
+        if let index = pieces.firstIndex(where: { $0.footer != nil }) {
+          text.point(at: NSPoint(x: text.textContainerOrigin.x + 40, y: text.top(ofCharacter: lengths[..<index].reduce(0, +)) + 10))
+        }
+      case "quote", "ask":  // The first words of the last answer.
+        guard let index = pieces.lastIndex(where: { if case .answer = $0.content { true } else { false } }) else { return print("no answer") }
+        text.setSelectedRange(NSRange(location: lengths[..<index].reduce(0, +), length: min(40, lengths[index])))
+        text.menu(for: NSEvent())?.items.forEach { print("menu:", $0.title) }
+        if let quote = quote(text.selectedRange()) { text.act(quote, step == "ask") } else { print("nothing to quote") }
+      case "code":
+        var place = 0
+        text.textStorage?.enumerateAttribute(.codeToCopy, in: NSRange(location: 0, length: text.textStorage!.length)) { value, range, stop in
+          if value != nil { (place, stop.pointee) = (range.location, true) }
+        }
+        text.point(at: NSPoint(x: text.textContainerOrigin.x + 40, y: text.top(ofCharacter: place) + 8))
+      case "links":
+        text.textStorage?.enumerateAttribute(.link, in: NSRange(location: 0, length: text.textStorage!.length)) { value, _, _ in if let url = value as? URL { print(url) } }
+      case let step where step.hasPrefix("o2://"): _ = URL(string: step).map { textView(text, clickedOnLink: $0, at: 0) }
+      case "turns": print("turns", thread.detail.runs.values.sorted { $0.ordinal < $1.ordinal }.map { "\(Int($0.ordinal)) \($0.status)" }, "shown", thread.blocks.compactMap { if case .user(let entry) = $0 { String(entry.content.text.prefix(30)) } else { nil } })
       case "size": print("characters", text.textStorage?.length ?? 0, "height", Int(text.frame.height), "blocks", blocks.count)
       default: print("unknown transcript step \(step)")
       }
     }
   }
-}
-
-final class TranscriptTextView: NSTextView {
-  private var originX = 0.0
-
-  static func make() -> TranscriptTextView {
-    let (storage, layout) = (NSTextStorage(), ChipLayoutManager())
-    let container = NSTextContainer(size: NSSize(width: 400, height: CGFloat.greatestFiniteMagnitude))
-    container.lineFragmentPadding = 0
-    storage.addLayoutManager(layout)
-    layout.addTextContainer(container)
-    let view = TranscriptTextView(frame: .zero, textContainer: container)
-    view.isEditable = false
-    view.isSelectable = true
-    view.drawsBackground = false
-    view.textContainerInset = NSSize(width: 0, height: 16)
-    view.autoresizingMask = .width
-    view.isVerticallyResizable = false
-    view.usesFindBar = true
-    view.isIncrementalSearchingEnabled = true
-    // Links keep the colours they are drawn with.
-    view.linkTextAttributes = [.cursor: NSCursor.pointingHand]
-    view.setAccessibilityLabel("Transcript")
-    return view
-  }
-
-  func place(column: Double, x: Double) {
-    if originX != x {
-      originX = x
-      invalidateTextContainerOrigin()
-      needsDisplay = true
-    }
-    if textContainer?.size.width != CGFloat(column) {
-      textContainer?.size.width = column
-      fit()
-    }
-  }
-
-  override var textContainerOrigin: NSPoint { NSPoint(x: originX, y: textContainerInset.height) }
-
-  /// Makes the view exactly as tall as its text.
-  func fit() {
-    guard let layoutManager, let textContainer else { return }
-    layoutManager.ensureLayout(for: textContainer)
-    let height = ceil(layoutManager.usedRect(for: textContainer).height + 2 * textContainerInset.height)
-    if frame.height != height { setFrameSize(NSSize(width: superview?.bounds.width ?? frame.width, height: height)) }
-  }
-
-  func top(ofCharacter index: Int) -> Double {
-    guard let layoutManager, index < layoutManager.numberOfGlyphs else { return 0 }
-    return layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: index), effectiveRange: nil).minY + textContainerInset.height
-  }
-
-  /// Copies text only: the reading colours and sizes would look wrong anywhere else.
-  override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
-
-  func studio(_ step: String) { (delegate as? TranscriptView.Coordinator)?.studio(step) }
 }

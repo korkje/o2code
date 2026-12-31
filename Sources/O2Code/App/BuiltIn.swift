@@ -8,11 +8,14 @@ enum BuiltIn: FeatureModule {
   static func add(to app: inout Extensions) {
     app.settings.append(SettingsPane("connections", title: "Machines", symbol: "desktopcomputer", order: 10) { MachinesPane() })
     app.commands += file + edit + view + thread + go
+    app.panels[.thread] = { panel in AnyView(SidePanel(threadId: panel.value)) }
+    app.panels[.subagents] = { _ in AnyView(SubagentsView()) }
     app.detailRows += [
       DetailRow("machine", in: .machine, order: 10) { _ in MachineRow() },
       DetailRow("editor", in: .machine, order: 20) { _ in EditorRow() },
       DetailRow("branch", in: .git, order: 10) { BranchRow(thread: $0) },
       DetailRow("changes", in: .git, order: 30) { _ in ChangesRow() },
+      DetailRow("children", in: .activity, order: 10) { ChildrenRows(thread: $0) },
     ]
   }
 
@@ -35,6 +38,7 @@ enum BuiltIn: FeatureModule {
 
   private static let thread = [
     AppCommand("thread.stop", "Stop", symbol: "stop.fill", menu: .thread, shortcut: .init("."), isAvailable: { $0.openThread?.detail.activeRun != nil }) { $0.stop() },
+    AppCommand("thread.sideChat", "New Side Chat", symbol: "plus.bubble", menu: .thread, isAvailable: { $0.selectedThread?.isChild == false }) { $0.startSideChat() },
     AppCommand("thread.pin", title: { $0.chosenThreads.contains { $0.pinnedAt == nil } ? "Pin" : "Unpin" }, symbol: "pin", menu: .thread, group: 1, shortcut: .init("p", [.command, .shift]), isAvailable: hasThread) { $0.togglePin($0.chosen) },
     AppCommand("thread.settle", title: { $0.chosenThreads.contains { !$0.isSettled } ? "Settle" : "Move Back to Active" }, symbol: "checkmark.circle", menu: .thread, group: 1, shortcut: .init("s", [.command, .shift]), isAvailable: hasThread) { $0.toggleSettled($0.chosen) },
     AppCommand("thread.snooze", "Snooze…", symbol: "moon.zzz", menu: .thread, group: 1, isAvailable: hasThread) { $0.snoozing = $0.chosen },
