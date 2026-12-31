@@ -148,7 +148,7 @@ struct CardRow: View {
                 Text("\(line.remaining)% left").monospacedDigit().foregroundStyle(tone(line))
               }
               .font(.callout)
-              LimitBar(remaining: line.remaining, height: 4)
+              LimitBar(remaining: line.remaining, evenPace: line.paceRemaining, height: 4)
             }
           }
           .help(detail(line))

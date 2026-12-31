@@ -56,7 +56,8 @@ struct Studio {
       model.destination = .settings
     case "starts": print("starts:", model.mode, "| new worktree", model.inNewWorktree, "| model", model.choice?.model ?? "none", "| thread", model.selectedThread?.title ?? "new")
     case "width":
-      print("window", window.frame.width)
+      // Content wider than the window pushes everything sideways.
+      print("window", window.frame.width, "| off by", window.contentView?.first(NSSplitView.self).map { $0.convert($0.bounds, to: nil).minX } ?? 0, "| content", window.contentView?.first(NSSplitView.self)?.frame.width ?? 0)
       func splits(_ view: NSView, _ depth: Int) {
         if let split = view as? NSSplitView, let controller = split.delegate as? NSSplitViewController {
           print(depth, type(of: controller), controller.splitViewItems.map { "\($0.behavior.rawValue) collapsed:\($0.isCollapsed) how:\($0.collapseBehavior.rawValue) min:\($0.minimumThickness) hold:\($0.holdingPriority.rawValue) w:\($0.viewController.view.frame.width)" })

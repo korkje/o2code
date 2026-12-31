@@ -168,7 +168,8 @@ private struct WindowView: View {
   private func segment(_ column: PoolWindow.Column, _ label: String) -> some View {
     let left = column.member.map { LimitRules.remaining($0.window) }
     let name = column.account.displayName ?? (column.account.email == nil ? column.account.key : "Account \(number(column.account))")
-    let help = left.map { "\(name): \($0)% left" } ?? "\(name): no such limit"
+    let hasPace = column.member.flatMap { LimitRules.paceRemaining($0.window, now: now) } != nil
+    let help = left.map { "\(name): \($0)% left" + (hasPace ? "\nThe line is where even spending would be." : "") } ?? "\(name): no such limit"
     var value = "No such limit"
     if let member = column.member, let left {
       let resets = LimitRules.resets(member.window, now: now)
@@ -177,7 +178,7 @@ private struct WindowView: View {
     return Button {
       shown = column.id
     } label: {
-      LimitBar(remaining: left, height: 16).contentShape(.rect)
+      LimitBar(remaining: left, evenPace: column.member.flatMap { LimitRules.paceRemaining($0.window, now: now) }, height: 16).contentShape(.rect)
     }
     .buttonStyle(.plain)
     .help(help)
@@ -202,16 +203,34 @@ private struct WindowView: View {
 struct LimitBar: View {
   /// Percent left, or nil for an account without this window.
   let remaining: Int?
+  /// Percent that would be left now with even spending. As in T3, a line marks it in a gap in the bar.
+  var evenPace: Int?
   var height: CGFloat = 6
 
   var body: some View {
     GeometryReader { proxy in
+      let width = proxy.size.width
+      let mark = width < 6 ? nil : evenPace.map { min(max(width * Double($0) / 100, 3), width - 3) }
       ZStack(alignment: .leading) {
         Rectangle().fill(.primary.opacity(remaining == nil ? 0.04 : 0.1))
-        Rectangle().fill(tint).frame(width: proxy.size.width * Double(remaining ?? 0) / 100)
+        Rectangle().fill(tint).frame(width: width * Double(remaining ?? 0) / 100)
+      }
+      .clipShape(.rect(cornerRadius: min(5, height / 2)))
+      .mask(alignment: .leading) {
+        if let mark {
+          HStack(spacing: 6) {
+            Rectangle().frame(width: mark - 3)
+            Rectangle()
+          }
+        } else {
+          Rectangle()
+        }
+      }
+      .overlay(alignment: .leading) {
+        if let mark { Capsule().fill(.primary).frame(width: 2, height: height + 4).offset(x: mark - 1) }
       }
     }
-    .frame(height: height).clipShape(.rect(cornerRadius: min(5, height / 2)))
+    .frame(height: height)
   }
 
   private var tint: Color {
@@ -320,7 +339,7 @@ private struct QuotaView: View {
                 if let resets = LimitRules.resets(window, now: now) { Text(resets).foregroundStyle(.secondary) }
                 Text("\(LimitRules.remaining(window))% left").monospacedDigit()
               }
-              LimitBar(remaining: LimitRules.remaining(window))
+              LimitBar(remaining: LimitRules.remaining(window), evenPace: LimitRules.paceRemaining(window, now: now))
             }
             .accessibilityElement(children: .combine)
           }
