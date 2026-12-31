@@ -58,3 +58,5 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 ## Left out
 
 ➖ T3 Connect (T3's own accounts, relay and push; machines connect directly by pairing link), ➖ guest links and Wrapped, ➖ themes, the theme editor and custom frontends (the Mac's own appearance and accent colour instead), ➖ phone widgets and companion setup, ➖ installing or updating the T3 server itself. T3 Code does these, side by side.
+
+What T3 keeps under Labs or calls beta is optional: only when it costs little. Workflows are in; grouping comes last.
