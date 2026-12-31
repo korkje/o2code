@@ -182,6 +182,14 @@ struct SidebarView: View {
       .tag(thread.ref)
   }
 
+  /// Opens a page. The one that is open is marked, and leads back to the thread.
+  private func pageButton(_ page: Destination, _ title: String, @ViewBuilder icon: () -> some View) -> some View {
+    let isOpen = model.destination == page
+    return Button { model.toggle(page: page) } label: { Label { Text(title) } icon: { icon() } }
+      .background(.primary.opacity(isOpen ? 0.12 : 0), in: .capsule)
+      .help(title).accessibilityAddTraits(isOpen ? .isSelected : [])
+  }
+
   private var footer: some View {
     VStack(spacing: 0) {
       ForEach(model.servers) { server in
@@ -192,13 +200,19 @@ struct SidebarView: View {
         }
       }
       HStack(spacing: 10) {
+        if model.destination?.isPage == true {
+          // Leads back to the thread, in the place where T3 has it.
+          Button("Back", systemImage: "chevron.left") { model.leavePage() }
+            .buttonStyle(BarButtonStyle()).labelStyle(.iconOnly).glassEffect(.regular, in: .capsule)
+            .help("Back to the thread (Esc)")
+        }
         HStack(spacing: 0) {
-          Button("Settings", systemImage: "gearshape") { model.destination = .settings }.help("Settings")
-          Button { model.destination = .page(.pullRequests) } label: {
-            Label { Text(Page.pullRequests.title) } icon: { PullRequestIcon() }
+          pageButton(.settings, "Settings") { Image(systemName: "gearshape") }
+          pageButton(.page(.pullRequests), Page.pullRequests.title) { PullRequestIcon() }
+          if model.servers.contains(where: { $0.capabilities["issues"]?.bool == true }) {
+            pageButton(.page(.issues), Page.issues.title) { Image(systemName: Page.issues.symbol) }
           }
-          .help(Page.pullRequests.title)
-          Button(Page.usage.title, systemImage: Page.usage.symbol) { model.destination = .page(.usage) }.help(Page.usage.title)
+          pageButton(.page(.usage), Page.usage.title) { Image(systemName: Page.usage.symbol) }
         }
         .buttonStyle(BarButtonStyle()).labelStyle(.iconOnly)
         .glassEffect(.regular, in: .capsule)

@@ -7,7 +7,7 @@ struct Target {
   var project: String?
 }
 
-/// What every pane has around it: the search, the choice of machine, and what went wrong.
+/// What every pane has around it: the choice of machine, and what went wrong.
 struct Pane<Content: View>: View {
   /// Whether the pane can show all machines at once, one of them, or brings its own.
   enum Reach { case every, one, none }
@@ -19,20 +19,12 @@ struct Pane<Content: View>: View {
   private var store: Store { .shared }
 
   var body: some View {
-    @Bindable var store = Store.shared
     VStack(spacing: 0) {
-      HStack {
-        TextField("Search Settings", text: $store.query).textFieldStyle(.roundedBorder).frame(maxWidth: 240)
-        Spacer(minLength: 8)
-        if model.servers.count > 1, reach != .none { picker }
+      if model.servers.count > 1, reach != .none {
+        picker.frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 20).padding(.top, 12)
       }
-      .padding(.horizontal, 20).padding(.vertical, 10)
       if let failure = store.failure { banner(failure) }
-      if !store.query.trimmingCharacters(in: .whitespaces).isEmpty {
-        Results()
-      } else {
-        page
-      }
+      page
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     .background {

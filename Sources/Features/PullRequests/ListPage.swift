@@ -309,17 +309,18 @@ struct ListPage: View {
         if !more || cursors[feed] != nil { feeds[feed] = connection }
       }
     }
-    await withTaskGroup(of: (Feed, JSON?, String?).self) { group in
+    await withTaskGroup(of: Answer<Feed>.self) { group in
       for (feed, connection) in feeds {
         let payload = input.adding(["involvement": JSON(feed.role), "cursors": more ? cursors[feed] ?? .null : .null])
         group.addTask {
-          do { return (feed, try await connection.call("pullRequests.list", payload, limit: .seconds(60)), nil) }
-          catch { return (feed, nil, explain(error)) }
+          do { return Answer(key: feed, result: try await connection.call("pullRequests.list", payload, limit: .seconds(60))) }
+          catch { return Answer(key: feed, error: explain(error)) }
         }
       }
-      for await (feed, result, error) in group {
+      for await answer in group {
+        let (feed, error) = (answer.key, answer.error)
         guard !Task.isCancelled else { return }
-        guard let result else {
+        guard let result = answer.result else {
           errors.insert("\(model.server(feed.machine)?.name ?? "Machine") · \(error ?? "Couldn’t load pull requests.")")
           if !more { next += entries.filter { $0.id.server == feed.machine } }
           continue
@@ -358,6 +359,13 @@ struct ListPage: View {
       }
     }
   }
+}
+
+/// What one of several calls at once came back with. Never a tuple: see AGENTS.md.
+struct Answer<Key: Sendable>: Sendable {
+  let key: Key
+  var result: JSON?
+  var error: String?
 }
 
 private struct RequestRow: View {

@@ -7,6 +7,11 @@ package enum BrowserFeature: FeatureModule {
   package static func add(to app: inout Extensions) {
     app.panel(.browser) { BrowserPanel(panel: $0) }
     app.commands += Actions.commands
+    app.settingsEntries += [
+      ("Open web links in", "default browser panel"), ("Search with", "address field engine duckduckgo google"),
+      ("New tab size", "viewport device phone"), ("New tab zoom", ""), ("New tab appearance", "dark light"),
+      ("Clear website data", "cookies sign-ins cache history recent pages"),
+    ].map { SettingsEntry(id: "browser " + $0.0, title: $0.0, pane: "browser", section: "Browser", terms: $0.1) }
     app.settings.append(SettingsPane("browser", title: "Browser", symbol: "globe", order: 60) { BrowserSettingsPane() })
     app.linkHandlers.append(Links.handle)
     app.overlay { PanelWatcher() }

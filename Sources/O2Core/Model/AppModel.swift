@@ -27,6 +27,8 @@ import T3Kit
   private var past: [Destination] = []
   private var future: [Destination] = []
   private var isTravelling = false
+  /// What is searched for in Settings.
+  package var settingsQuery = ""
   package private(set) var openThread: ThreadModel?
   private var isVisiting = false
   /// Recently opened threads, so going back to one shows it at once while it refreshes.
@@ -205,6 +207,18 @@ import T3Kit
       return
     }
   }
+
+  /// Settings and the pages lie in front of the thread. This leads back to it.
+  package func leavePage() {
+    guard destination?.isPage == true else { return }
+    destination = past.last { place in
+      if case .thread(let ref) = place { return server(ref.server)?.shell.threads[ref.id] != nil }
+      return !place.isPage
+    }
+  }
+
+  /// Opens a page, or leads back to the thread when it is open already.
+  package func toggle(page: Destination) { if destination == page { leavePage() } else { destination = page } }
 
   package func newThread() {
     destination = .newThread(selectedThread?.projectRef ?? projectFilter ?? projects.first?.ref)

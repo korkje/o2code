@@ -78,7 +78,6 @@ struct UsagePage: View {
         for server in servers { group.addTask { await store.refreshLimits(server, fresh: false) } }
       }
     }
-    .onExitCommand { model.goBack() }
     .sheet(item: $store.sheet) { sheet in
       switch sheet {
       case .model(let key): ModelSheet(id: key).environment(model)

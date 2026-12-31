@@ -49,6 +49,7 @@ The look does not come from T3. Use what macOS 26 gives: system controls, `Form`
 ## Code
 
 - Swift 6.4, macOS 26, SwiftUI in an AppKit window. App targets run on the main actor unless marked otherwise; move heavy work off it with `@concurrent`.
+- A child of a task group returns a struct or one value, never a tuple. The optimiser in Swift 6.4 can lose a tuple's contents when the call in it throws, and the app then crashes somewhere else, in release builds only. `dev/lint.sh` looks for it.
 - Two spaces. Short names, small types, no layers, protocols or options for later. A comment says why, in one plain sentence. Read a neighbouring file first and match it.
 - `package` for what another module needs, nothing else.
 - Unknown values from a newer server never crash and never hide the rest of a list.

@@ -175,6 +175,7 @@ struct Studio {
         "| running", thread?.detail.activeRun != nil, "| draft", model.draft.debugDescription, "| problem", model.problem ?? "none", "| last", last)
     case "this-mac": do { try await model.connectThisMac() } catch { print("connecting failed:", error.localizedDescription) }
     case "settings": model.destination = .settings
+    case "leave": model.leavePage()
     case "shelf": ThreadSummary.Shelf(rawValue: value).map(model.toggle)
     case "settle":
       if let thread = model.servers.flatMap(\.shell.threads.values).first(where: { !$0.isSettled && $0.title.localizedStandardContains(value) }) {

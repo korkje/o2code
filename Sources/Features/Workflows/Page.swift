@@ -48,7 +48,6 @@ struct WorkflowsPage: View {
     } message: { _ in
       Text("Its agents stop and the run cannot be resumed.")
     }
-    .onExitCommand { model.goBack() }
   }
 
   // MARK: Header

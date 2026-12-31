@@ -6,6 +6,14 @@ package enum Destination: Hashable {
   case newThread(Ref?)
   case settings
   case page(Page)
+
+  /// Settings and pages, which a person visits and then leaves for the thread again.
+  package var isPage: Bool {
+    switch self {
+    case .settings, .page: true
+    case .thread, .newThread: false
+    }
+  }
 }
 
 /// Parts of T3 Code that fill the main area.

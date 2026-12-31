@@ -2,15 +2,7 @@ import Foundation
 import O2Core
 import SwiftUI
 
-/// One thing the search can find.
-struct Entry: Identifiable {
-  /// The setting's path, which its row also has, so a result can bring it into view.
-  let id: String
-  let title: String
-  let pane: String
-  let section: String
-  var terms = ""
-}
+typealias Entry = SettingsEntry
 
 /// T3's search over every setting (settingsSearch.ts).
 enum Search {
@@ -70,8 +62,6 @@ enum Search {
       ("backgroundActivity", "Background activity", "battery performance git fetch"),
       ("telemetryTier", "Telemetry", "privacy usage data analytics"), ("agentFeedback.mode", "Agent feedback", "privacy report"),
     ])
-    all += pane("connections", "Machines", [("", "Machines", "connect pair server environment")])
-    all += pane("notifications", "Notifications", [("", "Notifications", "alerts sound badge")])
     all += pane("threads", "Threads", [
       ("snoozePresets", "Snooze options", "later tomorrow menu"), ("snoozeLimitedThreads", "Snooze until limits reset", "usage limit"),
       ("autoResumeLimitedThreads", "Resume after usage limits", "continue"), ("sidebarAutoSettleOnMerge", "Auto-settle merged threads", "pull request"),
@@ -131,14 +121,17 @@ enum Search {
   }()
 }
 
-/// What the search found, in place of the pane.
+/// What the search found, in place of the panes.
 struct Results: View {
   @Environment(AppModel.self) private var model
 
   var body: some View {
-    let found = Search.results(Store.shared.query, in: Search.entries)
+    let all = Search.entries + Extensions.app.settingsEntries
+    // The many shortcuts come after the settings, or they would bury them.
+    let found = Search.results(model.settingsQuery, in: all.filter { !$0.id.hasPrefix("command ") })
+      + Search.results(model.settingsQuery, in: all.filter { $0.id.hasPrefix("command ") })
     if found.isEmpty {
-      ContentUnavailableView.search(text: Store.shared.query).frame(maxHeight: .infinity)
+      ContentUnavailableView.search(text: model.settingsQuery).frame(maxHeight: .infinity)
     } else {
       List(found) { entry in
         Button {
@@ -154,8 +147,9 @@ struct Results: View {
 
   private func open(_ entry: Entry) {
     let store = Store.shared
-    store.query = ""
-    store.found = entry.id.hasPrefix("command ") ? nil : entry.id
+    model.settingsQuery = ""
+    // Other parts' panes are short and don't look for what was found.
+    store.found = Search.entries.contains { $0.id == entry.id } && !entry.id.hasPrefix("command ") ? entry.id : nil
     if entry.id.hasPrefix("command ") { store.keyQuery = String(entry.id.dropFirst("command ".count)) }
     model.settingsPane = entry.pane
   }

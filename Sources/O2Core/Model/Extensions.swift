@@ -19,6 +19,10 @@ package struct Extensions {
   package var composer: ((Bool) -> AnyView)?
   package var detailRows: [DetailRow] = []
   package var settings: [SettingsPane] = []
+  /// What the search in Settings finds, besides the panes themselves.
+  package var settingsEntries: [SettingsEntry] = []
+  /// Shows what the search in Settings found.
+  package var settingsSearch: (() -> AnyView)?
   package var commands: [AppCommand] = []
   /// Views that are always there without taking room, for sheets, overlays and background work.
   package var overlays: [() -> AnyView] = []
@@ -83,6 +87,24 @@ package struct SettingsPane: Identifiable {
     self.symbol = symbol
     self.order = order
     self.view = { AnyView(view()) }
+  }
+}
+
+/// One thing the search in Settings can find.
+nonisolated package struct SettingsEntry: Identifiable, Sendable {
+  /// The setting's path, which its row also has, so a result can bring it into view.
+  package let id: String
+  package let title: String
+  package let pane: String
+  package let section: String
+  package let terms: String
+
+  package init(id: String, title: String, pane: String, section: String, terms: String = "") {
+    self.id = id
+    self.title = title
+    self.pane = pane
+    self.section = section
+    self.terms = terms
   }
 }
 

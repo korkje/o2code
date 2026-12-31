@@ -83,14 +83,15 @@ enum Editor: Identifiable {
       var methods = ["activity", "reviewGuide", "linkedThreads"]
       if permissions.host.has("stacks") { methods.append("stack") }
       if let settings = try? await connection.call("server.getSettings") { guidesEnabled = settings.has("reviewGuidesEnabled") }
-      await withTaskGroup(of: (String, JSON, String?).self) { group in
+      await withTaskGroup(of: Answer<String>.self) { group in
         for method in methods {
           group.addTask { [ref] in
-            do { return (method, try await connection.call("pullRequests." + method, ref.input, limit: .seconds(60)), nil) }
-            catch { return (method, .null, explain(error)) }
+            do { return Answer(key: method, result: try await connection.call("pullRequests." + method, ref.input, limit: .seconds(60))) }
+            catch { return Answer(key: method, error: explain(error)) }
           }
         }
-        for await (method, result, error) in group {
+        for await answer in group {
+          let (method, result, error) = (answer.key, answer.result ?? .null, answer.error)
           if Task.isCancelled { return }
           if let error, method != "activity" { extraErrors.append(error); continue }
           switch method {

@@ -7,6 +7,10 @@ import T3Kit
 enum BuiltIn: FeatureModule {
   static func add(to app: inout Extensions) {
     app.settings.append(SettingsPane("connections", title: "Machines", symbol: "desktopcomputer", order: 10) { MachinesPane() })
+    app.settingsEntries += [
+      SettingsEntry(id: "connections", title: "Machines", pane: "connections", section: "Machines", terms: "connect pair server environment add remove"),
+      SettingsEntry(id: "notifications", title: "Notifications", pane: "notifications", section: "Notifications", terms: "alerts sound badge"),
+    ]
     app.settings.append(SettingsPane("notifications", title: "Notifications", symbol: "bell", order: 20) { NoticesPane() })
     app.commands += file + edit + view + thread + go
     app.panels[.thread] = { panel in AnyView(SidePanel(threadId: panel.value)) }
@@ -70,7 +74,7 @@ enum BuiltIn: FeatureModule {
     AppCommand("thread.previous", "Previous Thread", symbol: "arrow.up", menu: .go, group: 1, shortcut: .init("[", [.command, .shift])) { $0.step(-1) },
     AppCommand("usage.open", "Usage", symbol: Page.usage.symbol, menu: .go, group: 2, shortcut: .init("u")) { model in
       // As in T3, the same shortcut leads back to where the person was.
-      if model.destination == .page(.usage), model.canGoBack { model.goBack() } else { model.destination = .page(.usage) }
+      model.toggle(page: .page(.usage))
     },
   ] + (1...9).map { number in
     AppCommand("thread.jump.\(number)", "Thread \(number)", shortcut: .init("\(number)")) { $0.jump(to: number) }

@@ -47,13 +47,15 @@ private struct DetailArea: View {
       switch model.destination {
       case .thread: if let thread = model.openThread { ThreadView(thread: thread).id(thread.id) }
       case .newThread(let project): NewThreadView(project: project)
-      case .settings: SettingsView()
-      case .page(let page): if let view = Extensions.app.pages[page] { view() } else { NotBuiltYet(page.title, symbol: page.symbol) }
+      case .settings: SettingsView().onExitCommand { model.leavePage() }
+      case .page(let page):
+        Group { if let view = Extensions.app.pages[page] { view() } else { NotBuiltYet(page.title, symbol: page.symbol) } }
+          .onExitCommand { model.leavePage() }
       case nil:
         ContentUnavailableView("No Thread Selected", systemImage: "bubble.left.and.bubble.right")
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
-      if model.showsTerminal {
+      if model.showsTerminal, !isPage {
         Divider()
         if let terminal = Extensions.app.terminal { terminal() } else { NotBuiltYet("Terminal", symbol: "terminal").frame(height: 240) }
       }
@@ -65,15 +67,20 @@ private struct DetailArea: View {
     .navigationSubtitle(subtitle)
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
-        Toggle("Details", systemImage: "list.bullet.rectangle", isOn: $model.detailsAreOpen).help("Show or hide details")
-          .popover(isPresented: $model.dropsDetails, arrowEdge: .bottom) {
-            if let thread = model.selectedThread { DetailsCard(thread: thread, isDropped: true).frame(width: Column.card) }
-          }
-        Toggle("Terminal", systemImage: "rectangle.bottomthird.inset.filled", isOn: $model.showsTerminal).help("Show or hide the terminal")
+        if !isPage {
+          Toggle("Details", systemImage: "list.bullet.rectangle", isOn: $model.detailsAreOpen).help("Show or hide details")
+            .popover(isPresented: $model.dropsDetails, arrowEdge: .bottom) {
+              if let thread = model.selectedThread { DetailsCard(thread: thread, isDropped: true).frame(width: Column.card) }
+            }
+          Toggle("Terminal", systemImage: "rectangle.bottomthird.inset.filled", isOn: $model.showsTerminal).help("Show or hide the terminal")
+        }
         Toggle("Inspector", systemImage: "sidebar.right", isOn: $model.showsInspector).help("Show or hide the inspector")
       }
     }
   }
+
+  /// Pages have no details and no terminal of their own.
+  private var isPage: Bool { model.destination?.isPage == true }
 
   private var title: String {
     switch model.destination {

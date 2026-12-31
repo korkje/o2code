@@ -4,6 +4,7 @@ import SwiftUI
 /// The settings panes, other than Machines and Notifications.
 package enum PreferencesFeature: FeatureModule {
   package static func add(to app: inout Extensions) {
+    app.settingsSearch = { AnyView(Results()) }
     app.settings += [
       SettingsPane("general", title: "General", symbol: "gearshape", order: 5) { GeneralPane() },
       SettingsPane("threads", title: "Threads", symbol: "list.bullet", order: 30) { ThreadsPane() },

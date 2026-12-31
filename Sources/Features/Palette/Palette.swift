@@ -167,14 +167,15 @@ struct Group: Identifiable {
     isSearching = true
     defer { isSearching = false }
     let asked = model.servers.compactMap { server in server.connection.map { (server.id, $0) } }
-    let found = await withTaskGroup(of: (String, JSON?).self) { group in
+    let found = await withTaskGroup(of: [Found].self) { group in
       for (id, connection) in asked {
         group.addTask {
-          (id, try? await connection.call("orchestration.searchThreads", ["query": .string(String(term.prefix(200))), "limit": 20]))
+          let reply = try? await connection.call("orchestration.searchThreads", ["query": .string(String(term.prefix(200))), "limit": 20])
+          return await Self.read(reply, server: id)
         }
       }
       var found: [Found] = []
-      for await (id, reply) in group { found += Self.read(reply, server: id) }
+      for await part in group { found += part }
       return found
     }
     if !Task.isCancelled { messages = found.sorted { $0.quality > $1.quality } }
