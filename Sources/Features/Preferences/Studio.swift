@@ -6,7 +6,7 @@ extension PreferencesFeature {
   /// Steps for dev/studio.sh. They go the same way as the controls do.
   static func addStudioSteps(to app: inout Extensions) {
     app.studioSteps["settings-search"] = { value, _, model in model.settingsQuery = value }
-    app.studioSteps["settings-find"] = { value, _, _ in Store.shared.found = value }
+    app.studioSteps["settings-find"] = { value, _, model in model.foundSetting = value }
     app.studioSteps["settings-scope"] = { value, _, model in Store.shared.scope = model.servers.first { $0.name == value }?.id }
     app.studioSteps["settings-project"] = { value, _, model in
       Store.shared.project = model.servers.flatMap(\.shell.projects).first { $0.title == value }?.id

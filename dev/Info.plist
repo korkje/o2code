@@ -41,7 +41,7 @@
   <key>NSCameraUsageDescription</key><string>A page in the browser panel wants to use the camera.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>For turning what you say into text in the message box. It stays on this Mac.</string>
-  <key>NSMicrophoneUsageDescription</key><string>A page in the browser panel wants to use the microphone.</string>
+  <key>NSMicrophoneUsageDescription</key><string>For dictation into the message box, and for pages in the browser panel that ask for it.</string>
   <key>NSLocalNetworkUsageDescription</key><string>O2 Code connects to T3 Code servers on your network.</string>
 </dict>
 </plist>

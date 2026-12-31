@@ -12,7 +12,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Richer messages | ✅ Pictures, copy buttons, find in thread, syntax colours, file links that open here, a map of the thread. Left: video, Mermaid, math | 🔨 |
 | Turn details | Plan card with Implement, task list, subagents and their timelines, file reads and searches, errors and limits with Resume | ✅ |
 | Rewind and fork | Edit an earlier message, revert files, fork from a response, side chats | ✅ |
-| Message box | Files and images, `/` commands, `$` skills, `@` files, threads, projects and models, `#` pull requests, quotes, prompt history, stash, edit what is queued, follow-up setting | ✅ |
+| Message box | Files and images, `/` commands, `$` skills, `@` files, threads, projects and models, `#` pull requests, quotes, prompt history, stash, edit what is queued, follow-up setting. Left: `/secret` | ✅ |
 | Models | Picker with search, favourites, options, limits; several models at once | ✅ |
 | Start of a thread | Machine, base branch, earlier worktree, no project, in the background | ✅ |
 
@@ -51,7 +51,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Agents | Sign-in, install and update, accounts, custom models | ✅ |
 | MCP servers, skills, secrets | Lists, sign-in, requests in a thread | ✅ |
 | Handoff | Move a thread to another machine | ⬜ |
-| Voice | Dictation, read aloud, with Apple's own speech first | ⬜ |
+| Voice | Dictation and read aloud with Apple's own speech, a dictionary, clean-up by an agent. Speech from the cloud or a server stays in T3 Code | ✅ |
 | Visual replies and MCP apps | Pages an agent shows inside a thread | ⬜ |
 | Keeping up with T3 | A report of what changed between two T3 versions, our calls and the app run against the new server, a line under Machines when a server is newer than what is tested | ✅ |
 | A signed app that updates itself | Developer ID, notarised, sign-in kept in the Keychain | ⬜ |

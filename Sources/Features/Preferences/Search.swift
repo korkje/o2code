@@ -161,8 +161,7 @@ struct Results: View {
   private func open(_ entry: Entry) {
     let store = Store.shared
     model.settingsQuery = ""
-    // Other parts' panes are short and don't look for what was found.
-    store.found = Search.entries.contains { $0.id == entry.id } && !entry.id.hasPrefix("command ") ? entry.id : nil
+    model.foundSetting = entry.id.hasPrefix("command ") ? nil : entry.id
     if entry.id.hasPrefix("command ") { store.keyQuery = String(entry.id.dropFirst("command ".count)) }
     model.settingsPane = entry.pane
   }

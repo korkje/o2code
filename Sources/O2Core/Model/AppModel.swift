@@ -55,6 +55,8 @@ import T3Kit
   }
   /// The settings pane in view, by id.
   package var settingsPane: String?
+  /// The setting a search asked for, until its pane has brought it into view.
+  package var foundSetting: String?
   package var search = ""
   /// Show the threads of one server or one project only.
   package var serverFilter: Server.ID?

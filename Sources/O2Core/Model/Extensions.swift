@@ -38,6 +38,10 @@ package struct Extensions {
   package var attachFile: ((URL, AppModel) -> Void)?
   /// Buttons in the message box, before the one that sends.
   package var composerButtons: [() -> AnyView] = []
+  /// Runs before a message goes, for parts that still have something to add to it.
+  package var beforeSend: [(AppModel) async -> Void] = []
+  /// The text view of the message box in front. Writing through it keeps the caret and undo.
+  package var messageField: ((AppModel) -> NSTextView?)?
   /// The link of what is open in front of the thread, for Copy Link.
   package var openLinks: [(AppModel) -> String?] = []
   /// Opens a link from a message when it returns true. The first one that does wins.

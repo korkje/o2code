@@ -48,6 +48,8 @@ extension AppModel {
   var offsets: [String: Int] = [:]
   var fresh = false
   var sending = false
+  /// Something, such as dictation, still has words for the message that is about to go.
+  @ObservationIgnored private var isWaitingToSend = false
   var branch: String?
   var worktree: String?
   var currentBranch: String?
@@ -645,7 +647,11 @@ extension AppModel {
   func send(_ model: AppModel, alternate: Bool = false, newAfter: Bool = false) async {
     guard model.composerKey == key else { return }
     if editing != nil { return await saveEdit(model) }
-    guard canSend(model), let server = model.server else { return }
+    guard canSend(model), !isWaitingToSend else { return }
+    isWaitingToSend = true
+    for wait in Extensions.app.beforeSend { await wait(model) }
+    isWaitingToSend = false
+    guard model.composerKey == key, canSend(model), let server = model.server else { return }
     let destination = model.destination
     let running = model.openThread?.detail.activeRun != nil
     let contexts = model.contexts + files.compactMap(\.context)

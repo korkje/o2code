@@ -10,6 +10,7 @@ package enum ComposerFeature: FeatureModule {
     studio(&app)
     app.attachFile = { url, model in Draft.current(model).attach(url, model: model) }
     app.composer = { AnyView(ComposerView(isRunning: $0)) }
+    app.messageField = { model in Draft.current(model).field }
     app.studioSteps["type"] = { value, window, _ in
       window.contentView?.first(PromptTextView.self)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
     }

@@ -11,8 +11,6 @@ import T3Kit
   var scope: Server.ID?
   /// The project the Projects pane shows.
   var project: String?
-  /// The setting a search result asked for, so its pane can bring it into view.
-  var found: String?
   var failure: String?
   var keyQuery = ""
   /// The shortcut being changed, while its sheet is up.

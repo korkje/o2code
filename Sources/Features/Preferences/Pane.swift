@@ -92,21 +92,22 @@ struct Pane<Content: View>: View {
 
 /// A grouped form that brings the setting a search asked for into view.
 struct Page<Content: View>: View {
+  @Environment(AppModel.self) private var model
   @ViewBuilder let content: () -> Content
 
   var body: some View {
     ScrollViewReader { scroll in
       Form(content: content)
         .formStyle(.grouped).scrollContentBackground(.hidden)
-        .task(id: Store.shared.found) {
-          guard let found = Store.shared.found else { return }
+        .task(id: model.foundSetting) {
+          guard let found = model.foundSetting else { return }
           try? await Task.sleep(for: .milliseconds(100))
           if let section = Search.sections.first(where: { $0.value.contains(found) })?.key {
             scroll.scrollTo("section " + section, anchor: .top)
             try? await Task.sleep(for: .milliseconds(200))
           }
           scroll.scrollTo(found, anchor: .center)
-          Store.shared.found = nil
+          model.foundSetting = nil
         }
     }
   }
