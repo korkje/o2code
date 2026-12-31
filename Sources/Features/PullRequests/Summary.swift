@@ -19,6 +19,7 @@ struct Summary: View {
           Text(data["changedFiles"]?.int == 1 ? "1 file" : "\(data["changedFiles"]?.int ?? 0) files").foregroundStyle(.secondary)
         }
         Text("\(data.text("headBranch")) → \(data.text("baseBranch"))").font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+        breakdown
         if !review.stack.items("layers").isEmpty {
           DisclosureGroup("Stack · \(review.stack.items("layers").count) layers") {
             ForEach(review.stack.items("layers"), id: \.self) { layer in
@@ -61,6 +62,22 @@ struct Summary: View {
     }
   }
 
+  @ViewBuilder private var breakdown: some View {
+    let kinds = FileKind.rows(review.breakdown)
+    if !kinds.isEmpty {
+      Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 2) {
+        ForEach(kinds, id: \.name) { kind in
+          GridRow {
+            Text(kind.name).foregroundStyle(.secondary).gridColumnAlignment(.leading)
+            Text("+\(kind.added)").foregroundStyle(.green)
+            Text("−\(kind.removed)").foregroundStyle(.red)
+          }.accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(kind.name): \(kind.added) additions, \(kind.removed) deletions")
+        }
+      }.font(.callout).monospacedDigit()
+    }
+  }
+
   @ViewBuilder private var metadata: some View {
     let reviewers = Activity.reviewers(activity: review.activity, requested: review.activity["reviewers"]?.array ?? data.items("reviewers"))
     VStack(alignment: .leading, spacing: 4) {
@@ -88,20 +105,13 @@ struct Summary: View {
         HStack {
           Label("Conflicts with the base branch", systemImage: "exclamationmark.triangle")
           Spacer()
-          fix { review.hand(.conflicts, model: model) }
+          FixButton { review.hand(.conflicts, model: model) }
         }
       }
       if data.text("baseComparison") == "behind" { Label("Behind \(data.text("baseBranch"))", systemImage: "arrow.triangle.branch") }
       if data.has("autoMergeEnabled") { Text("Auto-merge enabled") }
       if let queue = data["mergeQueue"] { Text("Merge queue · \(queue.text("state").human)") }
     }
-  }
-
-  /// Hands one finding to an agent: here beside a thread, else in a new one.
-  private func fix(_ run: @escaping () -> Void) -> some View {
-    let beside = if case .thread = model.destination { true } else { false }
-    return Button("Fix", systemImage: "hammer", action: run).buttonStyle(.borderless).disabled(review.preparing)
-      .help(beside ? "Fix in This Thread" : "Fix in a New Thread")
   }
 
   @ViewBuilder private var checks: some View {
@@ -119,9 +129,23 @@ struct Summary: View {
           if let note = check["description"]?.string, !note.isEmpty { Text(note).font(.callout).textSelection(.enabled) }
         }
         Spacer()
-        if Finding.fails(check) { fix { review.hand(.finding(.check(check)), model: model) } }
+        if Finding.fails(check) { FixButton { review.hand(.finding(.check(check)), model: model) } }
         if let url = check.webURL { Link("Logs", destination: url) }
       }
+    }
+  }
+}
+
+/// The split of the changed lines by what kind of file they are in (ChangeBreakdownGrid).
+nonisolated struct FileKind: Equatable {
+  let name: String
+  let added: Int
+  let removed: Int
+
+  static func rows(_ breakdown: JSON) -> [FileKind] {
+    ["code", "tests", "mocks", "generated", "docs"].compactMap { key in
+      let added = breakdown[key]?["additions"]?.int ?? 0, removed = breakdown[key]?["deletions"]?.int ?? 0
+      return added == 0 && removed == 0 ? nil : FileKind(name: key.capitalized, added: added, removed: removed)
     }
   }
 }

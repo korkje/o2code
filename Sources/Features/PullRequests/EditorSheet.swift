@@ -16,6 +16,8 @@ struct EditorSheet: View {
   @State private var loading = false
   @State private var truncated = false
   @State private var confirm = false
+  /// Closing or reopening, asked for together with the comment.
+  @State private var then: String?
   @State private var retry = 0
   @State private var head: JSON?
   @State private var original: JSON = .null
@@ -55,11 +57,18 @@ struct EditorSheet: View {
         if choosing { Button("Retry") { retry += 1 } }
       }
       HStack {
+        if let followUp {
+          Button(followUp == "close" ? "Close with Comment" : "Reopen with Comment") {
+            then = followUp
+            confirm = true
+          }.disabled(!valid)
+        }
         if busy || loading { ProgressView().controlSize(.small) }
         Spacer()
         Button(choosing ? "Done" : "Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
         if !choosing {
-          Button(actionTitle) {
+          Button(then == nil ? actionTitle : editor.id) {
+            then = nil
             if case .rewrite = editor { submit() } else { confirm = true }
           }.keyboardShortcut(.defaultAction).disabled(!valid)
         }
@@ -82,8 +91,16 @@ struct EditorSheet: View {
       }
   }
 
-  private var actionTitle: String {
+  private var followUp: String? {
     switch editor {
+    case .comment, .quote: review.permissions.commentFollowUp
+    default: nil
+    }
+  }
+
+  private var actionTitle: String {
+    if let then { return then == "close" ? "Close with Comment" : "Reopen with Comment" }
+    return switch editor {
     case .review: verdict == "comment" ? "Submit Review" : verdict.human
     case .edit: "Save Changes"
     case .rewrite: "Save Changes"
@@ -170,8 +187,20 @@ struct EditorSheet: View {
     case .review:
       guard head == review.data["headSha"] else { problem = "Load new commits before submitting."; return }
       send(.review(verdict, message, review.drafts))
-    case .quote, .comment: send(.comment(message))
+    case .quote, .comment:
+      if let then { close(with: then) } else { send(.comment(message)) }
     default: break
+    }
+  }
+
+  private func close(with action: String) {
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        review.refusal = try await Change.comment(message, then: action) { try await review.send($0) }
+        dismiss()
+      } catch { problem = explain(error) }
     }
   }
 

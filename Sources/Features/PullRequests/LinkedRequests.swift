@@ -1,3 +1,4 @@
+import AppKit
 import O2Core
 import SwiftUI
 import T3Kit
@@ -135,7 +136,14 @@ private struct LinkedRow: View {
       }
       if let refusal { Text(refusal).font(.caption).textSelection(.enabled) }
     }
-    .task(id: [stale, changes, connection == nil ? 0 : 1]) { await read() }
+    .task(id: [stale, changes, connection == nil ? 0 : 1]) {
+      await read()
+      // The task ends with the card, and the loop when nothing is running.
+      while Checks.running(detail) {
+        do { try await Task.sleep(for: Checks.wait) } catch { return }
+        if Self.onScreen { await readChecks() }
+      }
+    }
     .confirmationDialog("Merge pull request?", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                         titleVisibility: .visible, presenting: confirming) { method in
       Button("Merge") { act("merge", method: method, head: head) }
@@ -164,8 +172,20 @@ private struct LinkedRow: View {
 
   private func read() async {
     guard let connection, !["merged", "closed"].contains(snapshot.text("state")) || changes > 0 else { return }
-    guard let found = try? await connection.call("pullRequests.detail", ref.input, limit: .seconds(60)), !Task.isCancelled else { return }
-    detail = found.laid(under: PullRequestsFeature.fakes["detail"] ?? .null)
+    guard let found = try? await PullRequestsFeature.read("detail", ref.input, from: connection), !Task.isCancelled else { return }
+    detail = found
+  }
+
+  private static var onScreen: Bool {
+    !NSApp.isHidden && NSApp.windows.contains { $0.isVisible && !$0.isMiniaturized }
+  }
+
+  /// The checks alone where the server can tell them, which costs the host far less.
+  private func readChecks() async {
+    guard model.server(ref.server)?.capabilities["pullRequestChecks"]?.bool == true else { return await read() }
+    guard let connection, let found = try? await PullRequestsFeature.read("checks", ref.input, from: connection), !Task.isCancelled
+    else { return }
+    detail = Checks.resolve(detail, with: found, newer: true)
   }
 
   private func askToMerge() {
@@ -176,7 +196,7 @@ private struct LinkedRow: View {
       defer { busy = false }
       do {
         let access = Permissions(detail: detail)
-        let stack = access.host.has("stackActions") ? try await connection.call("pullRequests.stack", ref.input, limit: .seconds(60)) : .null
+        let stack = access.host.has("stackActions") ? try await PullRequestsFeature.read("stack", ref.input, from: connection) : .null
         if let reason = Merge.refusal(detail, stack: stack) { refusal = reason; return }
         let settings = try? await connection.call("server.getSettings")
         refusal = nil

@@ -1,4 +1,5 @@
 import Foundation
+import O2Core
 import T3Kit
 
 nonisolated struct Patch: Identifiable {
@@ -24,6 +25,26 @@ nonisolated struct Patch: Identifiable {
       }
     }
   }
+
+  /// The syntax colours of each line, counted from after its sign. Within a hunk each side carries what it
+  /// leaves open, such as a comment, on to its own next line.
+  func colors() -> [[Syntax.Token]] {
+    guard let language = Syntax.Language.of(path: path) else { return [] }
+    var old = Syntax.State(), new = Syntax.State()
+    return lines.map { line in
+      guard line.before != nil || line.after != nil else {
+        if line.text.hasPrefix("@@") { (old, new) = (Syntax.State(), Syntax.State()) }
+        return []
+      }
+      let code = String(line.text.dropFirst())
+      if line.after == nil { return Syntax.tokens(code, language, state: &old) }
+      if line.before != nil { _ = Syntax.tokens(code, language, state: &old) }
+      return Syntax.tokens(code, language, state: &new)
+    }
+  }
+
+  /// Away from the main thread, so a long file shows at once and gets its colours after.
+  @concurrent static func paint(_ file: Patch) async -> [[Syntax.Token]] { file.colors() }
 
   func draft(_ index: Int) -> JSON? { draft(index...index, range: false) }
 

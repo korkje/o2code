@@ -72,16 +72,35 @@ struct Writer: View {
         .onExitCommand(perform: cancel)
       if text.utf16.count > 65536 { Text("Shorten the text to 65,536 characters.").font(.callout) }
       if let problem { Text(problem).font(.callout).textSelection(.enabled) }
-      HStack {
-        if busy { ProgressView().controlSize(.small) }
-        Spacer()
-        Button("Cancel", action: cancel).disabled(busy)
-        if let second { Button(second.title, action: second.run).disabled(!valid) }
-        // Only the field being typed in answers ⌘↩, so two open ones never both do.
-        Button(action, action: send).buttonStyle(.borderedProminent).disabled(!valid).help("\(action) (⌘↩)")
-          .keyboardShortcut(typing ? KeyboardShortcut(.return, modifiers: .command) : nil)
-      }.controlSize(.small)
+      // Stacked where the card is narrow, as beside its other side of the diff.
+      ViewThatFits(in: .horizontal) {
+        HStack {
+          if busy { ProgressView().controlSize(.small) }
+          Spacer()
+          cancelButton
+          secondButton
+          sendButton
+        }
+        VStack(alignment: .trailing) {
+          if busy { ProgressView().controlSize(.small) }
+          sendButton
+          secondButton
+          cancelButton
+        }.frame(maxWidth: .infinity, alignment: .trailing)
+      }.controlSize(.small).lineLimit(1)
     }.onAppear { typing = true }
+  }
+
+  private var cancelButton: some View { Button("Cancel", action: cancel).disabled(busy) }
+
+  @ViewBuilder private var secondButton: some View {
+    if let second { Button(second.title, action: second.run).disabled(!valid) }
+  }
+
+  private var sendButton: some View {
+    // Only the field being typed in answers ⌘↩, so two open ones never both do.
+    Button(action, action: send).buttonStyle(.borderedProminent).disabled(!valid).help("\(action) (⌘↩)")
+      .keyboardShortcut(typing ? KeyboardShortcut(.return, modifiers: .command) : nil)
   }
 
   private func send() {
@@ -197,7 +216,6 @@ struct Conversation: View {
   }
 
   @ViewBuilder private var conversation: some View {
-    let access = review.permissions
     ForEach(thread.items("comments") + more, id: \.self) { item in
       Comment(item: item).padding(.leading, item == thread.items("comments").first ? 0 : 16)
     }
@@ -215,14 +233,23 @@ struct Conversation: View {
         },
         cancel: { review.replies[id] = nil })
     }
-    HStack(spacing: 14) {
+    // Icons alone where there is no room for the words.
+    ViewThatFits(in: .horizontal) {
+      actions
+      actions.labelStyle(.iconOnly)
+    }.buttonStyle(.borderless).font(.callout).lineLimit(1)
+  }
+
+  private var actions: some View {
+    let access = review.permissions
+    return HStack(spacing: 14) {
       if access.canReply && review.replies[id] == nil {
-        Button("Reply…", systemImage: "arrowshape.turn.up.left") { review.replies[id] = "" }
+        Button("Reply…", systemImage: "arrowshape.turn.up.left") { review.replies[id] = "" }.help("Reply")
       }
       Button(isBeside ? "Fix" : "Fix in a Thread", systemImage: "hammer") { review.hand(.finding(.thread(whole)), model: model) }
-        .disabled(review.preparing)
+        .disabled(review.preparing).help(isBeside ? "Fix in This Thread" : "Fix in a New Thread")
       if isBeside {
-        Button("Add to Chat", systemImage: "plus.bubble") { review.addToChat(.thread(whole), model: model) }
+        Button("Add to Chat", systemImage: "plus.bubble") { review.addToChat(.thread(whole), model: model) }.help("Add to Chat")
       }
       Spacer(minLength: 0)
       if access.canResolve(thread) {
@@ -232,7 +259,7 @@ struct Conversation: View {
           review.perform(.resolve(id, !resolved))
         }.disabled(review.saving)
       }
-    }.buttonStyle(.borderless).font(.callout).lineLimit(1)
+    }
   }
 
   private var isBeside: Bool { if case .thread = model.destination { true } else { false } }

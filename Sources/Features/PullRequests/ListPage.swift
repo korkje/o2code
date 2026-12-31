@@ -205,11 +205,10 @@ struct ListPage: View {
     Task {
       defer { reading = nil }
       do {
-        let found = try await connection.call("pullRequests.detail", row.id.input, limit: .seconds(60))
-        let detail = found.laid(under: PullRequestsFeature.fakes["detail"] ?? .null)
+        let detail = try await PullRequestsFeature.read("detail", row.id.input, from: connection)
         let access = Permissions(detail: detail)
         let stack = access.host.has("stackActions")
-          ? try await connection.call("pullRequests.stack", row.id.input, limit: .seconds(60)) : .null
+          ? try await PullRequestsFeature.read("stack", row.id.input, from: connection) : .null
         if let reason = Merge.refusal(detail, stack: stack) { refusal = "\(row.id.label): \(reason)"; return }
         let settings = try? await connection.call("server.getSettings")
         let method = Merge.method(access.merges, project: settings.flatMap { Merge.projectDefault($0, project: row.id.project) },
@@ -324,8 +323,8 @@ struct ListPage: View {
       guard let connection = server.connection else { continue }
       for kind in ["authors", "labels"] {
         let input: JSON = ["kind": JSON(kind)]
-        guard let result = try? await connection.call(
-          "pullRequests.filterOptions", input.adding(["projectId": filters.project.isEmpty ? .null : JSON(filters.project)]), limit: .seconds(60))
+        guard let result = try? await PullRequestsFeature.read(
+          "filterOptions", input.adding(["projectId": filters.project.isEmpty ? .null : JSON(filters.project)]), from: connection)
         else { continue }
         found.authors.formUnion(result.items("authors").map { $0.text("login") })
         found.labels.formUnion(result.items("labels").map { $0.text("name") })
@@ -364,7 +363,7 @@ struct ListPage: View {
       for (feed, connection) in feeds {
         let payload = input.adding(["involvement": JSON(feed.role), "cursors": more ? cursors[feed] ?? .null : .null])
         group.addTask {
-          do { return Answer(key: feed, result: try await connection.call("pullRequests.list", payload, limit: .seconds(60))) }
+          do { return Answer(key: feed, result: try await PullRequestsFeature.read("list", payload, from: connection)) }
           catch { return Answer(key: feed, error: explain(error)) }
         }
       }
@@ -397,7 +396,7 @@ struct ListPage: View {
       for start in stride(from: 0, to: refs.count, by: 500) {
         let payload: JSON = ["refs": .array(Array(refs.dropFirst(start).prefix(500)))]
         guard !Task.isCancelled else { return }
-        guard let result = try? await connection.call("pullRequests.listStats", payload, limit: .seconds(60)) else { continue }
+        guard let result = try? await PullRequestsFeature.read("listStats", payload, from: connection) else { continue }
         guard !Task.isCancelled else { return }
         var stats = [Request: JSON]()
         for item in result.items("stats") { if let ref = Request(item, server: server.id) { stats[ref] = item } }

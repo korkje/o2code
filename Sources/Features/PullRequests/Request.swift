@@ -162,6 +162,19 @@ nonisolated enum Change {
   }
 }
 
+nonisolated extension Change {
+  /// Posts a comment and then closes or reopens (performCommentAction). A comment that fails is thrown
+  /// and nothing else happens. Once it is up, a refusal of the second step is returned instead, so that
+  /// nothing offers to post the comment again.
+  nonisolated(nonsending) static func comment(_ body: String, then action: String,
+                      send: (Change) async throws -> Void) async throws -> String? {
+    try await send(.comment(body))
+    do { try await send(.action(action)) }
+    catch { return Permissions.failure(action, explain(error)) }
+    return nil
+  }
+}
+
 nonisolated struct Permissions {
   let detail: JSON
   var host: JSON { detail["capabilities"] ?? .null }

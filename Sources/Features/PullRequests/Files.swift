@@ -7,6 +7,7 @@ struct Files: View {
   @Environment(AppModel.self) private var model
   @Environment(\.textHost) private var textHost
   @Environment(\.openURL) private var openURL
+  @AppStorage("pullRequests.splitDiff") private var split = false
   @State private var files = [Patch]()
   @State private var viewed = [String: String]()
   @State private var problem: String?
@@ -14,6 +15,8 @@ struct Files: View {
   @State private var loading = false
   @State private var truncated = false
   @State private var selection: ClosedRange<Int>?
+  /// The colours of the file on screen, which follow it.
+  @State private var painted: (file: UUID, colors: [[Syntax.Token]])?
   @State private var elsewhere = false
   @State private var pathRequest: String?
 
@@ -58,10 +61,15 @@ struct Files: View {
       }
     }
     .task(id: taskKey) { await load() }
+    .task(id: file?.id) {
+      guard let file else { return }
+      let colors = await Patch.paint(file)
+      if !Task.isCancelled { painted = (file.id, colors) }
+    }
     .task(id: review.revision) {
       guard canMark, let connection = review.connection else { return }
       do {
-        let result = try await connection.call("pullRequests.filesViewed", review.ref.input)
+        let result = try await PullRequestsFeature.read("filesViewed", review.ref.input, from: connection)
         try Task.checkCancellation()
         viewed = Dictionary(result.items("files").map { ($0.text("path"), $0.text("state")) }, uniquingKeysWith: { $1 })
       } catch { if !Task.isCancelled { review.refusal = explain(error) } }
@@ -69,10 +77,16 @@ struct Files: View {
     .onReceive(NotificationCenter.default.publisher(for: .stepConversation)) { event in
       if let direction = event.object as? Int { step(direction) }
     }
+    .onReceive(NotificationCenter.default.publisher(for: .requestErrand)) { event in
+      // A studio run can't press the toggle.
+      if event.object as? String == "split" { split.toggle() }
+    }
     .onReceive(NotificationCenter.default.publisher(for: .commentOnLines)) { event in
       // A studio run picks the lines, which a person selects by dragging.
       if let file, let lines = event.object as? ClosedRange<Int> { selection = lines; review.compose(file, lines) }
     }
+    // The other layout starts with nothing selected.
+    .onChange(of: split) { selection = nil }
     .onChange(of: stops.count, initial: true) { PullRequestsFeature.conversations = stops.count }
     .onDisappear { PullRequestsFeature.conversations = 0 }
   }
@@ -86,7 +100,8 @@ struct Files: View {
     for draft in drafted { if let rows = file.rows(ofDraft: draft) { marked.formUnion(rows) } }
     let host = textHost, open = openURL, review = review, model = model
     return PatchText(
-      file: file, marked: marked, slots: review.slots(file), jump: jump, selection: $selection,
+      file: file, marked: marked, colors: painted?.file == file.id ? painted?.colors ?? [] : [], slots: review.slots(file),
+      split: split, jump: jump, selection: $selection,
       card: { row in
         AnyView(LineNotes(file: file, row: row).environment(review).environment(model)
           .environment(\.textHost, host).environment(\.openURL, open))
@@ -193,6 +208,8 @@ struct Files: View {
             set: { review.perform(.viewed(file.path, $0)) }
           )).disabled(review.saving || review.newer).fixedSize()
         }
+        Toggle("Side by Side", systemImage: "rectangle.split.2x1", isOn: $split)
+          .toggleStyle(.button).labelStyle(.iconOnly).help("Side by Side")
         if canComment {
           Button("Comment on Line", systemImage: "text.bubble") {
             if let selection { review.compose(file, selection) }
@@ -220,7 +237,8 @@ struct Files: View {
     defer { if !Task.isCancelled { loading = false } }
     do {
       let input = review.ref.input.adding(["commit": JSON(review.commit), "path": JSON(pathRequest)])
-      let result = try await Patch.load(session: session, input: input)
+      let fakes = PullRequestsFeature.fakes
+      let result = fakes.has("offline") ? (Patch.parse(fakes.text("diff")), false) : try await Patch.load(session: session, input: input)
       try Task.checkCancellation()
       if let pathRequest {
         if let index = files.firstIndex(where: { $0.path == pathRequest }), let patch = result.0.first(where: { $0.path == pathRequest && !$0.omitted }) {

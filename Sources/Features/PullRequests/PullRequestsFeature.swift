@@ -17,7 +17,14 @@ package enum PullRequestsFeature: FeatureModule {
   /// How many conversations the diff on screen has, for the menu.
   static var conversations = 0
   /// Answers the studio lays over the server's, so what needs write access can be looked at without it.
+  /// With `offline` they are the only answers, and nothing is read from the host.
   static var fakes = JSON.null
+
+  static func read(_ method: String, _ input: JSON, from connection: Connection) async throws -> JSON {
+    let fake = fakes[method] ?? .null
+    if fakes.has("offline") { return fake.isNull ? [:] : fake }
+    return try await connection.call("pullRequests." + method, input, limit: .seconds(60)).laid(under: fake)
+  }
 
   private static func current(_ model: AppModel) -> Request? {
     if model.showsInspector, let panel = model.panels.selected, panel.kind == .pullRequest,

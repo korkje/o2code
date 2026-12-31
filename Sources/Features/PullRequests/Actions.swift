@@ -31,6 +31,9 @@ nonisolated extension Permissions {
     }
   }
 
+  /// What a comment can be sent together with.
+  var commentFollowUp: String? { can("close") ? "close" : can("reopen") ? "reopen" : nil }
+
   var actsOnStacks: Bool { host.has("stacks") && host.has("stackActions") }
 
   var checksState: String? {

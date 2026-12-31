@@ -30,6 +30,8 @@ enum Editor: Identifiable {
   var stack: JSON = .null
   var stackUnread = true
   var guide: JSON = .null
+  /// Changed lines by kind of file, where the server can tell them.
+  var breakdown: JSON = .null
   var linked: [JSON] = []
   var tab = Tab.summary
   var editor: Editor?
@@ -136,16 +138,16 @@ enum Editor: Identifiable {
     loading = true
     defer { if !Task.isCancelled { loading = false } }
     do {
-      let detail = try await connection.call("pullRequests.detail", ref.input, limit: .seconds(60))
+      let detail = try await PullRequestsFeature.read("detail", ref.input, from: connection)
       try Task.checkCancellation()
       if let head = Self.saved[ref]?.head ?? data["headSha"], head != detail["headSha"] {
         newer = true
         if !data.isNull { return }
       }
-      data = detail.laid(under: PullRequestsFeature.fakes["detail"] ?? .null)
+      data = detail
       problem = nil
       extraErrors = []
-      var methods = ["activity", "reviewGuide", "linkedThreads"]
+      var methods = ["activity", "reviewGuide", "linkedThreads", "changeBreakdown"]
       if permissions.host.has("stacks") { methods.append("stack") }
       if let settings = try? await connection.call("server.getSettings") {
         guidesEnabled = settings.has("reviewGuidesEnabled")
@@ -154,19 +156,21 @@ enum Editor: Identifiable {
       await withTaskGroup(of: Answer<String>.self) { group in
         for method in methods {
           group.addTask { [ref] in
-            do { return Answer(key: method, result: try await connection.call("pullRequests." + method, ref.input, limit: .seconds(60))) }
+            do { return Answer(key: method, result: try await PullRequestsFeature.read(method, ref.input, from: connection)) }
             catch { return Answer(key: method, error: explain(error)) }
           }
         }
         for await answer in group {
           let (method, result, error) = (answer.key, answer.result ?? .null, answer.error)
           if Task.isCancelled { return }
-          if let error, method != "activity" { extraErrors.append(error); continue }
+          // An older server has no breakdown, which is no news to anyone.
+          if let error, method != "activity" { if method != "changeBreakdown" { extraErrors.append(error) }; continue }
           switch method {
-          case "activity": activity = result.laid(under: PullRequestsFeature.fakes["activity"] ?? .null); activityError = error
+          case "activity": activity = result; activityError = error
           case "stack": stack = result; stackUnread = false
           case "reviewGuide": guide = result
           case "linkedThreads": linked = result.items("threads")
+          case "changeBreakdown": breakdown = result
           default: break
           }
         }
@@ -227,6 +231,7 @@ struct Detail: View {
   @State private var review: Review
   var dismiss: (() -> Void)?
   @State private var discard = false
+  @State private var showsChecks = false
 
   init(ref: Request, dismiss: (() -> Void)? = nil) {
     _review = State(initialValue: Review(ref))
@@ -292,6 +297,15 @@ struct Detail: View {
         HStack {
           Text(data.stateLabel).fontWeight(.medium)
           Counts(added: data["additions"]?.int ?? 0, removed: data["deletions"]?.int ?? 0).fixedSize()
+          if let state = permissions.checksState {
+            Button { showsChecks = true } label: { StatusMark(state: state).contentShape(.rect) }
+              .buttonStyle(.plain)
+              .help("Checks: \(Activity.describe(checks: data.items("checks")))")
+              .accessibilityLabel("Checks: \(Activity.describe(checks: data.items("checks")))")
+              .popover(isPresented: $showsChecks, arrowEdge: .bottom) {
+                ChecksList { showsChecks = false }.environment(review).environment(model)
+              }
+          }
           Spacer()
           if permissions.allows("comment") {
             Button("Comment", systemImage: "bubble.left") { review.editor = .comment }.labelStyle(.iconOnly)
@@ -348,6 +362,9 @@ struct Detail: View {
     }
     .onReceive(NotificationCenter.default.publisher(for: .requestErrand)) { event in
       if let errand = (event.object as? String).flatMap(Errand.init) { review.hand(errand, model: model) }
+      else if event.object as? String == "checks" { showsChecks = true }
+      // Nor can words be typed into a sheet there.
+      else if let value = event.object as? String, value.hasPrefix("comment:") { review.editor = .quote(String(value.dropFirst(8))) }
     }
   }
 
