@@ -10,7 +10,7 @@ struct MoveRow: View {
   var body: some View {
     let store = HandoffStore.shared
     let ref = thread.ref
-    if model.servers.count > 1, let server = model.server(thread.serverId), HandoffStore.offersLinks(server) {
+    if model.servers.count > 1, let server = model.server(thread.serverId), store.offersLinks(server) {
       let departure = thread.departure
       if let departure, departure.state == .departed {
         let there = store.destination(departure, in: model)
@@ -61,5 +61,12 @@ struct HandoffBackground: View {
         Task { await store.open(departure, from: thread, in: model) }
       }
       .sheet(item: $store.sheet) { MoveSheet(form: $0).environment(model) }
+      .background {
+        ForEach(model.servers) { server in
+          Color.clear.task(id: "\(server.connection.map(ObjectIdentifier.init).debugDescription) \(server.status == .online)") {
+            await store.readPolicy(server)
+          }
+        }
+      }
   }
 }

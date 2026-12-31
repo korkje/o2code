@@ -35,7 +35,7 @@ struct HandoffBanner: View {
         } else if !store.dismissed.contains(departure.handoffId) {
           Notice(title: "Could not move to \(departure.label)", detail: departure.lastError, symbol: "exclamationmark.triangle") {
             Button("Dismiss") { Task { await store.dismiss(ref, departure.handoffId, in: model) } }
-            if let server = model.server(ref.server), HandoffStore.offersLinks(server) { Button("Try Again") { store.ask(ref) } }
+            if let server = model.server(ref.server), store.offersLinks(server) { Button("Try Again") { store.ask(ref) } }
           }
         }
       }

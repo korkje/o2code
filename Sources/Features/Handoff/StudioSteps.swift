@@ -69,5 +69,58 @@ extension HandoffFeature {
       default: print("unknown handoff step \(what)")
       }
     }
+    addLinkSteps(to: &app)
+  }
+
+  /// `links:<what>[:<argument>]`, for Settings. A machine is named by part of its name or its address.
+  private static func addLinkSteps(to app: inout Extensions) {
+    app.studioSteps["links"] = { value, _, model in
+      let parts = value.split(separator: ":", maxSplits: 1).map(String.init)
+      let (what, argument) = (parts.first ?? "", parts.count > 1 ? parts[1] : "")
+      let store = HandoffStore.shared
+      @MainActor func machine(_ text: String) -> Server? {
+        model.servers.first { $0.name.localizedStandardContains(text) || $0.id.contains(text) }
+      }
+      /// `<machine>=<link>`: the link on that machine whose name holds the text.
+      @MainActor func link() -> (Server, PeerLink)? {
+        let wanted = argument.split(separator: "=", maxSplits: 1).map(String.init)
+        guard wanted.count == 2, let server = machine(wanted[0]),
+          let link = store.lists[server.id]?.links.first(where: { $0.label.localizedStandardContains(wanted[1]) })
+        else {
+          print("no link \(argument)")
+          return nil
+        }
+        return (server, link)
+      }
+      switch what {
+      case "read":
+        for server in model.servers { await store.readLinks(server) }
+      case "open": if let server = machine(argument) { store.linkForm = LinkForm(server: server.id, model: model) }
+      case "change": if let (server, link) = link() { store.linkForm = LinkForm(server: server.id, link: link, model: model) }
+      case "target": store.linkForm?.target = machine(argument)?.id
+      case "access": store.linkForm?.access = LinkAccess(argument)
+      // T3 never links through loopback by name, and test servers have nothing else.
+      case "address": store.linkForm?.address = argument
+      case "link": if let form = store.linkForm { await store.makeLink(form, in: model) }
+      case "cancel": (store.linkForm, store.forgetting) = (nil, nil)
+      case "ask", "forget":
+        guard let (server, link) = link() else { return }
+        let forget = HandoffStore.Forget(server: server.id, environmentId: link.environmentId, label: link.label)
+        if what == "ask" { store.forgetting = forget } else { await store.forget(forget, in: model) }
+      case "policy":
+        if let server = machine(argument) {
+          store.apply(policy: ["organization": "Example Co", "limits": ["linkedEnvironments": false]], to: server.id)
+        }
+      case "state":
+        for server in model.servers {
+          let links = store.lists[server.id]?.links.map { "\($0.label) \($0.access.value) \($0.health(now: .now).text) \($0.urls)" }
+          print(
+            "[\(argument)]", server.name, server.id, "| offers", store.offersLinks(server), "| links", links ?? [],
+            "| notice", store.notices[server.id] ?? "none")
+        }
+        print("  command", store.movable(model) != nil, "| sheet", store.linkForm != nil, "| problem", store.linkForm?.problem ?? model.problem ?? "none")
+      default: print("unknown links step \(what)")
+      }
+    }
   }
 }

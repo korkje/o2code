@@ -23,12 +23,37 @@ import T3Kit
   var sheet: MoveForm?
   @ObservationIgnored var card: MoveForm?
 
-  static func offersLinks(_ server: Server) -> Bool { server.capabilities["peerLinks"]?.bool == true }
+  /// Why a machine's policy turns links off, for those where it does.
+  private(set) var linksOff: [Server.ID: String] = [:]
+  /// Each machine's links, for Settings.
+  private(set) var lists: [Server.ID: LinkList] = [:]
+  /// What a forgotten link left to do by hand, by the machine it was on.
+  var notices: [Server.ID: String] = [:]
+  private(set) var forgettingNow: Set<Forget> = []
+  /// The question about to be asked, and the open link sheet.
+  var forgetting: Forget?
+  var linkForm: LinkForm?
+
+  enum LinkList: Equatable {
+    case loading
+    case loaded([PeerLink])
+    case failed(String)
+
+    var links: [PeerLink] { if case .loaded(let links) = self { links } else { [] } }
+  }
+
+  struct Forget: Hashable {
+    var server: Server.ID
+    var environmentId: String
+    var label: String
+  }
+
+  func offersLinks(_ server: Server) -> Bool { server.capabilities["peerLinks"]?.bool == true && linksOff[server.id] == nil }
 
   /// The thread that "Continue on Another Machine" acts on, when it can start now.
   func movable(_ model: AppModel) -> Ref? {
     guard let thread = model.selectedThread, let server = model.server(thread.serverId), server.status == .online,
-      Self.offersLinks(server), !thread.isArchived, jobs[thread.ref] == nil
+      offersLinks(server), !thread.isArchived, jobs[thread.ref] == nil
     else { return nil }
     return Rules.canStart(thread.departure) && Rules.refusal(thread.id, thread.moveFacts) == nil ? thread.ref : nil
   }
@@ -90,7 +115,8 @@ import T3Kit
       var move = move
       if let link = move.link {
         jobs[ref] = .linking(move.label)
-        try await self.link(server, to: model.server(link.server), access: link.access, label: move.label, environmentId: move.environmentId)
+        try await self.link(
+          server, to: model.server(link.server), access: LinkAccess(link.access), label: move.label, environmentId: move.environmentId)
       }
       if let clone = move.clone { move.projectId = try await self.clone(clone, on: model.server(clone.server), for: ref, label: move.label) }
       jobs[ref] = .starting(move.label)
@@ -167,25 +193,89 @@ import T3Kit
 
   // MARK: Linking
 
-  /// Links the thread's server to another machine with a code this app creates there, as T3's card does.
-  private func link(_ server: Server, to other: Server?, access: RuntimeMode, label: String, environmentId: String) async throws {
+  /// The policy is not part of what the app already keeps about a machine, so it is asked for.
+  func readPolicy(_ server: Server) async {
+    guard server.status == .online, let config = try? await call(server, "server.getConfig", [:]) else { return }
+    apply(policy: config["managedPolicy"], to: server.id)
+  }
+
+  func apply(policy: JSON?, to server: Server.ID) { linksOff[server] = LinkPolicy.denial(policy) }
+
+  /// Listing asks every linked machine whether it answers, so it can take a moment.
+  func readLinks(_ server: Server) async {
+    // What is shown stays while it is read again.
+    if lists[server.id]?.links.isEmpty != false { lists[server.id] = .loading }
+    do {
+      let reply = try await call(server, "peerLinks.list", [:])
+      lists[server.id] = .loaded((reply["links"]?.array ?? []).compactMap(PeerLink.init))
+    } catch is CancellationError {
+    } catch {
+      lists[server.id] = .failed(error.localizedDescription)
+    }
+  }
+
+  func forget(_ forget: Forget, in model: AppModel) async {
+    guard !forgettingNow.contains(forget), let server = model.server(forget.server) else { return }
+    forgettingNow.insert(forget)
+    defer { forgettingNow.remove(forget) }
+    notices[server.id] = nil
+    do {
+      let reply = try await call(server, "peerLinks.unlink", ["environmentId": .string(forget.environmentId)])
+      if reply["removed"]?.bool == true, reply["endedThere"]?.bool != true {
+        notices[server.id] =
+          "\(forget.label) did not answer. Revoke “T3\u{a0}Code\u{a0}·\u{a0}…” in \(forget.label)’s Sharing & access to end the session there too."
+      }
+      await readLinks(server)
+    } catch {
+      model.problem = "Could not forget the link. \(error.localizedDescription)"
+    }
+  }
+
+  /// What the link sheet's button does. It stays open, with the reason, when it does not go through.
+  func makeLink(_ form: LinkForm, in model: AppModel) async {
+    guard !form.isLinking, let server = model.server(form.server), let other = model.server(form.target),
+      let id = other.environmentId
+    else { return }
+    form.isLinking = true
+    form.problem = nil
+    defer { form.isLinking = false }
+    do {
+      let known = lists[server.id]?.links.first { $0.environmentId == id }?.urls ?? []
+      try await link(server, to: other, access: form.access, label: other.name, environmentId: id, known: known, only: form.address)
+      notices[server.id] = nil
+      if linkForm === form { linkForm = nil }
+      await readLinks(server)
+    } catch {
+      form.problem = error.localizedDescription
+    }
+  }
+
+  /// Links a server to another machine with a code this app creates there, as T3's card does. `known`
+  /// are addresses a link to it already has. `only` is for a test run, whose servers are all on this Mac.
+  private func link(
+    _ server: Server, to other: Server?, access: LinkAccess, label: String, environmentId: String, known: [String] = [], only: String? = nil
+  ) async throws {
     guard let other else { throw Failed("Not connected to \(label) right now.") }
     let config = try await call(other, "server.getConfig", [:])
     let urls = Addresses.links(
-      reported: (config["directEndpoints"]?.array ?? []).compactMap { $0["httpBaseUrl"]?.string },
+      reported: (config["directEndpoints"]?.array ?? []).compactMap { $0["httpBaseUrl"]?.string } + known,
       paired: other.session.server.base)
-    guard let first = urls.first else {
+    guard let first = only ?? urls.first else {
       throw Failed("\(server.name) has no address to reach \(label) at. A link needs an https or Tailscale address.")
     }
     var payload: [String: JSON] = [
-      "url": .string(first), "pairingCode": .string(try await pairingCode(on: other, access: access)), "access": .string(access.rawValue),
-      "expectedEnvironmentId": .string(environmentId), "expectedLabel": .string(label),
+      "url": .string(first), "pairingCode": .string(try await pairingCode(on: other, access: access)), "access": .string(access.value),
     ]
-    if urls.count > 1 { payload["alternateUrls"] = .array(urls.dropFirst().map(JSON.string)) }
+    // Naming the machine makes the server refuse loopback, which `only` is.
+    if only == nil {
+      payload["expectedEnvironmentId"] = .string(environmentId)
+      payload["expectedLabel"] = .string(label)
+      if urls.count > 1 { payload["alternateUrls"] = .array(urls.dropFirst().map(JSON.string)) }
+    }
     _ = try await call(server, "peerLinks.link", .object(payload))
   }
 
-  private func pairingCode(on server: Server, access: RuntimeMode) async throws -> String {
+  private func pairingCode(on server: Server, access: LinkAccess) async throws -> String {
     guard server.capabilities["peerLinkPairingCodes"]?.bool == true else {
       throw Failed("Update T3 Code on \(server.name) to link it from here.")
     }
@@ -193,7 +283,7 @@ import T3Kit
     request.httpMethod = "POST"
     request.setValue("Bearer \(server.session.token)", forHTTPHeaderField: "Authorization")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    let body: JSON = ["label": "T3 Code link", "access": .string(access.rawValue), "purpose": "peer-link"]
+    let body: JSON = ["label": "T3 Code link", "access": .string(access.value), "purpose": "peer-link"]
     request.httpBody = Data(body.serialized().utf8)
     let (data, response) = try await URLSession.shared.data(for: request)
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0

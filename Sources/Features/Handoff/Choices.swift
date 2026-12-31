@@ -101,6 +101,14 @@ struct MoveSheet: View {
   }
 
   @ViewBuilder private func content(_ plan: MoveForm.Plan) -> some View {
+    if let off = HandoffStore.shared.linksOff[form.thread.server] {
+      Label(off, systemImage: "lock").fixedSize(horizontal: false, vertical: true)
+    } else {
+      machineList(plan)
+    }
+  }
+
+  @ViewBuilder private func machineList(_ plan: MoveForm.Plan) -> some View {
     switch form.load {
     case .loading:
       HStack(spacing: 8) {

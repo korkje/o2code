@@ -28,7 +28,7 @@ struct RequestToMove: View {
       .labelsHidden().fixedSize()
       .disabled(job != nil || machines.isEmpty)
       MoveDetails(form: form, plan: plan).disabled(job != nil)
-      if let problem = store.problems[form.thread] ?? loadProblem {
+      if let problem = store.linksOff[form.thread.server] ?? store.problems[form.thread] ?? loadProblem {
         Label(problem, systemImage: "exclamationmark.triangle").font(.callout).fixedSize(horizontal: false, vertical: true)
       } else if case .loaded = form.load, machines.isEmpty {
         Text("This machine has no linked machines. Connect to another machine under Settings.").font(.callout).foregroundStyle(.secondary)

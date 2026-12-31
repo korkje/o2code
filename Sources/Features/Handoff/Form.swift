@@ -74,10 +74,12 @@ import T3Kit
 
   /// The linked machines, then those this app is connected to that have no link yet.
   func machines(_ model: AppModel) -> [Machine] {
-    guard case .loaded(let targets, _) = load, let server = model.server(thread.server) else { return [] }
+    guard case .loaded(let targets, _) = load, let server = model.server(thread.server), HandoffStore.shared.linksOff[server.id] == nil else {
+      return []
+    }
     let linked = targets.map { Machine(environmentId: $0.id, label: $0.label, reason: $0.reason, canTake: $0.canTake, isLinked: true) }
     let others = model.servers.compactMap { other -> Machine? in
-      guard other !== server, other.status == .online, HandoffStore.offersLinks(other), let id = other.environmentId,
+      guard other !== server, other.status == .online, HandoffStore.shared.offersLinks(other), let id = other.environmentId,
         id != server.environmentId, !targets.contains(where: { $0.id == id })
       else { return nil }
       return Machine(environmentId: id, label: other.name, reason: nil, canTake: true, isLinked: false)

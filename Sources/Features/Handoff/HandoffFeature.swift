@@ -1,7 +1,7 @@
 import O2Core
 import SwiftUI
 
-/// Moves a thread to another machine.
+/// Moves a thread to another machine, and manages the links it moves over.
 package enum HandoffFeature: FeatureModule {
   package static func add(to app: inout Extensions) {
     app.overlay { HandoffBackground() }
@@ -13,6 +13,11 @@ package enum HandoffFeature: FeatureModule {
       isAvailable: { HandoffStore.shared.movable($0) != nil }) { model in
         if let thread = HandoffStore.shared.movable(model) { HandoffStore.shared.ask(thread) }
       })
+    // T3 has these under its environments, so they sit right below Machines.
+    app.settings.append(SettingsPane("linked-machines", title: "Linked Machines", symbol: "link", order: 15) { LinkedMachinesPane() })
+    app.settingsEntries.append(SettingsEntry(
+      id: "linked-environments", title: "Linked machines", pane: "linked-machines", section: "Linked Machines",
+      terms: "link peer another machine vps agents work there handoff pairing code access forget"))
     addStudioSteps(to: &app)
   }
 }
