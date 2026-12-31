@@ -60,7 +60,7 @@ struct Studio {
       if value == "close", let panel = model.closingPanel?.panel { model.close(panel); model.closingPanel = nil }
     case "command":
       if let command = Extensions.app.commands.first(where: { $0.id == value }) { command.run(model) } else { print("no command \(value)") }
-    // Updates: check, open, later, cancel, build (into O2_UPDATE_DIR), restart (swaps O2_UPDATE_APP, starts nothing), or made-up agents as JSON.
+    // Updates: check, open, later, cancel, build (into O2_UPDATE_DIR), built (says so), restart (swaps O2_UPDATE_APP and opens that), or made-up agents as JSON.
     case "updates":
       switch value {
       case "check": await UpdateCheck.shared.run(model)
@@ -69,6 +69,7 @@ struct Studio {
       case "build": await AppUpdate.shared.build()
       case "building": Task { await AppUpdate.shared.build() }
       case "cancel": AppUpdate.shared.cancel()
+      case "built": AppUpdate.shared.pretendBuilt()
       case "restart": AppUpdate.shared.restart()
       default: UpdateCheck.shared.madeUp = (try? JSON.parse(value))?.array
       }

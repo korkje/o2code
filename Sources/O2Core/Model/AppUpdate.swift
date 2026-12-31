@@ -186,27 +186,39 @@ import T3Kit
     killer.waitUntilExit()
   }
 
-  /// Puts the new version in place and starts it.
+  @ObservationIgnored private var startsAgain = false
+
+  /// Quits, which puts the new version in place, and starts that. Nothing is replaced before the app
+  /// really quits: until then it still reads its own files.
   package func restart() {
     guard phase == .ready, let app else { return }
-    do {
-      try install()
-    } catch {
-      phase = .failed("The new version could not take the place of this one. \(error.localizedDescription)")
+    guard [app, app.appending(path: "Contents")].allSatisfy({ FileManager.default.isWritableFile(atPath: $0.path) }) else {
+      phase = .failed("The new version could not take the place of this one, because \(app.deletingLastPathComponent().path) can’t be changed.")
       return
     }
-    guard !AppModel.isStudio else { return print("would restart", app.lastPathComponent) }
+    // macOS does not let an app quit under an open sheet.
+    for window in NSApp.windows { while let sheet = window.attachedSheet { window.endSheet(sheet) } }
+    startsAgain = true
+    NSApp.terminate(nil)
+    // Only when something still kept it from quitting.
+    startsAgain = false
+  }
+
+  private func openAgain(_ app: URL) {
     let opener = Process()
     opener.executableURL = URL(filePath: "/bin/sh")
     opener.arguments = ["-c", "while /bin/kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$1\"", "\(getpid())", app.path]
     try? opener.run()
-    NSApp.terminate(nil)
   }
+
+  /// A test run says that a build is ready without making one.
+  package func pretendBuilt() { if AppModel.isStudio { phase = .ready } }
 
   /// A version that is ready goes in place when the app quits, so the next start has it.
   package func finish() {
     cancel()
     if phase == .ready { try? install() }
+    if startsAgain, let app { openAgain(app) }
   }
 
   private func install() throws {
