@@ -141,6 +141,7 @@ struct Studio {
       guard let group = model.openGroups.first else { return print("no group") }
       switch value {
       case "edit": model.editingGroup = group
+      case "toggle": model.toggle(group)
       case "new": model.newThread(in: model.projects(of: group).first?.ref, group: group)
       default:
         let parts = value.split(separator: "=", maxSplits: 1).map(String.init)
@@ -201,6 +202,31 @@ struct Studio {
       print("[\(value)]", names.joined(separator: " | "), "| problem", model.problem ?? "none")
     case "focus": print("focus:", window.firstResponder.map { String(describing: type(of: $0)) } ?? "none")
     case "shot": shoot(window, to: value)
+    // The sidebar frame by frame while another step happens: film:folder|settle:Sync offline
+    case "film":
+      let parts = value.split(separator: "|", maxSplits: 1).map(String.init)
+      let step = parts[1].split(separator: ":", maxSplits: 1).map(String.init)
+      let clock = ContinuousClock()
+      let began = clock.now
+      var frames: [(Int, CGImage)] = []
+      // An unseen window is only drawn anew when something in it changes, so a dot does in each frame.
+      let dot = CALayer()
+      dot.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+      window.contentView?.layer?.addSublayer(dot)
+      defer { dot.removeFromSuperlayer() }
+      let work = Task { await perform(step[0], step[safe: 1] ?? "", window, model) }
+      while clock.now - began < .milliseconds(600) {
+        if let image = picture(of: window)?.cropping(to: CGRect(x: 0, y: 0, width: 300 * window.backingScaleFactor, height: window.frame.height * window.backingScaleFactor)) {
+          frames.append((Int((clock.now - began) / .milliseconds(1)), image))
+        }
+        dot.backgroundColor = CGColor(gray: Double(frames.count % 2), alpha: 0.1)
+        try? await Task.sleep(for: .milliseconds(8))
+      }
+      await work.value
+      try? FileManager.default.createDirectory(atPath: parts[0], withIntermediateDirectories: true)
+      for (time, image) in frames {
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(filePath: "\(parts[0])/\(String(format: "%03d", time)).png"))
+      }
     // Sheets and popovers are not opened in a test; this draws the one on top.
     case "shot-top":
       if let image = Unseen.picture() { try? image.representation(using: .png, properties: [:])?.write(to: URL(filePath: value)) } else { print("no sheet or popover") }
@@ -263,8 +289,9 @@ struct Studio {
     case "shelf": ThreadSummary.Shelf(rawValue: value).map(model.toggle)
     case "settle":
       if let thread = model.servers.flatMap(\.shell.threads.values).first(where: { !$0.isSettled && $0.title.localizedStandardContains(value) }) {
-        await model.perform(.settle(threadId: thread.id), on: model.server(thread.serverId))
+        model.settle([thread.ref])
       }
+    case "undo": model.undo()
     case "search": model.search = value
     case "remove": if let server = model.servers.last { model.remove(server) }
     case "add-project": await model.addProject(at: URL(filePath: value))
@@ -310,13 +337,17 @@ struct Studio {
   /// Asks the window server for this one window, which draws glass and blur as they really look.
   /// A process may always read its own windows, so this needs no screen recording permission.
   private func shoot(_ window: NSWindow, to path: String) {
+    guard let image = picture(of: window) else { return print("no picture") }
+    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
+  }
+
+  private func picture(of window: NSWindow) -> CGImage? {
     typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return print("no capture") }
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
     let capture = unsafeBitCast(symbol, to: Capture.self)
     let onlyThisWindow: UInt32 = 1 << 3
     let withoutShadow: UInt32 = 1 << 0
-    guard let image = capture(.null, onlyThisWindow, UInt32(window.windowNumber), withoutShadow)?.takeRetainedValue() else { return print("no image") }
-    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
+    return capture(.null, onlyThisWindow, UInt32(window.windowNumber), withoutShadow)?.takeRetainedValue()
   }
 }
 

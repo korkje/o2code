@@ -19,7 +19,7 @@ struct ThreadView: View {
       .overlay(alignment: .topTrailing) {
         VStack(spacing: 10) {
           if find.isShown { ThreadFindBar(find: find) }
-          if reserve > 0, let summary = model.selectedThread { DetailsCard(thread: summary) }
+          if reserve > 0, let summary = model.selectedThread { DetailsCard(thread: summary, maxHeight: outer.size.height - 32 - (find.isShown ? 50 : 0)) }
         }
         .frame(width: Column.card).padding([.top, .trailing], 16)
       }

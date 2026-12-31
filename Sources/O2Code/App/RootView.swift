@@ -41,6 +41,7 @@ struct RootView: View {
 
 private struct DetailArea: View {
   @Environment(AppModel.self) private var model
+  @State private var height = 600.0
 
   var body: some View {
     @Bindable var model = model
@@ -67,6 +68,7 @@ private struct DetailArea: View {
     }
     .background(Color(nsColor: .textBackgroundColor))
     .onGeometryChange(for: Bool.self) { Column.reserve(for: $0.size.width, showsDetails: true) > 0 } action: { model.fitsDetails = $0 }
+    .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
     .onChange(of: model.destination) { model.dropsDetails = false }
     .navigationTitle(title)
     .navigationSubtitle(subtitle)
@@ -75,7 +77,7 @@ private struct DetailArea: View {
         if !isPage {
           Toggle("Details", systemImage: "list.bullet.rectangle", isOn: $model.detailsAreOpen).help("Show or hide details")
             .popover(isPresented: $model.dropsDetails, arrowEdge: .bottom) {
-              if let thread = model.selectedThread { DetailsCard(thread: thread, isDropped: true).frame(width: Column.card) }
+              if let thread = model.selectedThread { DetailsCard(thread: thread, maxHeight: height - 24, isDropped: true).frame(width: Column.card) }
             }
           Toggle("Terminal", systemImage: "rectangle.bottomthird.inset.filled", isOn: $model.showsTerminal).help("Show or hide the terminal")
         }

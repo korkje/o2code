@@ -5,7 +5,11 @@ import UniformTypeIdentifiers
 
 struct SidebarView: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.accessibilityReduceMotion) private var reducesMotion
   @State private var isAddingProject = false
+  @State private var heights = RowHeights()
+  /// The first threads to arrive are simply there. Later changes move.
+  @State private var isFilled = false
 
   var body: some View {
     @Bindable var model = model
@@ -13,7 +17,12 @@ struct SidebarView: View {
     TimelineView(.periodic(from: .now, by: 60)) { context in
       list(model.shelves(now: context.date), now: context.date)
     }
-    .searchable(text: $model.search, placement: .sidebar, prompt: "Search")
+    .searchable(text: search, placement: .sidebar, prompt: "Search")
+    .task(id: model.servers.contains { $0.shell.isLoaded }) {
+      guard model.servers.contains(where: \.shell.isLoaded) else { return }
+      try? await Task.sleep(for: .seconds(0.5))
+      isFilled = true
+    }
     .safeAreaBar(edge: .bottom, spacing: 0) { footer }
     .toolbar {
       ToolbarItemGroup {
@@ -44,6 +53,11 @@ struct SidebarView: View {
     }
   }
 
+  /// Results follow the typing at once.
+  private var search: Binding<String> {
+    Binding(get: { model.search }, set: { text in withoutAnimation { model.search = text } })
+  }
+
   private var projects: [Project] {
     model.projects.filter { model.serverFilter == nil || $0.serverId == model.serverFilter }
   }
@@ -56,7 +70,7 @@ struct SidebarView: View {
 
   /// One row of the list. It is a single run of rows, headers included, because a list takes no
   /// drop after the last row of a run that something else follows.
-  private enum Row: Identifiable {
+  fileprivate enum Row: Identifiable {
     case header(ThreadSummary.Shelf)
     case thread(ThreadSummary, ThreadSummary.Shelf, Place = .list)
     case group(ThreadGroup, [ThreadSummary])
@@ -69,18 +83,30 @@ struct SidebarView: View {
     enum Place: Equatable { case list, folder, group(ThreadGroup) }
 
     enum ID: Hashable {
-      case header(ThreadSummary.Shelf), thread(Ref), group(String), folder(String), rest(String), gap, more
+      /// A thread that starts or finishes a run can cross the whole list. It counts as another row
+      /// then, which fades from one place to the other, as in T3.
+      case header(ThreadSummary.Shelf), thread(Ref, isWorking: Bool), group(String), folder(String), rest(String), gap, more
     }
 
     var id: ID {
       switch self {
       case .header(let shelf): .header(shelf)
-      case .thread(let thread, _, _): .thread(thread.ref)
+      case .thread(let thread, let shelf, _): .thread(thread.ref, isWorking: shelf == .working)
       case .group(let group, _): .group(group.id)
       case .folder(let folder): .folder(folder.id)
       case .rest(let folder): .rest(folder.id)
       case .gap: .gap
       case .more: .more
+      }
+    }
+
+    /// Rows of one kind are equally high.
+    var kind: String {
+      switch self {
+      case .header: "header"
+      case .thread(let thread, _, let place): "thread \(thread.branch != nil) \(place == .folder)"
+      case .group, .folder: "fold"
+      case .rest, .gap, .more: "\(id)"
       }
     }
   }
@@ -159,7 +185,7 @@ struct SidebarView: View {
           Button(model.fullFolders.contains(folder.id) ? "Show Less" : "Show \(folder.threads.count - ProjectFolder.preview) More") { model.toggleAll(of: folder) }
             .buttonStyle(.plain).font(.subheadline).foregroundStyle(.secondary).padding(.leading, 21).padding(.vertical, 4)
             .selectionDisabled()
-        case .gap: ShelfGap(content: shelves)
+        case .gap: ShelfGap(rows: rows, heights: heights)
         case .more(let count):
           Button("Show \(count) More") { model.settledLimit += 25 }
             .buttonStyle(.plain).foregroundStyle(.secondary).padding(.vertical, 6)
@@ -168,6 +194,8 @@ struct SidebarView: View {
       }
       .onInsert(of: [.sidebarThread, .sidebarGroup]) { index, _ in drop(at: index, in: rows) }
     }
+    // A drag moves the rows itself.
+    .animation(isFilled && !reducesMotion && model.dragged == nil && model.draggedGroup == nil ? .easeOut(duration: 0.15) : nil, value: rows.map(\.id))
     .environment(\.defaultMinListRowHeight, 1)
     .contextMenu(forSelectionType: Ref.self) { refs in
       if !refs.isEmpty { ThreadMenu(refs: model.visibleOrder.map(\.ref).filter(refs.contains)) }
@@ -195,9 +223,23 @@ struct SidebarView: View {
       let header = ShelfHeader(
         title: shelf.rawValue.capitalized, count: shelves[shelf].count,
         isOpen: model.openShelves.contains(shelf) || !model.search.isEmpty
-      ) { model.toggle(shelf) }
+      ) { toggle(shelf, among: shelves) }
       if shelf == .settled { header.modifier(DropTarget(shelf: shelf)) } else { header }
     }
+  }
+
+  /// Below a gap the header moves too, and the table does not animate that. The list then fades over
+  /// to its new look. Without a gap the rows slide out from under the header as usual.
+  private func toggle(_ shelf: ThreadSummary.Shelf, among shelves: ThreadShelves) {
+    guard heights.gap(in: rows(shelves)) > 1 else { return model.toggle(shelf) }
+    if !reducesMotion { heights.fade() }
+    withoutAnimation { model.toggle(shelf) }
+  }
+
+  private func withoutAnimation(_ change: () -> Void) {
+    var now = Transaction()
+    now.disablesAnimations = true
+    withTransaction(now, change)
   }
 
   /// The open thread is the selected row. With ⌘ or ⇧ several can be picked, and the open one stays open.
@@ -587,34 +629,35 @@ extension ProjectFolder.Dot {
 
 /// The empty row that pushes the shelves to the bottom while the list is shorter than the window.
 /// In a longer list it has no height, and the shelves follow the threads.
+///
+/// Its height is worked out from the rows, so that it changes in the same step as they do. Measured
+/// afterwards, the shelves would jump and then move back.
 private struct ShelfGap: View {
-  let content: ThreadShelves
-  @Environment(AppModel.self) private var model
-  @State private var height = 1.0
+  let rows: [SidebarView.Row]
+  let heights: RowHeights
 
   var body: some View {
-    Probe(height: $height, rows: [model.dragged.hashValue, content.pinned.count, content.active.count, content.working.count, content.snoozed.count, content.settled.count, model.openShelves.hashValue, model.closedFolders.hashValue, model.closedGroups.hashValue, model.fullFolders.hashValue, Choices.shared.groupsByProject.hashValue, model.settledLimit, model.search.hashValue, model.destination.hashValue])
-      .frame(height: height)
+    Probe(rows: rows, heights: heights)
+      .frame(height: heights.gap(in: rows))
       .listRowInsets(EdgeInsets())
       .selectionDisabled()
       .accessibilityHidden(true)
   }
 
   private struct Probe: NSViewRepresentable {
-    @Binding var height: Double
-    /// Changes whenever the rows do, so the gap is measured again.
-    let rows: [Int]
+    let rows: [SidebarView.Row]
+    let heights: RowHeights
 
     func makeNSView(context: Context) -> ProbeView { ProbeView() }
 
     func updateNSView(_ view: ProbeView, context: Context) {
-      view.report = { if abs($0 - height) > 0.5 { height = $0 } }
+      view.report = { heights.note($0, of: rows) }
       view.measureSoon()
     }
   }
 
   final class ProbeView: NSView {
-    var report: (Double) -> Void = { _ in }
+    var report: (NSTableView) -> Void = { _ in }
     private var isWaiting = false
 
     override func viewDidMoveToWindow() {
@@ -640,15 +683,45 @@ private struct ShelfGap: View {
       isWaiting = true
       Task {
         isWaiting = false
-        guard let table, let scroll = table.enclosingScrollView, table.numberOfRows > 0 else { return }
-        let own = table.row(for: self)
-        guard own >= 0 else { return }
-        let insets = scroll.contentInsets
-        let visible = scroll.contentView.bounds.height - insets.top - insets.bottom
-        let others = table.rect(ofRow: table.numberOfRows - 1).maxY + table.rect(ofRow: 0).minY - table.rect(ofRow: own).height
-        report(max(1, visible - others))
+        if let table { report(table) }
       }
     }
+  }
+}
+
+/// How high the rows of the list are. A new row is taken to be like the others of its kind.
+@Observable private final class RowHeights {
+  private var room = 0.0
+  private var known: [SidebarView.Row.ID: Double] = [:]
+  private var usual: [String: Double] = [:]
+  @ObservationIgnored private weak var list: NSScrollView?
+
+  /// The next change to the list fades in.
+  func fade() {
+    let fade = CATransition()
+    fade.duration = 0.15
+    fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    list?.contentView.layer?.add(fade, forKey: "shelf")
+  }
+
+  func gap(in rows: [SidebarView.Row]) -> Double {
+    max(1, room - rows.reduce(0) { $0 + ($1.id == .gap ? 0 : known[$1.id] ?? usual[$1.kind] ?? 0) })
+  }
+
+  func note(_ table: NSTableView, of rows: [SidebarView.Row]) {
+    guard let scroll = table.enclosingScrollView, table.numberOfRows == rows.count, !rows.isEmpty else { return }
+    list = scroll
+    let insets = scroll.contentInsets
+    let visible = scroll.contentView.bounds.height - insets.top - insets.bottom - 2 * table.rect(ofRow: 0).minY
+    if abs(room - visible) > 0.5 { room = visible }
+    var (known, usual) = (known, usual)
+    for (index, row) in rows.enumerated() where row.id != .gap {
+      let height = table.rect(ofRow: index).height
+      known[row.id] = height
+      usual[row.kind] = height
+    }
+    if known != self.known { self.known = known }
+    if usual != self.usual { self.usual = usual }
   }
 }
 

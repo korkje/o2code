@@ -14,9 +14,13 @@ struct LinkedRequests: View {
   @State private var input = ""
   @State private var linking = false
   @State private var busy = false
+  /// The threads that show all their pull requests.
+  @AppStorage("pullRequests.unfolded") private var unfolded = ""
   private var connection: Connection? { model.server(thread.serverId)?.connection }
 
   var body: some View {
+    let ordered = Self.ordered(links)
+    let isOpen = unfolded.split(separator: " ").contains(Substring(thread.id))
     VStack(alignment: .leading, spacing: 2) {
       Button { linking = true } label: {
         HStack {
@@ -39,10 +43,15 @@ struct LinkedRequests: View {
             }
           }.padding().frame(width: 330)
         }
-      ForEach(links, id: \.self) { item in
-        if let ref = Request(item.adding(["projectId": item["projectId"] ?? JSON(thread.projectId)]), server: thread.serverId) {
-          LinkedRow(ref: ref, item: item, stale: stale, linking: busy) { change(ref, url: nil) }
+      if let current = ordered.first { row(current) }
+      // It stays above the rows it shows, so the same place folds them again.
+      if ordered.count > 1 {
+        Button { unfold(!isOpen) } label: {
+          Label(isOpen ? "Show Less" : "Show \(ordered.count - 1) More", systemImage: isOpen ? "chevron.up" : "chevron.down")
+            .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }
+        .buttonStyle(CardButtonStyle()).foregroundStyle(.secondary)
+        if isOpen { ForEach(ordered.dropFirst(), id: \.self) { row($0) } }
       }
       if let problem {
         Text(problem).font(.caption)
@@ -63,6 +72,30 @@ struct LinkedRequests: View {
       } catch { if !Task.isCancelled { problem = explain(error) } }
     }
     .onChange(of: thread) { revision += 1 }
+  }
+
+  @ViewBuilder private func row(_ item: JSON) -> some View {
+    if let ref = Request(item.adding(["projectId": item["projectId"] ?? JSON(thread.projectId)]), server: thread.serverId) {
+      LinkedRow(ref: ref, item: item, stale: stale, linking: busy) { change(ref, url: nil) }.id(item)
+    }
+  }
+
+  private func unfold(_ isOpen: Bool) {
+    var threads = unfolded.split(separator: " ").map(String.init).filter { $0 != thread.id }
+    if isOpen { threads.append(thread.id) }
+    unfolded = threads.suffix(200).joined(separator: " ")
+  }
+
+  /// The one the thread is about first: the open one linked last, or else the one that changed last.
+  /// The others follow, those that changed last on top.
+  static func ordered(_ links: [JSON]) -> [JSON] {
+    // All times come from one server in one format, so they sort as text.
+    func changed(_ link: JSON) -> String { link["snapshot"]?["updatedAt"]?.string ?? link.text("linkedAt") }
+    let sorted = links.enumerated().sorted { (changed($0.element), $1.offset) > (changed($1.element), $0.offset) }.map(\.element)
+    let open = sorted.filter { $0["snapshot"]?["state"]?.string == "open" }
+    guard let current = open.max(by: { $0.text("linkedAt") < $1.text("linkedAt") }) ?? sorted.first,
+      let place = sorted.firstIndex(of: current) else { return [] }
+    return [current] + sorted[..<place] + sorted[(place + 1)...]
   }
 
   static func visible(_ thread: JSON) -> [JSON] {

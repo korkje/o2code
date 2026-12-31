@@ -158,4 +158,14 @@ private typealias Row = PullRequests.Entry
     #expect(file.lines.count == 20001)
     #expect(file.draft(20000)?["position"]?["newLine"] == 20000)
   }
+
+  @Test func theOpenRequestLinkedLastComesFirst() {
+    func link(_ number: Int, _ state: String, linked: Int, changed: Int) -> JSON {
+      ["number": .number(Double(number)), "linkedAt": JSON("2026-01-0\(linked)T00:00:00.000Z"), "snapshot": ["state": JSON(state), "updatedAt": JSON("2026-02-0\(changed)T00:00:00.000Z")]]
+    }
+    func order(_ links: [JSON]) -> [Int] { LinkedRequests.ordered(links).compactMap { $0["number"]?.int } }
+    #expect(order([]).isEmpty)
+    #expect(order([link(1, "merged", linked: 1, changed: 1), link(2, "merged", linked: 2, changed: 3), link(3, "merged", linked: 3, changed: 2)]) == [2, 3, 1])
+    #expect(order([link(1, "merged", linked: 4, changed: 9), link(2, "open", linked: 1, changed: 8), link(3, "open", linked: 2, changed: 1)]) == [3, 1, 2])
+  }
 }

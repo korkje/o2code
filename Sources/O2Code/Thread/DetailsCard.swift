@@ -6,6 +6,8 @@ import T3Kit
 struct DetailsCard: View {
   @Environment(AppModel.self) private var model
   let thread: ThreadSummary
+  /// A longer card scrolls.
+  let maxHeight: Double
   /// Dropped down from the toolbar, where the popover is the card.
   var isDropped = false
 
@@ -14,15 +16,20 @@ struct DetailsCard: View {
     let sections = DetailRow.Section.allCases.map { section in
       Extensions.app.detailRows.filter { $0.section == section }.sorted { $0.order < $1.order }
     }.filter { !$0.isEmpty }
-    VStack(alignment: .leading, spacing: 2) {
-      ForEach(sections.indices, id: \.self) { index in
-        if index > 0 { Divider().padding(.vertical, 5) }
-        ForEach(sections[index]) { $0.view(thread) }
+    ScrollView {
+      VStack(alignment: .leading, spacing: 2) {
+        ForEach(sections.indices, id: \.self) { index in
+          if index > 0 { Divider().padding(.vertical, 5) }
+          ForEach(sections[index]) { $0.view(thread) }
+        }
       }
+      .buttonStyle(CardButtonStyle()).menuStyle(.button)
+      .labelStyle(CardLabelStyle())
+      .padding(8)
     }
-    .buttonStyle(CardButtonStyle()).menuStyle(.button)
-    .labelStyle(CardLabelStyle())
-    .padding(8)
+    .scrollBounceBehavior(.basedOnSize)
+    .frame(maxHeight: max(100, maxHeight)).fixedSize(horizontal: false, vertical: true)
+    .clipShape(.rect(cornerRadius: isDropped ? 0 : 16))
     .glassEffect(isDropped ? .identity : .regular, in: .rect(cornerRadius: 16))
     // A new connection needs a new subscription.
     .task(id: Followed(folder: folder, connection: model.server?.connection.map(ObjectIdentifier.init))) {
