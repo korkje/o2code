@@ -198,7 +198,7 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     error = json["lastError"]?.string
     let lineage = json["lineage"]
     isSideChat = lineage?["sideChat"]?.bool == true
-    isChild = isSideChat || lineage?["relationshipToParent"]?.string == "subagent"
+    isChild = isSideChat || lineage?["relationshipToParent"]?.string == "subagent" || lineage?["workflowStep"]?.bool == true
     parentId = lineage?["parentThreadId"]?.string
     let raw = json["status"]?.string ?? "idle"
     let activity = json["activityRunStatus"]

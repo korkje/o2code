@@ -82,7 +82,7 @@ func thread(_ name: String) throws -> ThreadDetail {
       try row("busy", ["status": "running", "latestRunId": "r"]), try row("asks", ["status": "running", "latestRunId": "r", "pendingRuntimeRequest": ["kind": "command", "createdAt": "2026-01-01T00:00:00Z"]]),
       try row("pin", ["pinnedAt": "2026-01-01T00:00:00Z"]), try row("done", ["settledOverride": "settled"]),
       try row("later", ["snoozedUntil": "2026-07-01T00:00:00Z"]), try row("woken", ["snoozedUntil": "2026-05-01T00:00:00Z", "createdAt": "2025-01-01T00:00:00Z"]),
-      try row("child", ["lineage": ["relationshipToParent": "subagent"]]), try row("gone", ["archivedAt": "2026-01-01T00:00:00Z"]),
+      try row("child", ["lineage": ["relationshipToParent": "subagent"]]), try row("step", ["lineage": ["workflowStep": true]]), try row("gone", ["archivedAt": "2026-01-01T00:00:00Z"]),
     ], now: now)
     #expect(shelves.active.map(\.id) == ["moved on", "dragged", "new", "asks", "old", "woken"])
     #expect(shelves.working.map(\.id) == ["busy"])

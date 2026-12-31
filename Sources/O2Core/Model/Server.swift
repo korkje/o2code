@@ -45,6 +45,8 @@ extension Project {
   package private(set) var settings: JSON = [:]
   /// Until they arrive, nothing is known about what the person chose.
   package private(set) var hasSettings = false
+  /// What this version of T3 can do. Null until it is known.
+  package private(set) var capabilities = JSON.null
   /// The shortcuts set in T3 Code. Empty until they arrive.
   package private(set) var keyRules = KeyRules()
   package private(set) var connection: Connection?
@@ -119,6 +121,7 @@ extension Project {
           editors = (config["availableEditors"]?.array ?? []).compactMap(\.string)
           name = config["environment"]?["label"]?.string ?? name
           environmentId = config["environment"]?["environmentId"]?.string
+          capabilities = config["environment"]?["capabilities"] ?? [:]
           settings = config["settings"] ?? [:]
           hasSettings = config["settings"] != nil
           keyRules = KeyRules(config["keybindings"])

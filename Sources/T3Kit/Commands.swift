@@ -174,6 +174,14 @@ extension Connection {
     return (response as? HTTPURLResponse)?.statusCode == 200 ? data : nil
   }
 
+  /// Which of the server's sign-ins this Mac is. The socket has no call for it.
+  public func sessionId() async -> String? {
+    var request = URLRequest(url: session.server.base.appending(path: "api/auth/session"))
+    request.setValue("Bearer \(session.token)", forHTTPHeaderField: "Authorization")
+    guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
+    return (try? JSON.parse(data))?["sessionId"]?.string
+  }
+
   /// One page of a thread's entries from before `cursor`.
   public func history(threadId: String, before cursor: String) async throws -> HistoryPage {
     var allowed = CharacterSet.urlPathAllowed
