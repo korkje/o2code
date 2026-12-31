@@ -107,30 +107,57 @@ struct ThreadRow: View {
   }
 }
 
-/// The title as it is being edited, in its place in the row.
-private struct TitleField: View {
+/// The title as it is being edited, in its place in the row. It takes the keyboard by itself, with
+/// everything selected, and gives it back when done.
+private struct TitleField: NSViewRepresentable {
   @Environment(AppModel.self) private var model
-  @FocusState private var isFocused: Bool
-  @State private var title = ""
   let thread: ThreadSummary
 
-  var body: some View {
-    TextField("Title", text: $title)
-      .textFieldStyle(.plain).focused($isFocused)
-      .onAppear {
-        title = thread.title
-        isFocused = true
-      }
-      .onSubmit(done)
-      .onExitCommand { model.renaming = nil }
-      .onChange(of: isFocused) { if !isFocused { done() } }
+  final class Field: NSTextField, NSTextFieldDelegate {
+    var done: (String?) -> Void = { _ in }
+    private weak var previous: NSResponder?
+
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      guard let window else { return }
+      previous = window.firstResponder
+      window.makeFirstResponder(self)
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) { finish(stringValue) }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+      guard selector == #selector(cancelOperation) else { return false }
+      finish(nil)
+      return true
+    }
+
+    private func finish(_ title: String?) {
+      let done = done
+      self.done = { _ in }
+      done(title)
+      if let previous { window?.makeFirstResponder(previous) }
+    }
   }
 
-  private func done() {
-    guard model.renaming == thread.ref else { return }
-    model.renaming = nil
-    model.rename(thread.ref, to: title)
+  func makeNSView(context: Context) -> Field {
+    let field = Field(string: thread.title)
+    field.delegate = field
+    field.isBordered = false
+    field.focusRingType = .none
+    field.font = .preferredFont(forTextStyle: .body)
+    field.usesSingleLineMode = true
+    field.cell?.isScrollable = true
+    field.backgroundColor = .textBackgroundColor
+    field.setAccessibilityLabel("Title")
+    field.done = { [model, ref = thread.ref] title in
+      if model.renaming == ref { model.renaming = nil }
+      if let title { model.rename(ref, to: title) }
+    }
+    return field
   }
+
+  func updateNSView(_ field: Field, context: Context) {}
 }
 
 private struct TightLabelStyle: LabelStyle {

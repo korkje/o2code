@@ -420,10 +420,18 @@ private struct ShelfGap: View {
 /// goes with focus. Typing stays in the message box while you move between threads.
 private struct CalmSelection: NSViewRepresentable {
   final class Finder: NSView {
+    private var observation: NSKeyValueObservation?
+
     override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
       var view = superview
-      while let next = view, !(next is NSTableView) { view = next.superview }
+      while let next = view, !(next is NSTableView) {
+        // Editing a title gives the list focus all the same.
+        if let row = next as? NSTableRowView {
+          observation = row.observe(\.isEmphasized) { row, _ in MainActor.assumeIsolated { if row.isEmphasized { row.isEmphasized = false } } }
+        }
+        view = next.superview
+      }
       (view as? NSTableView)?.refusesFirstResponder = true
     }
   }
