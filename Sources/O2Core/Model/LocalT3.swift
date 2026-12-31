@@ -14,7 +14,7 @@ package enum LocalT3 {
   }
 
   package static func pairingLink() async throws -> String {
-    var arguments = ["pair", "--label", "o2code"]
+    var arguments = ["pair", "--label", "O2 Code"]
     // Lets checks use the development server instead of the real one.
     if let home = ProcessInfo.processInfo.environment["O2_T3_HOME"] { arguments += ["--base-dir", home] }
     let output = try await run(arguments)

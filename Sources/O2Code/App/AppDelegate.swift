@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Mission Control would bring a test window into view, so it leaves that kind out.
     window.collectionBehavior = studio == nil ? .fullScreenPrimary : [.transient, .ignoresCycle, .fullScreenNone]
     window.isReleasedWhenClosed = false
-    window.title = "o2code"
+    window.title = "O2 Code"
     window.setContentSize(NSSize(width: 1280, height: 820))
     Notices.shared.start(model)
     model.start()

@@ -1,4 +1,4 @@
-o2code includes shapes from Lucide (https://lucide.dev), version 0.564.0, and follows rules and measures of T3 Code (https://github.com/pingdotgg/t3code). Agent logos belong to their owners.
+O2 Code includes shapes from Lucide (https://lucide.dev), version 0.564.0, and follows rules and measures of T3 Code (https://github.com/pingdotgg/t3code). Agent logos belong to their owners.
 
 == Lucide
 ISC License

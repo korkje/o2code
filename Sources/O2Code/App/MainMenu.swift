@@ -83,18 +83,18 @@ final class MainMenu: NSObject, NSMenuItemValidation {
     ])
     let main = NSMenu(title: "Main")
     main.items = [
-      menu("o2code", [
-        item("About o2code", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+      menu("O2 Code", [
+        item("About O2 Code", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
         .separator(),
       ] + own(.app) + [
         .separator(),
         services,
         .separator(),
-        item("Hide o2code", #selector(NSApplication.hide), "h"),
+        item("Hide O2 Code", #selector(NSApplication.hide), "h"),
         item("Hide Others", #selector(NSApplication.hideOtherApplications), "h", [.command, .option]),
         item("Show All", #selector(NSApplication.unhideAllApplications)),
         .separator(),
-        item("Quit o2code", #selector(NSApplication.terminate), "q"),
+        item("Quit O2 Code", #selector(NSApplication.terminate), "q"),
       ]),
       menu("File", own(.file) + [.separator(), item("Close Window", #selector(NSWindow.performClose), "w")]),
       menu("Edit", [

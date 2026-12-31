@@ -56,6 +56,13 @@ struct Studio {
     case "inspector": model.showsInspector.toggle()
     case "draft": model.draft = value
     case "send": await model.send()
+    case "smooth":  // Opens and closes a side panel and tells how evenly the window kept up.
+      for turn in ["opens", "closes"] {
+        await Self.measureStalls("\(value) \(turn)") {
+          if value == "sidebar" { _ = window.contentView?.first(NSOutlineView.self)?.tryToPerform(#selector(NSSplitViewController.toggleSidebar), with: nil) } else { model.showsInspector.toggle() }
+        }
+        try? await Task.sleep(for: .milliseconds(500))
+      }
     case "voiceover":
       // What VoiceOver does when it starts, then a read of everything in the window.
       let set = Selector(("accessibilitySetValue:forAttribute:"))
@@ -215,6 +222,23 @@ struct Studio {
 }
 
 extension Studio {
+  /// The time between one frame's work and the next, on the main thread, for as long as a panel takes to move.
+  static func measureStalls(_ name: String, _ start: () -> Void) async {
+    let clock = ContinuousClock()
+    var gaps: [Duration] = []
+    let (began, used) = (clock.now, usage())
+    let layouts = TranscriptView.Coordinator.layouts
+    start()
+    while clock.now - began < .milliseconds(700) {
+      let tick = clock.now
+      try? await Task.sleep(for: .milliseconds(1))
+      gaps.append(clock.now - tick)
+    }
+    gaps.sort(by: >)
+    let late = gaps.filter { $0 > .milliseconds(9) }
+    print(name, "| busy \(Int((usage() - used) / 0.7 * 100))% | over 8 ms:", late.count, "| worst:", gaps.prefix(5).map { "\(Int($0 / .milliseconds(1)))" }.joined(separator: " "), "ms | text laid out", TranscriptView.Coordinator.layouts - layouts, "times")
+  }
+
   /// Scrolls through the transcript as fast as it will draw and reports the time per frame.
   static func measureScroll(_ scroll: NSScrollView) {
     guard let document = scroll.documentView else { return }

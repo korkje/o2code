@@ -131,7 +131,7 @@ package struct NotBuiltYet: View {
     ContentUnavailableView {
       Label(title, systemImage: symbol)
     } description: {
-      Text("Not in o2code yet. Your threads are in T3 Code too.")
+      Text("Not in O2 Code yet. Your threads are in T3 Code too.")
     } actions: {
       Button("Open T3 Code", action: T3App.open)
     }

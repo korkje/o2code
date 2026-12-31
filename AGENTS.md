@@ -1,4 +1,4 @@
-# o2code
+# O2 Code (o2code)
 
 A native Mac client for T3 Code. The aim is what T3 Code does, where T3 Code has it, looking and feeling as if Apple made it. [ROADMAP.md](ROADMAP.md) says what exists and what comes next.
 
@@ -35,7 +35,7 @@ Sheets, alerts, popovers and menus are never opened in a test run, because macOS
 ## Never
 
 - Bring an app to the front, switch Spaces, move the pointer, or use `open`, `osascript`, `screencapture` or Simulator. The person is working on this Mac. `studio` is the way to look.
-- Touch `~/.t3`, the T3 server on port 3773, or the running T3 Code and o2code apps.
+- Touch `~/.t3`, the T3 server on port 3773, or the running T3 Code and O2 Code apps.
 - Add a dependency. Ask in your report instead.
 - Act on real accounts: no pushes, pull requests, comments, merges or sign-ins against GitHub or any other service. Test git against bare repos in your part's `.dev/<Name>` folder. `dev/feature.sh` makes the app and the probe refuse such calls; don't work around it, and don't use `gh` or `curl` for them either. What needs a real account is checked against T3's source and recorded or made-up answers in a test.
 - Put secrets, names or addresses in code, tests or fixtures.
@@ -53,4 +53,5 @@ The look does not come from T3. Use what macOS 26 gives: system controls, `Form`
 - `package` for what another module needs, nothing else.
 - Unknown values from a newer server never crash and never hide the rest of a list.
 - State that can be lost shows an honest message: loading, empty, failed with a way to try again, and offline.
+- The app is called **O2 Code** wherever a person sees its name. `o2code` is only for the repo, folders and identifiers.
 - Text in the app is sentence case in prose and title case on buttons and menus, plain, and never mentions the server's internals.

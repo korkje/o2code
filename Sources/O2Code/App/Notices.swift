@@ -102,7 +102,7 @@ struct NoticesPane: View {
       }
       if notices.isBlocked, notices.mode != .off {
         Section {
-          LabeledContent("macOS is not letting o2code notify you.") {
+          LabeledContent("macOS is not letting O2 Code notify you.") {
             Button("Open System Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!) }
           }
         }

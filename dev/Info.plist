@@ -3,7 +3,8 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key><string>no.okal.o2code</string>
-  <key>CFBundleName</key><string>o2code</string>
+  <key>CFBundleName</key><string>O2 Code</string>
+  <key>CFBundleDisplayName</key><string>O2 Code</string>
   <key>CFBundleExecutable</key><string>o2code</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -35,6 +36,6 @@
       </dict>
     </dict>
   </dict>
-  <key>NSLocalNetworkUsageDescription</key><string>o2code connects to T3 Code servers on your network.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>O2 Code connects to T3 Code servers on your network.</string>
 </dict>
 </plist>

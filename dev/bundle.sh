@@ -1,11 +1,11 @@
 #!/bin/bash
-# Builds o2code.app in the repo root. `dev/bundle.sh install` also copies it to /Applications.
+# Builds "O2 Code.app" in the repo root. `dev/bundle.sh install` also copies it to /Applications.
 #
 # Signs with a certificate from an Apple developer account when this Mac has one, else ad hoc.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 swift build -c release --product O2Code
-app=o2code.app
+app="O2 Code.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/O2Code" "$app/Contents/MacOS/o2code"

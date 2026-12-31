@@ -62,7 +62,7 @@ struct TranscriptView: NSViewRepresentable {
           if self.thread.detail.olderCursor == before { return }
         }
       }
-      scroll.documentView = text
+      scroll.documentView = Paper(text)
       scroll.drawsBackground = false
       scroll.hasVerticalScroller = true
       scroll.automaticallyAdjustsContentInsets = false
@@ -74,6 +74,7 @@ struct TranscriptView: NSViewRepresentable {
     }
 
     func update(blocks: [Block], outputs: [String: String], pictures: [String: NSImage], hasOlder: Bool, insets: EdgeInsets, reserve: Double) {
+      let isSame = blocks == self.blocks && outputs == self.outputs && pictures == self.pictures && reserve == self.reserve
       self.blocks = blocks
       self.outputs = outputs
       self.pictures = pictures
@@ -82,22 +83,57 @@ struct TranscriptView: NSViewRepresentable {
       let changesInsets = scroll.contentInsets.top != next.top || scroll.contentInsets.bottom != next.bottom
       if changesInsets { scroll.contentInsets = next }
       self.reserve = reserve
-      refresh()
+      if !isSame { refresh() }
       if changesInsets, followsEnd { scrollToEnd() }
     }
 
+    /// How often a change of size reached the text, for measuring.
+    static var layouts = 0
+
+    /// The width the text is wrapped to. It stays while a side panel moves: wrapping a long thread
+    /// anew takes longer than a frame, and lines that keep changing are no pleasure to look at.
+    private var column = 0.0
+    private var seenWidth = 0.0
+    private var settling: Task<Void, Never>?
+    /// What wrapping everything took the last time.
+    private var wrapTime = Duration.zero
+
+    private var available: Double { scroll.contentSize.width - reserve }
+
     @objc private func resized() {
-      refresh()
-      if followsEnd { scrollToEnd() }
+      guard scroll.contentSize.width != seenWidth else {
+        if followsEnd { scrollToEnd() }
+        return
+      }
+      let isFirst = seenWidth == 0
+      seenWidth = scroll.contentSize.width
+      // Someone pulling at the window's edge sees the text follow, when that is quick enough.
+      if isFirst || scroll.window?.inLiveResize == true && wrapTime < .milliseconds(6) { return wrap() }
+      text.place(column: column, x: max(Column.margin, (available - column) / 2))
+      settling?.cancel()
+      settling = Task { [weak self] in
+        try? await Task.sleep(for: .milliseconds(140))
+        guard let self, !Task.isCancelled else { return }
+        settling = nil
+        wrap()
+      }
+    }
+
+    /// Fits the text to the width there is now. What the reader was at stays where it was.
+    private func wrap() {
+      Self.layouts += 1
+      let reading = followsEnd || text.textStorage?.length == 0 ? nil : text.firstVisibleCharacter
+      let offset = reading.map { text.top(ofCharacter: $0) - scroll.contentView.bounds.minY }
+      wrapTime = ContinuousClock().measure { refresh() }
+      if followsEnd { scrollToEnd() } else if let reading, let offset { move(to: min(end, max(-scroll.contentInsets.top, text.top(ofCharacter: reading) - offset))) }
     }
 
     // MARK: Content
 
     private func refresh() {
-      let available = scroll.contentSize.width - reserve
       guard available > 100 else { return }
-      let column = min(Column.text, available - 2 * Column.margin)
-      text.place(column: column, x: (available - column) / 2)
+      if settling == nil || column == 0 { column = min(Column.text, available - 2 * Column.margin) }
+      text.place(column: column, x: max(Column.margin, (available - column) / 2))
 
       let isRunning = thread.detail.activeRun != nil
       var wanted: Set<String> = []

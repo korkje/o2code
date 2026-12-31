@@ -72,7 +72,7 @@ import T3Kit
   package func start() { for saved in store.load() { add(saved) } }
 
   package func pair(link: String, isThisMac: Bool = false) async throws {
-    let session = try await Pairing.pair(link: link, clientName: "o2code on \(Host.current().localizedName ?? "Mac")")
+    let session = try await Pairing.pair(link: link, clientName: "O2 Code on \(Host.current().localizedName ?? "Mac")")
     let base = session.server.base
     let server = add(SavedServer(session: session, name: base.host() ?? "T3", isThisMac: isThisMac || LocalT3.isLoopback(base)))
     try save()

@@ -7,8 +7,29 @@ extension NSAttributedString.Key {
   nonisolated static let codeToCopy = NSAttributedString.Key("o2.codeToCopy")
 }
 
+/// Holds the text, which has a view just as wide as itself. Moving that view sideways moves what is
+/// drawn already, where moving the text inside a wide view would draw it all again.
+final class Paper: NSView {
+  private let text: TranscriptTextView
+
+  init(_ text: TranscriptTextView) {
+    self.text = text
+    super.init(frame: .zero)
+    autoresizingMask = .width
+    addSubview(text)
+  }
+
+  required init?(coder: NSCoder) { fatalError("not archived") }
+
+  override var isFlipped: Bool { true }
+
+  /// A click beside the column belongs to the text too: it ends a selection, or starts one at the line.
+  override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) === self ? text : super.hitTest(point) }
+}
+
 final class TranscriptTextView: NSTextView {
-  private var originX = 0.0
+  /// Room beside the column, for chips and selections that reach a little over the edge.
+  private static let edge = 8.0
   /// Tells which message a character belongs to.
   var owner: (Int) -> String? = { _ in nil }
   /// Makes a quote of a selection, and puts it in the message or in a side chat.
@@ -40,7 +61,7 @@ final class TranscriptTextView: NSTextView {
     view.isSelectable = true
     view.drawsBackground = false
     view.textContainerInset = NSSize(width: 0, height: 16)
-    view.autoresizingMask = .width
+    view.autoresizingMask = []
     view.isVerticallyResizable = false
     // Links keep the colours they are drawn with.
     view.linkTextAttributes = [.cursor: NSCursor.pointingHand]
@@ -52,25 +73,24 @@ final class TranscriptTextView: NSTextView {
   override var allowsVibrancy: Bool { false }
 
   func place(column: Double, x: Double) {
-    if originX != x {
-      originX = x
-      invalidateTextContainerOrigin()
-      needsDisplay = true
-    }
+    let origin = NSPoint(x: (x - Self.edge).rounded(), y: 0)
+    if frame.origin != origin { setFrameOrigin(origin) }
     if textContainer?.size.width != CGFloat(column) {
       textContainer?.size.width = column
       fit()
     }
   }
 
-  override var textContainerOrigin: NSPoint { NSPoint(x: originX, y: textContainerInset.height) }
+  override var textContainerOrigin: NSPoint { NSPoint(x: Self.edge, y: textContainerInset.height) }
 
   /// Makes the view exactly as tall as its text.
   func fit() {
     guard let layoutManager, let textContainer else { return }
     layoutManager.ensureLayout(for: textContainer)
     let height = ceil(layoutManager.usedRect(for: textContainer).height + 2 * textContainerInset.height)
-    if frame.height != height { setFrameSize(NSSize(width: superview?.bounds.width ?? frame.width, height: height)) }
+    let size = NSSize(width: textContainer.size.width + 2 * Self.edge, height: height)
+    if frame.size != size { setFrameSize(size) }
+    if let page = superview, page.frame.height != height { page.setFrameSize(NSSize(width: page.superview?.bounds.width ?? page.frame.width, height: height)) }
     hideCopyButton()
   }
 

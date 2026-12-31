@@ -9,7 +9,7 @@ struct RootView: View {
     @Bindable var model = model
     Group {
       if model.servers.isEmpty {
-        WelcomeView().navigationTitle("o2code")
+        WelcomeView().navigationTitle("O2 Code")
       } else {
         NavigationSplitView {
           SidebarView().navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 380)
@@ -68,7 +68,7 @@ private struct DetailArea: View {
     case .newThread: "New Thread"
     case .settings: "Settings"
     case .page(let page): page.title
-    case nil: "o2code"
+    case nil: "O2 Code"
     }
   }
 

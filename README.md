@@ -1,20 +1,20 @@
-# o2code
+# O2 Code
 
 A native Mac client for [T3 Code](https://github.com/pingdotgg/t3code). It looks and works like a Mac app, and keeps things where T3 Code has them.
 
-o2code is only a client. It pairs with the T3 server you already run, so your threads, projects and agents stay in one place, and you can use T3 Code and o2code side by side.
+O2 Code is only a client. It pairs with the T3 server you already run, so your threads, projects and agents stay in one place, and you can use T3 Code and O2 Code side by side.
 
 ## Run it
 
 You need macOS 26 or later and Xcode 26 or later.
 
 ```sh
-dev/bundle.sh install   # builds o2code.app and copies it to /Applications
+dev/bundle.sh install   # builds O2 Code.app and copies it to /Applications
 ```
 
 Click Connect This Mac to use the T3 Code on the same Mac. For another machine, create a link there, in T3 Code under Settings → Sharing & access or with `t3 pair` in a terminal, and paste it into o2code. A link works once. Add more machines under Settings.
 
-o2code can’t take over the connections T3 Code already has: T3 Code encrypts them for itself.
+O2 Code can’t take over the connections T3 Code already has: T3 Code encrypts them for itself.
 
 ## What works
 
