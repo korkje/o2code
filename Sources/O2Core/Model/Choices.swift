@@ -74,7 +74,9 @@ import T3Kit
 
   // MARK: Sidebar
 
-  package var showsWorkingSection: Bool { flag("sidebarWorkingShelfEnabled", true) }
+  /// Active threads in a folder for each project, which leaves no place for a Working section.
+  package var groupsByProject: Bool { flag("boringSidebarEnabled", false) }
+  package var showsWorkingSection: Bool { !groupsByProject && flag("sidebarWorkingShelfEnabled", true) }
   package var projectOrder: ProjectOrder {
     get { pick("sidebarProjectSortOrder", .recent) }
     set { self["sidebarProjectSortOrder"] = JSON(newValue.rawValue) }

@@ -22,14 +22,16 @@ struct SidebarRows: View {
   @Bindable private var choices = Choices.shared
 
   var body: some View {
+    Chosen(name: "boringSidebarEnabled", title: "Group by project", note: "A folder for each project, with its latest thread first.", fallback: false)
     Chosen(name: "sidebarWorkingShelfEnabled", title: "Working section", note: "Threads that are busy fold away below the others until they need you or finish.", fallback: true)
+      .disabled(choices.groupsByProject)
     Picker(selection: $choices.projectOrder) {
       Text("Last Used").tag(Choices.ProjectOrder.recent)
       Text("Newest").tag(Choices.ProjectOrder.created)
       Text("Name").tag(Choices.ProjectOrder.name)
     } label: {
       Text("Project order")
-      Text("In the sidebar’s filter and for new threads.")
+      Text("In the sidebar and for new threads.")
     }
     .id("sidebarProjectSortOrder")
     LabeledContent {

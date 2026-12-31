@@ -35,7 +35,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | --- | --- | --- |
 | Thread list | Order, pins, Working, Snoozed, Settled, dragging, T3's project icons | ✅ |
 | More for the list | Rename, snooze with choices, undo, select several, titles written anew, a card with the rest beside a row, linked pull requests, files dropped on a thread | ✅ |
-| Grouping | By project, and thread groups (both beta in T3) | ⬜ |
+| Grouping | ✅ By project. Left: thread groups, dragging a thread to another project (beta in T3) | 🔨 |
 | Command palette | Commands, threads by content, projects, files (⌘K, ⌘P, ⇧⌘F) | ✅ |
 | Shortcuts | T3's defaults, and the person's own from T3's settings | ✅ |
 | Notifications | Finished, needs an answer; badge on the Dock icon | ✅ |

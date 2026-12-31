@@ -62,6 +62,9 @@ import T3Kit
   /// The shelves at the bottom of the sidebar that are unfolded. T3 starts with all of them folded too.
   package private(set) var openShelves = Set((UserDefaults.standard.stringArray(forKey: "openShelves") ?? []).compactMap(ThreadSummary.Shelf.init))
   package var settledLimit = 10
+  /// Project folders of the sidebar that are closed, and those that show all of their threads.
+  package private(set) var closedFolders = Set(isStudio ? [] : UserDefaults.standard.stringArray(forKey: "closedFolders") ?? [])
+  package private(set) var fullFolders: Set<String> = []
   /// The thread being dragged in the sidebar.
   package private(set) var dragged: Ref?
   private var move: ThreadMove?
@@ -364,13 +367,37 @@ import T3Kit
   /// The threads in the order the sidebar shows them.
   package var visibleOrder: [ThreadSummary] {
     let shelves = shelves(now: .now)
-    return shelves.pinned + shelves.active + [.working, .snoozed, .settled].flatMap { rows(of: $0, in: shelves) }
+    let active = Choices.shared.groupsByProject ? folders(shelves).flatMap(rows) : shelves.active
+    return shelves.pinned + active + [.working, .snoozed, .settled].flatMap { rows(of: $0, in: shelves) }
   }
+
+  // MARK: Project folders
+
+  package func folders(_ shelves: ThreadShelves) -> [ProjectFolder] {
+    ProjectFolder.sort(shelves.active, projects: projects, kept: search.isEmpty ? projectFilter : nil)
+  }
+
+  package func isOpen(_ folder: ProjectFolder) -> Bool { !closedFolders.contains(folder.id) || !search.isEmpty }
+
+  package func rows(of folder: ProjectFolder) -> [ThreadSummary] {
+    folder.shown(isOpen: isOpen(folder), showsAll: fullFolders.contains(folder.id) || !search.isEmpty, selected: selectedThread?.ref)
+  }
+
+  package func toggle(_ folder: ProjectFolder) {
+    closedFolders.formSymmetricDifference([folder.id])
+    if !Self.isStudio { UserDefaults.standard.set(closedFolders.sorted(), forKey: "closedFolders") }
+  }
+
+  package func toggleAll(of folder: ProjectFolder) { fullFolders.formSymmetricDifference([folder.id]) }
+
+  // MARK: Moving
 
   /// Moves a dragged thread, and shows it in its new place while the servers catch up.
   package func drop(_ ref: Ref, on shelf: ThreadSummary.Shelf, at index: Int) {
     guard move == nil, let thread = server(ref.server)?.shell.listed.first(where: { $0.id == ref.id }) else { return }
     let now = Date.now
+    // Folders have an order of their own.
+    if shelf == .active, Choices.shared.groupsByProject, shelves(now: now).active.contains(where: { $0.ref == ref }) { return }
     let next = ThreadMove(
       thread, to: shelf, at: index, shown: shelves(now: now),
       all: ThreadShelves(servers.flatMap(\.shell.listed), now: now, separatesWorking: Choices.shared.showsWorkingSection), now: now

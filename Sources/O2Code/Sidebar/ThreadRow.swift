@@ -13,10 +13,39 @@ struct ThreadRow: View {
   /// Named when the thread runs on another machine.
   let machine: String?
   let now: Date
+  /// Inside its project's folder, one line is enough.
+  var isInFolder = false
 
   private var choices: Choices { .shared }
 
   var body: some View {
+    Group { if isInFolder { oneLine } else { lines } }
+    .lineLimit(1)
+    .padding(.vertical, 4)
+    .contentShape(.rect)
+    .onHover { isHovered = $0 }
+    .background(CardOnHover(isHovered: isHovered && model.dragged == nil && model.renaming == nil) {
+      ThreadCard(
+        thread: thread, project: project, picture: picture, agent: agent,
+        earlierAgents: thread.earlierAgents.map { model.server(thread.serverId)?.agent($0)?.name ?? $0 }, machine: machine)
+    })
+    .accessibilityElement(children: model.renaming == thread.ref ? .contain : .combine)
+  }
+
+  private var oneLine: some View {
+    HStack(spacing: 5) {
+      if model.renaming == thread.ref { TitleField(thread: thread) } else { title }
+      Spacer(minLength: 4)
+      Group { if isHovered, model.renaming == nil { quickActions } else { status.labelStyle(TightLabelStyle()).frame(height: 14) } }.font(.subheadline)
+    }
+    .padding(.leading, 21)
+  }
+
+  private var title: some View {
+    Text(thread.title).fontWeight(thread.isUnread ? .semibold : .regular).opacity(thread.isRetitling ? 0.5 : 1)
+  }
+
+  private var lines: some View {
     VStack(alignment: .leading, spacing: 3) {
       HStack(spacing: 5) {
         ProjectBadge(picture: picture)
@@ -29,7 +58,7 @@ struct ThreadRow: View {
         TitleField(thread: thread)
       } else {
         HStack(spacing: 4) {
-          Text(thread.title).fontWeight(thread.isUnread ? .semibold : .regular).opacity(thread.isRetitling ? 0.5 : 1)
+          title
           if !hasLastLine {
             Spacer(minLength: 4)
             marks.font(.subheadline).foregroundStyle(.secondary)
@@ -38,16 +67,6 @@ struct ThreadRow: View {
       }
       if hasLastLine { lastLine }
     }
-    .lineLimit(1)
-    .padding(.vertical, 4)
-    .contentShape(.rect)
-    .onHover { isHovered = $0 }
-    .background(CardOnHover(isHovered: isHovered && model.dragged == nil && model.renaming == nil) {
-      ThreadCard(
-        thread: thread, project: project, picture: picture, agent: agent,
-        earlierAgents: thread.earlierAgents.map { model.server(thread.serverId)?.agent($0)?.name ?? $0 }, machine: machine)
-    })
-    .accessibilityElement(children: model.renaming == thread.ref ? .contain : .combine)
   }
 
   /// Without anything to write on the last line, its marks stand beside the title.
