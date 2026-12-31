@@ -53,7 +53,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Handoff | Move a thread to another machine | ⬜ |
 | Voice | Dictation, read aloud, with Apple's own speech first | ⬜ |
 | Visual replies and MCP apps | Pages an agent shows inside a thread | ⬜ |
-| Keeping up with T3 | A report of what changed between two T3 versions, our calls run against the new server, a notice when the server is newer than what is tested | ⬜ |
+| Keeping up with T3 | A report of what changed between two T3 versions, our calls and the app run against the new server, a line under Machines when a server is newer than what is tested | ✅ |
 | A signed app that updates itself | Developer ID, notarised, sign-in kept in the Keychain | ⬜ |
 
 ## Left out

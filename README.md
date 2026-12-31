@@ -57,6 +57,16 @@ dev/serve.sh second 4774 # one more server; pair.sh --print second gives its lin
 dev/studio.sh 'thread:Sync offline;wait:2;shot:.dev/shots/thread.png'
 ```
 
+When T3 Code has a new version:
+
+```sh
+dev/t3-changes.py           # what changed in the calls, settings and shortcuts O2 Code uses
+dev/t3-try.py               # runs our calls and the app against it, beside the version we follow
+dev/t3-try.py --accept      # follows it from now on, when nothing broke
+```
+
+Both take `nightly` or a version, and run T3's own release from `.dev/versions`.
+
 `dev/studio.sh` runs the app where nobody sees it: no Dock icon, no focus, a window beyond every screen. It can open threads, type, send, take pictures and measure. The steps are in `Sources/O2Code/App/Studio.swift`.
 
 ## Thanks

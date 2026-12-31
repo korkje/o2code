@@ -1,5 +1,6 @@
 import O2Core
 import SwiftUI
+import T3Kit
 
 /// Shown until the first server is connected.
 struct WelcomeView: View {
@@ -43,6 +44,10 @@ private struct ServerRow: View {
         VStack(alignment: .leading, spacing: 2) {
           Text(server.name)
           Text(detail).font(.callout).foregroundStyle(.secondary)
+          if server.status == .online, let version = server.version, T3Version.isNewer(version) {
+            Text("Runs T3 Code \(version). O2 Code is tested with \(T3Version.tested), so something new may be missing.")
+              .font(.callout).foregroundStyle(.secondary)
+          }
         }
       } icon: {
         Image(systemName: "desktopcomputer").foregroundStyle(server.status == .online ? .green : .secondary)
