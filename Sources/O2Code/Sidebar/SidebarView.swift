@@ -119,18 +119,31 @@ struct SidebarView: View {
   }
 
   private func drop(at index: Int, in rows: [Row]) {
+    if let drag = model.draggedGroup {
+      let place = place(at: index, in: rows, forGroup: true)
+      if place.shelf == drag.shelf { model.drop(drag.group, on: place.shelf, at: place.index) }
+      return
+    }
     guard let dragged = model.dragged else { return }
     // Between the heading of a group and its last thread is inside it.
     if case .thread(_, _, .group(let group))? = rows[safe: index] { return model.setGroup([dragged], to: group) }
+    let place = place(at: index, in: rows, forGroup: false)
+    model.drop(dragged, on: place.shelf, at: place.index)
+  }
+
+  /// The shelf there, and how many threads and groups stand above. Active groups come before all
+  /// active threads, so there each kind counts its own.
+  private func place(at index: Int, in rows: [Row], forGroup: Bool) -> (shelf: ThreadSummary.Shelf, index: Int) {
     var place = (shelf: ThreadSummary.Shelf.active, index: 0)
     for row in rows.prefix(index) {
       switch row {
       case .header(let shelf): place = (shelf, 0)
-      case .thread(_, _, .list): place.index += 1
-      case .thread, .group, .gap, .more, .folder, .rest: break
+      case .thread(_, _, .list): if place.shelf != .active || !forGroup { place.index += 1 }
+      case .group: if place.shelf != .active || forGroup { place.index += 1 }
+      case .thread, .gap, .more, .folder, .rest: break
       }
     }
-    model.drop(dragged, on: place.shelf, at: place.index)
+    return place
   }
 
   private func list(_ shelves: ThreadShelves, now: Date) -> some View {
@@ -140,7 +153,7 @@ struct SidebarView: View {
         switch row {
         case .header(let shelf): header(shelf, shelves)
         case .thread(let thread, let shelf, let place): self.row(thread, on: shelf, place, now)
-        case .group(let group, let members): GroupHeader(group: group, members: members)
+        case .group(let group, let members): GroupHeader(group: group, members: members).itemProvider { drag(group, members) }
         case .folder(let folder): FolderHeader(folder: folder)
         case .rest(let folder):
           Button(model.fullFolders.contains(folder.id) ? "Show Less" : "Show \(folder.threads.count - ProjectFolder.preview) More") { model.toggleAll(of: folder) }
@@ -153,7 +166,7 @@ struct SidebarView: View {
             .selectionDisabled()
         }
       }
-      .onInsert(of: [.sidebarThread]) { index, _ in drop(at: index, in: rows) }
+      .onInsert(of: [.sidebarThread, .sidebarGroup]) { index, _ in drop(at: index, in: rows) }
     }
     .environment(\.defaultMinListRowHeight, 1)
     .contextMenu(forSelectionType: Ref.self) { refs in
@@ -166,6 +179,12 @@ struct SidebarView: View {
         if model.search.isEmpty { Text("No threads").foregroundStyle(.secondary) } else { ContentUnavailableView.search(text: model.search) }
       }
     }
+  }
+
+  private func drag(_ group: ThreadGroup, _ members: [ThreadSummary]) -> NSItemProvider? {
+    guard model.search.isEmpty, let first = members.first else { return nil }
+    model.dragStarted(group, on: model.shelves(now: .now).pinned.contains { $0.ref == first.ref } ? .pinned : .active)
+    return .inApp(.sidebarGroup)
   }
 
   @ViewBuilder private func header(_ shelf: ThreadSummary.Shelf, _ shelves: ThreadShelves) -> some View {
@@ -207,12 +226,7 @@ struct SidebarView: View {
         // A busy thread has no place of its own to move, and search results have no order.
         guard shelf != .working, model.search.isEmpty, model.renaming == nil else { return nil }
         model.dragStarted(thread.ref)
-        let provider = NSItemProvider()
-        provider.registerDataRepresentation(for: .sidebarThread, visibility: .ownProcess) { done in
-          done(Data(), nil)
-          return nil
-        }
-        return provider
+        return .inApp(.sidebarThread)
       }
       .tag(thread.ref)
   }
@@ -314,6 +328,20 @@ struct PullRequestIcon: View {
 extension UTType {
   /// A thread on its way to another place in the sidebar.
   static let sidebarThread = UTType(exportedAs: "no.okal.o2code.thread")
+  /// The same for a group.
+  static let sidebarGroup = UTType(exportedAs: "no.okal.o2code.group")
+}
+
+extension NSItemProvider {
+  /// Tells only what kind of thing is dragged. The model knows which one.
+  fileprivate static func inApp(_ type: UTType) -> NSItemProvider {
+    let provider = NSItemProvider()
+    provider.registerDataRepresentation(for: type, visibility: .ownProcess) { done in
+      done(Data(), nil)
+      return nil
+    }
+    return provider
+  }
 }
 
 /// Lets a thread be dropped on the header of a shelf, which works for empty and folded ones too.

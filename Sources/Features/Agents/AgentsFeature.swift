@@ -23,6 +23,7 @@ package enum AgentsFeature: FeatureModule {
       rows.map { SettingsEntry(id: "\(pane) \($0.0)", title: $0.0, pane: pane, section: section, terms: $0.1) }
     }
     app.threadBanner { AgentThreadBanners(thread: $0) }
+    app.takeSecret = { SecretTakers.shared.take($0, in: $1) }
     addStudioSteps(to: &app)
   }
 }

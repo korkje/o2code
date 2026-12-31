@@ -116,10 +116,11 @@ struct Studio {
     case "turn":
       ThreadMap.front?.step(Int(value) ?? 1)
       print("turn:", ThreadMap.front.map { "\(($0.current ?? -1) + 1) of \($0.stops.count)" } ?? "no thread")
-    // Puts the first threads of the list in a group: 2=Name. Without a name they leave it.
+    // Puts the first threads of the list in a group: 2=Name, or 3+2=Name to skip three. Without a name they leave it.
     case "group":
       let parts = value.split(separator: "=", maxSplits: 1).map(String.init)
-      let refs = model.visibleOrder.prefix(Int(parts[0]) ?? 1).map(\.ref)
+      let counts = parts[0].split(separator: "+").compactMap { Int($0) }
+      let refs = model.visibleOrder.dropFirst(counts.count > 1 ? counts[0] : 0).prefix(counts.last ?? 1).map(\.ref)
       if let name = parts[safe: 1] { model.named(GroupNaming(refs: refs), name) } else { model.setGroup(refs, to: nil) }
       try? await Task.sleep(for: .seconds(1))
     // The first group's sheet, a new thread in it, or its new name and symbol: edit, new, Name=rocket.
@@ -176,7 +177,15 @@ struct Studio {
       print("drag:", answer)
     case "order":
       let shelves = model.shelves(now: .now)
-      print("[\(value)]", ThreadSummary.Shelf.allCases.map { shelf in "\(shelf): " + shelves[shelf].map { String($0.title.prefix(9)) }.joined(separator: ", ") }.joined(separator: " | "), "| problem", model.problem ?? "none")
+      let names = ThreadSummary.Shelf.allCases.map { shelf in
+        "\(shelf): " + shelves.parts(of: shelf).map { part in
+          switch part {
+          case .thread(let thread): String(thread.title.prefix(9))
+          case .group(let group, let members): "\(group.name)(" + members.map { String($0.title.prefix(9)) }.joined(separator: ", ") + ")"
+          }
+        }.joined(separator: ", ")
+      }
+      print("[\(value)]", names.joined(separator: " | "), "| problem", model.problem ?? "none")
     case "focus": print("focus:", window.firstResponder.map { String(describing: type(of: $0)) } ?? "none")
     case "shot": shoot(window, to: value)
     // Sheets and popovers are not opened in a test; this draws the one on top.

@@ -12,10 +12,15 @@ extension PromptTextView {
     }
     if var value = board.string(forType: .string) {
       // Pasting as is, with ⌘⇧V, leaves keys in the text.
-      if !inline, draft.canStoreSecrets(model), let paste = Secrets.detectAll(value) {
-        draft.catchKeys(paste.secrets)
-        value = paste.text
-        if value.isEmpty && selectedRange().length == 0 { return true }
+      if !inline, let paste = Secrets.detectAll(value) {
+        // A single key goes to the agent that asks for one.
+        if paste.secrets.count == 1, paste.text.isEmpty, let thread = model.selectedThread?.ref,
+          Extensions.app.takeSecret?(paste.secrets[0].value, thread) == true { return true }
+        if draft.canStoreSecrets(model) {
+          draft.catchKeys(paste.secrets)
+          value = paste.text
+          if value.isEmpty && selectedRange().length == 0 { return true }
+        }
       }
       if !inline && Message.asFile(value, remaining: 120000 - (string.utf16.count - selectedRange().length)) {
         draft.attach(FileInfo.temporary("Pasted text.txt"), data: Data(value.utf8), model: model)

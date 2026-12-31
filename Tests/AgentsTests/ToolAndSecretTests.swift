@@ -1,4 +1,5 @@
 import Foundation
+import O2Core
 import T3Kit
 import Testing
 
@@ -190,6 +191,26 @@ private let login: JSON = [
     #expect(inherited?.outcome == "Waiting for an answer in the original thread")
     #expect(request(["secretStatus": "saved"]).outcome == "Saved securely and kept private")
     #expect(request().outcome == nil)
+  }
+
+  @Test func aPastedKeyFillsTheFirstEmptySecret() {
+    #expect(request().emptySecret([:]) == "" && request().emptySecret(["": "t"]) == nil)
+    #expect(request(login).emptySecret(["password": " "]) == "password" && request(login).emptySecret(["password": "t"]) == "host")
+  }
+
+  @Test func aPastedKeyGoesToTheLatestRequestOfItsThread() {
+    let takers = SecretTakers()
+    let (here, there) = (Ref(server: "s", id: "here"), Ref(server: "s", id: "there"))
+    var got: [String] = []
+    let (first, second, other) = (UUID(), UUID(), UUID())
+    takers.add(first, thread: here) { _ in got.append("first"); return true }
+    takers.add(second, thread: here) { _ in got.append("second"); return got.count < 3 }
+    takers.add(other, thread: there) { _ in got.append("other"); return true }
+    #expect(takers.take("k", in: here) && got == ["second"])
+    got = ["", ""]
+    #expect(takers.take("k", in: here) && got == ["", "", "second", "first"])
+    takers.remove(other)
+    #expect(!takers.take("k", in: there))
   }
 
   @Test func answersWithTheTrimmedSecret() {

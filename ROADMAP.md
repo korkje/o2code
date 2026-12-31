@@ -12,7 +12,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Richer messages | Pictures, copy buttons, find in thread, syntax colours, file links that open here, a map of the thread, Mermaid, formulas, film and sound | ✅ |
 | Turn details | Plan card with Implement, task list, subagents and their timelines, file reads and searches, errors and limits with Resume | ✅ |
 | Rewind and fork | Edit an earlier message, revert files, fork from a response, side chats | ✅ |
-| Message box | Files and images, `/` commands, `$` skills, `@` files, threads, projects and models, `#` pull requests, quotes, prompt history, stash, edit what is queued, follow-up setting, `/secret` and pasted keys kept out of the chat. Left: 1Password references, filling an agent's request for a key from a paste | ✅ |
+| Message box | Files and images, `/` commands, `$` skills, `@` files, threads, projects and models, `#` pull requests, quotes, prompt history, stash, edit what is queued, follow-up setting, `/secret` and pasted keys kept out of the chat. Left: 1Password references | ✅ |
 | Models | Picker with search, favourites, options, limits; several models at once | ✅ |
 | Start of a thread | Machine, base branch, earlier worktree, no project, in the background | ✅ |
 
@@ -35,7 +35,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | --- | --- | --- |
 | Thread list | Order, pins, Working, Snoozed, Settled, dragging, T3's project icons | ✅ |
 | More for the list | Rename, snooze with choices, undo, select several, titles written anew, a card with the rest beside a row, linked pull requests, files dropped on a thread | ✅ |
-| Grouping | By project, and thread groups across machines (both beta in T3). Threads can start in a group and move to another project. Left: placing a group by dragging it | ✅ |
+| Grouping | By project, and thread groups across machines (both beta in T3). Threads can start in a group and move to another project. | ✅ |
 | Command palette | Commands, threads by content, projects, files (⌘K, ⌘P, ⇧⌘F) | ✅ |
 | Shortcuts | T3's defaults, and the person's own from T3's settings | ✅ |
 | Notifications | Finished, needs an answer; badge on the Dock icon | ✅ |

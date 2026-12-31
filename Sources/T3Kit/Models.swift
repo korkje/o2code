@@ -392,9 +392,36 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   /// that sorts the same way, so they can be mixed.
   var activeKey: String {
     let latest = [activeAt, runRequestedAt, runCompletedAt].compactMap(\.self).max() ?? activeAt
-    guard let activeOrder, let activeOrderedAt, latest <= activeOrderedAt else { return Self.orderKey(latest) }
+    return arrangedKey(since: latest) ?? Self.orderKey(latest)
+  }
+
+  /// The place it was dragged to, unless something newer has happened.
+  private func arrangedKey(since latest: Date) -> String? {
+    guard let activeOrder, let activeOrderedAt, latest <= activeOrderedAt else { return nil }
     // It can be at the top for as long as nothing newer happens elsewhere, but not longer.
     return max(activeOrder, Self.orderKey(activeOrderedAt + 60))
+  }
+
+  /// When the first thread of a group last came back, seen from when the group got its second thread.
+  /// Only the latest run is known, so one after that hides the earlier ones.
+  private func placedAt(_ formedAt: Date?) -> Date {
+    guard let formedAt else { return activeAt }
+    let run = max(runRequestedAt ?? .distantPast, runCompletedAt ?? .distantPast)
+    return max(activeAt, min(run, formedAt))
+  }
+
+  /// Sort keys for the active shelf. Runs move a thread to the top only where busy threads have a
+  /// section of their own to come back from.
+  static func activeKeys(_ threads: [ThreadSummary], among context: [ThreadSummary], followsRuns: Bool) -> [ThreadMove.Row: String] {
+    var keys = Dictionary(
+      threads.map { ($0.row, followsRuns ? $0.activeKey : $0.activeOrder ?? orderKey($0.activeAt)) }, uniquingKeysWith: { first, _ in first })
+    let grouped = GroupOrder.keys(
+      threads, among: context,
+      own: { thread, formedAt in followsRuns ? thread.arrangedKey(since: thread.placedAt(formedAt)) : thread.activeOrder },
+      first: { thread, formedAt in orderKey(followsRuns ? thread.placedAt(formedAt) : thread.activeAt) },
+      movedAt: { $0.activeOrderedAt ?? .distantPast })
+    for case (let row, let key?) in grouped { keys[row] = key }
+    return keys
   }
 
   /// Ten letters that count down as time goes up.
@@ -417,9 +444,11 @@ public struct ThreadShelves: Equatable, Sendable {
   public private(set) var working: [ThreadSummary] = []
   public private(set) var snoozed: [ThreadSummary] = []
   public private(set) var settled: [ThreadSummary] = []
+  /// What the active shelf is sorted by.
+  private(set) var activeKeys: [ThreadMove.Row: String] = [:]
 
   /// Without a section for busy threads, they stay among the active ones. Those in a group always do.
-  public init(_ threads: some Sequence<ThreadSummary>, now: Date, separatesWorking: Bool = true) {
+  public init(_ threads: [ThreadSummary], now: Date, separatesWorking: Bool = true) {
     for thread in threads where !thread.isArchived && !thread.isChild {
       switch thread.shelf(at: now) {
       case .pinned: pinned.append(thread)
@@ -429,14 +458,38 @@ public struct ThreadShelves: Equatable, Sendable {
       case .settled: settled.append(thread)
       }
     }
-    let keys = Dictionary(active.map { ($0.id, $0.activeKey) }, uniquingKeysWith: { first, _ in first })
-    active.sort { (a, b) in keys[a.id] == keys[b.id] ? a.id < b.id : keys[a.id]!.utf16.lexicographicallyPrecedes(keys[b.id]!.utf16) }
-    // Rows dragged by hand keep their order key and come first.
-    pinned.sort { Self.ordered($0.pinOrder, $1.pinOrder) ?? Self.newest($0, $1, \.createdAt) }
+    joinPinnedGroups()
+    let everyone = threads.filter { !$0.isArchived && !$0.isChild }
+    let keys = ThreadSummary.activeKeys(active, among: everyone, followsRuns: separatesWorking)
+    activeKeys = keys
+    active.sort { (a, b) in
+      let (left, right) = (keys[a.row]!, keys[b.row]!)
+      return left == right ? (a.id, a.serverId) < (b.id, b.serverId) : OrderKey.precedes(left, right)
+    }
+    sortPinned()
     working.sort { Self.newest($0, $1, \.lastMessageAt) }
     snoozed.sort { ($0.snoozedUntil ?? .distantPast, $0.id) < ($1.snoozedUntil ?? .distantPast, $1.id) }
     settled.sort { Self.newest($0, $1) { $0.settledAt ?? $0.lastMessageAt } }
-    joinPinnedGroups()
+  }
+
+  /// Threads with a place come first, then the newest. A group without one stands where its oldest thread would.
+  private mutating func sortPinned() {
+    let grouped = GroupOrder.keys(pinned, among: pinned, own: { thread, _ in thread.pinOrder }, first: { _, _ in nil }, movedAt: { _ in .distantPast })
+    let keys = Dictionary(pinned.map { ($0.row, grouped[$0.row] ?? $0.pinOrder) }, uniquingKeysWith: { first, _ in first })
+    var oldest: [String: Date] = [:]
+    for thread in pinned where keys[thread.row]! == nil {
+      if let id = thread.group?.id { oldest[id] = min(oldest[id] ?? .distantFuture, thread.createdAt) }
+    }
+    pinned.sort { a, b in
+      if let isFirst = Self.ordered(keys[a.row]!, keys[b.row]!) { return isFirst }
+      if keys[a.row]! == nil {
+        let (left, right) = (a.group.flatMap { oldest[$0.id] } ?? a.createdAt, b.group.flatMap { oldest[$0.id] } ?? b.createdAt)
+        if left != right { return left > right }
+        if a.group?.id != b.group?.id { return (a.group?.id ?? "") < (b.group?.id ?? "") }
+        if a.createdAt != b.createdAt { return a.createdAt < b.createdAt }
+      }
+      return (a.id, a.serverId) < (b.id, b.serverId)
+    }
   }
 
   /// One pinned thread keeps its whole group among the pinned ones.
@@ -446,14 +499,6 @@ public struct ThreadShelves: Equatable, Sendable {
     func isJoining(_ thread: ThreadSummary) -> Bool { thread.group.map { groups.contains($0.id) } ?? false }
     pinned += active.filter(isJoining)
     active.removeAll(where: isJoining)
-  }
-
-  /// Only what a person puts in order by hand: a group keeps its threads in an order of its own.
-  public var ungrouped: ThreadShelves {
-    var shelves = self
-    shelves.pinned.removeAll { $0.group != nil }
-    shelves.active.removeAll { $0.group != nil }
-    return shelves
   }
 
   mutating func remove(_ row: ThreadMove.Row) -> ThreadSummary? {

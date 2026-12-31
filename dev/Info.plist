@@ -16,8 +16,12 @@
   <key>UTExportedTypeDeclarations</key>
   <array>
     <dict>
-      <!-- Threads dragged within the sidebar. -->
+      <!-- Threads and groups dragged within the sidebar. -->
       <key>UTTypeIdentifier</key><string>no.okal.o2code.thread</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>no.okal.o2code.group</string>
       <key>UTTypeConformsTo</key><array><string>public.data</string></array>
     </dict>
   </array>

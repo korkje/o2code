@@ -78,6 +78,8 @@ import T3Kit
   package var relocation: Relocation?
   /// The thread being dragged in the sidebar.
   package private(set) var dragged: Ref?
+  /// The group being dragged there, by its heading.
+  package private(set) var draggedGroup: GroupDrag?
   private var move: ThreadMove?
   /// Several threads picked in the sidebar to act on together. Empty when it is just the open one.
   package var picked: Set<Ref> = []
@@ -422,7 +424,7 @@ import T3Kit
   // MARK: Groups
 
   package func parts(of shelf: ThreadSummary.Shelf, in shelves: ThreadShelves) -> [ShelfPart] {
-    ShelfPart.parts(shelves[shelf], groupsFirst: shelf == .active)
+    shelves.parts(of: shelf)
   }
 
   private func ordered(_ shelf: ThreadSummary.Shelf, in shelves: ThreadShelves) -> [ThreadSummary] {
@@ -463,10 +465,22 @@ import T3Kit
     let now = Date.now
     // Folders have an order of their own.
     if shelf == .active, Choices.shared.groupsByProject, shelves(now: now).active.contains(where: { $0.ref == ref }) { return }
-    let next = ThreadMove(
-      thread, to: shelf, at: index, shown: shelves(now: now).ungrouped,
-      all: ThreadShelves(withoutMovedCopies(servers.flatMap(\.listed)), now: now, separatesWorking: Choices.shared.showsWorkingSection), now: now
-    ) { server($0)?.status == .online }
+    carryOut(ThreadMove(thread, to: shelf, at: index, shown: shelves(now: now), all: everyShelf(now), now: now) { server($0)?.status == .online })
+  }
+
+  /// Moves a dragged group within its shelf.
+  package func drop(_ group: ThreadGroup.ID, on shelf: ThreadSummary.Shelf, at index: Int) {
+    guard move == nil else { return }
+    let now = Date.now
+    carryOut(ThreadMove(group: group, on: shelf, at: index, shown: shelves(now: now), all: everyShelf(now), now: now) { server($0)?.status == .online })
+  }
+
+  /// With the threads that a filter hides, whose places are taken.
+  private func everyShelf(_ now: Date) -> ThreadShelves {
+    ThreadShelves(withoutMovedCopies(servers.flatMap(\.listed)), now: now, separatesWorking: Choices.shared.showsWorkingSection)
+  }
+
+  private func carryOut(_ next: ThreadMove?) {
     guard let next else { return }
     move = next
     Task {
@@ -477,7 +491,7 @@ import T3Kit
       // The new order arrives apart from the answers. Without this wait the row could jump back for a moment.
       for _ in 0..<40 {
         let shelves = shelvesOnServer(now: .now)
-        if next.applied(to: shelves) == shelves { return }
+        if next.isDone(in: shelves) { return }
         try? await Task.sleep(for: .milliseconds(50))
       }
     }
@@ -500,11 +514,24 @@ import T3Kit
   package func dragStarted(_ ref: Ref) {
     dragged = ref
     Task {
-      while NSEvent.pressedMouseButtons & 1 == 1 { try? await Task.sleep(for: .milliseconds(100)) }
-      // The drop itself comes right after the release.
-      try? await Task.sleep(for: .milliseconds(400))
+      await dragEnd()
       if dragged == ref { dragged = nil }
     }
+  }
+
+  package func dragStarted(_ group: ThreadGroup, on shelf: ThreadSummary.Shelf) {
+    let drag = GroupDrag(group: group.id, shelf: shelf)
+    draggedGroup = drag
+    Task {
+      await dragEnd()
+      if draggedGroup == drag { draggedGroup = nil }
+    }
+  }
+
+  private func dragEnd() async {
+    while NSEvent.pressedMouseButtons & 1 == 1 { try? await Task.sleep(for: .milliseconds(100)) }
+    // The drop itself comes right after the release.
+    try? await Task.sleep(for: .milliseconds(400))
   }
 
   package func step(_ offset: Int) {
@@ -713,4 +740,9 @@ package struct DraftContext: Identifiable, Hashable {
 
 extension Array {
   package nonisolated subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}
+
+package struct GroupDrag: Equatable {
+  package let group: ThreadGroup.ID
+  package let shelf: ThreadSummary.Shelf
 }

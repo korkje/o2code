@@ -99,5 +99,19 @@ enum OrderKey {
     return zip(order, fresh).filter { keys[$0] != $1 }.map { (id: $0, key: $1) }
   }
 
+  /// Keys for rows that go between two others and stay together, or `nil` when they don't fit.
+  static func within(_ low: String?, _ high: String?, count: Int, taken: Set<String>, top: String?) -> [String]? {
+    var low = low == nil && top != nil && (high == nil || precedes(top!, high!)) ? top : low
+    var keys: [String] = []
+    while keys.count < count {
+      var key = between(low, high)
+      while let found = key, taken.contains(found) { key = between(found, high) }
+      guard let key else { return nil }
+      keys.append(key)
+      low = key
+    }
+    return keys
+  }
+
   static func precedes(_ a: String, _ b: String) -> Bool { a.utf8.lexicographicallyPrecedes(b.utf8) }
 }

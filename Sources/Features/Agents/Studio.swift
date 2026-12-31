@@ -70,7 +70,11 @@ extension AgentsFeature {
       guard let server = Store.shared.machine(model) else { return }
       ToolsStore.shared.found[server.id] = json(value)
     }
-    app.studioSteps["agents-secret-request"] = { value, _, _ in AgentsStudio.shared.requests = json(value).flatMap { SecretRequest($0) }.map { [$0] } ?? [] }
+    app.studioSteps["agents-secret-request"] = { value, _, model in
+      // The open thread is the one that asks.
+      let thread = JSON.string(model.selectedThread?.id ?? "")
+      AgentsStudio.shared.requests = json(value).flatMap { SecretRequest($0.patched(set: ["threadId": thread], reset: nil)) }.map { [$0] } ?? []
+    }
     app.studioSteps["agents-limit"] = { value, _, _ in
       guard let failure = json(value) else { return AgentsStudio.shared.limit = nil }
       AgentsStudio.shared.limit = Banners.limit(

@@ -233,6 +233,11 @@ struct SecretRequest: Identifiable, Equatable {
     return payload(fields ? ["type": "save", "values": .object(filled)] : ["type": "save", "secret": filled[""] ?? ""])
   }
 
+  /// The first secret that is still missing.
+  func emptySecret(_ values: [String: String]) -> String? {
+    inputs.first { $0.secret && (values[$0.key] ?? "").allSatisfy(\.isWhitespace) }?.key
+  }
+
   var decline: JSON { payload(["type": "decline"]) }
 
   private func payload(_ answer: JSON) -> JSON { ["threadId": .string(threadID), "turnItemId": .string(id), "answer": answer] }

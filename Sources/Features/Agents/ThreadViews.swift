@@ -181,11 +181,31 @@ private struct LimitBanner: View {
   }
 }
 
+/// The requests on screen, which a key pasted in the message box goes to.
+final class SecretTakers {
+  static let shared = SecretTakers()
+  private var takers: [(id: UUID, thread: Ref, take: (String) -> Bool)] = []
+
+  func add(_ id: UUID, thread: Ref, _ take: @escaping (String) -> Bool) {
+    remove(id)
+    takers.append((id, thread, take))
+  }
+
+  func remove(_ id: UUID) { takers.removeAll { $0.id == id } }
+
+  /// The latest request with an empty field gets it.
+  func take(_ value: String, in thread: Ref) -> Bool {
+    takers.reversed().contains { $0.thread == thread && $0.take(value) }
+  }
+}
+
 /// An agent asking for a secret. What is typed goes to the machine and is forgotten here.
 struct SecretRequestCard: View {
   let server: Server
   let request: SecretRequest
+  @State private var id = UUID()
   @State private var values: [String: String] = [:]
+  @FocusState private var focused: String?
   @State private var failure: String?
   @State private var isSending = false
 
@@ -212,7 +232,13 @@ struct SecretRequestCard: View {
         }
       }
     }
-    .onDisappear { values = [:] }
+    .onAppear {
+      if request.outcome == nil { SecretTakers.shared.add(id, thread: Ref(server: server.id, id: request.threadID), take) }
+    }
+    .onDisappear {
+      SecretTakers.shared.remove(id)
+      values = [:]
+    }
   }
 
   @ViewBuilder private var form: some View {
@@ -226,7 +252,7 @@ struct SecretRequestCard: View {
             TextField(input.label, text: binding(input.key), prompt: Text(input.placeholder))
           }
         }
-        .labelsHidden().textFieldStyle(.roundedBorder).onSubmit(save)
+        .labelsHidden().textFieldStyle(.roundedBorder).focused($focused, equals: input.key).onSubmit(save)
       }
     }
     if let failure { Label(failure, systemImage: "exclamationmark.triangle").font(.callout) }
@@ -241,6 +267,14 @@ struct SecretRequestCard: View {
 
   private func binding(_ key: String) -> Binding<String> {
     Binding(get: { values[key, default: ""] }, set: { values[key] = $0 })
+  }
+
+  private func take(_ value: String) -> Bool {
+    guard !isSending, let key = request.emptySecret(values) else { return false }
+    failure = nil
+    values[key] = value
+    focused = key
+    return true
   }
 
   private func save() {

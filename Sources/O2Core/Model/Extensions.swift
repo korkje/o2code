@@ -40,6 +40,8 @@ package struct Extensions {
   package var playAttachment: ((Entry.Attachment, AppModel) -> Void)?
   /// Buttons in the message box, before the one that sends.
   package var composerButtons: [() -> AnyView] = []
+  /// Gives a pasted key to what an agent asks for in the thread. False when nothing there waits for one.
+  package var takeSecret: ((String, Ref) -> Bool)?
   /// Runs before a message goes, for parts that still have something to add to it.
   package var beforeSend: [(AppModel) async -> Void] = []
   /// The text view of the message box in front. Writing through it keeps the caret and undo.
