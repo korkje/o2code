@@ -50,7 +50,7 @@ enum BuiltIn: FeatureModule {
     AppCommand("thread.popout", "Open in New Window", symbol: "macwindow.badge.plus", menu: .thread, isAvailable: hasThread) { model in if let thread = model.selectedThread { ThreadWindow.show(thread.ref, model) } },
     AppCommand("thread.pin", title: { $0.chosenThreads.contains { $0.pinnedAt == nil } ? "Pin" : "Unpin" }, symbol: "pin", menu: .thread, group: 1, shortcut: .init("p", [.command, .shift]), isAvailable: hasThread) { $0.togglePin($0.chosen) },
     AppCommand("thread.settle", title: { $0.chosenThreads.contains { !$0.isSettled } ? "Settle" : "Move Back to Active" }, symbol: "checkmark.circle", menu: .thread, group: 1, shortcut: .init("s", [.command, .shift]), isAvailable: hasThread) { $0.toggleSettled($0.chosen) },
-    AppCommand("thread.snooze", "Snooze…", symbol: "moon.zzz", menu: .thread, group: 1, isAvailable: hasThread) { $0.snoozing = $0.chosen },
+    AppCommand("thread.snooze", "Snooze…", symbol: "clock", menu: .thread, group: 1, isAvailable: hasThread) { $0.snoozing = $0.chosen },
     AppCommand("thread.rename", "Rename…", symbol: "pencil", menu: .thread, group: 2, isAvailable: hasThread) { $0.renaming = $0.selectedThread?.ref },
     AppCommand("thread.regenerateTitle", "Regenerate Title", symbol: "sparkles", menu: .thread, group: 2, isAvailable: { $0.selectedThread?.isRetitling == false }) { $0.regenerateTitle($0.chosen) },
     AppCommand("thread.copyReference", "Copy Link", symbol: "link", menu: .thread, group: 2, shortcut: .init("c", [.command, .shift]), isAvailable: hasThread) { $0.copyLink($0.chosen) },

@@ -52,21 +52,22 @@ struct ThreadRow: View {
 
   /// Settle and snooze at hand, where the time was.
   private var quickActions: some View {
-    HStack(spacing: 2) {
+    HStack(spacing: 0) {
       if shelf == .snoozed {
         Button("Wake", systemImage: "sun.max") { model.wake([thread.ref]) }.help("Wake")
       } else if thread.canSnooze, shelf != .settled {
-        Menu("Snooze", systemImage: "moon.zzz") { SnoozeItems(refs: [thread.ref]) }
+        Menu("Snooze", systemImage: "clock") { SnoozeItems(refs: [thread.ref]) }
           .menuStyle(.button).menuIndicator(.hidden).help("Snooze")
       }
       if thread.isSettled {
-        Button("Move Back to Active", systemImage: "tray.and.arrow.up") { model.toggleSettled([thread.ref]) }.help("Move back to active")
+        Button("Move Back to Active", systemImage: "arrow.uturn.backward") { model.toggleSettled([thread.ref]) }.help("Move back to active")
       } else {
-        Button("Settle", systemImage: "checkmark.circle") { model.settle([thread.ref]) }.help("Settle")
+        Button("Settle", systemImage: "checkmark") { model.settle([thread.ref]) }.labelStyle(TightLabelStyle()).help("Settle")
       }
     }
     .labelStyle(.iconOnly).buttonStyle(RowActionStyle())
-    .frame(height: 14).fixedSize()
+    // The last one ends where the times and the marks below end. Its light goes a little further.
+    .frame(height: 14).fixedSize().padding(.trailing, -RowActionStyle.inset)
   }
 
   /// What doesn't fit in the row.
@@ -91,7 +92,7 @@ struct ThreadRow: View {
     case .working: Label("Working", systemImage: "ellipsis").symbolEffect(.variableColor.iterative).foregroundStyle(.tint)
     case .ready where thread.isUnread: Label("Done", systemImage: "checkmark.circle").foregroundStyle(.green)
     case .ready where shelf == .snoozed:
-      Label(SnoozeChoice.remaining(until: thread.snoozedUntil ?? now, now: now), systemImage: "moon.zzz").foregroundStyle(.secondary).monospacedDigit()
+      Label(SnoozeChoice.remaining(until: thread.snoozedUntil ?? now, now: now), systemImage: "clock").foregroundStyle(.secondary).monospacedDigit()
     case .ready: Text(Self.age(from: thread.lastMessageAt, to: now)).foregroundStyle(.secondary).monospacedDigit()
     }
   }
@@ -171,12 +172,13 @@ private struct TightLabelStyle: LabelStyle {
 
 /// Clear on a row in any state, and lit up under the pointer.
 private struct RowActionStyle: ButtonStyle {
+  static let inset = 6.0
   @State private var isHovered = false
 
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .font(.system(size: 13, weight: .medium)).foregroundStyle(.primary.opacity(isHovered ? 1 : 0.8))
-      .frame(width: 22, height: 20)
+      .font(.subheadline).foregroundStyle(.primary.opacity(isHovered ? 1 : 0.8))
+      .padding(.horizontal, Self.inset).frame(height: 20)
       .background(.primary.opacity(configuration.isPressed ? 0.2 : isHovered ? 0.12 : 0), in: .rect(cornerRadius: 6))
       .contentShape(.rect).onHover { isHovered = $0 }
   }

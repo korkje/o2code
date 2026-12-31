@@ -17,12 +17,12 @@ struct ThreadMenu: View {
     if threads.allSatisfy({ $0.shelf(at: .now) == .snoozed }) {
       Button("Wake", systemImage: "sun.max") { model.wake(refs) }
     } else {
-      Menu("Snooze", systemImage: "moon.zzz") { SnoozeItems(refs: refs) }.disabled(!threads.allSatisfy(\.canSnooze))
+      Menu("Snooze", systemImage: "clock") { SnoozeItems(refs: refs) }.disabled(!threads.allSatisfy(\.canSnooze))
     }
     if threads.contains(where: { !$0.isSettled }) {
       Button("Settle", systemImage: "checkmark.circle") { model.toggleSettled(refs) }
     } else {
-      Button("Move Back to Active", systemImage: "tray.and.arrow.up") { model.toggleSettled(refs) }
+      Button("Move Back to Active", systemImage: "arrow.uturn.backward") { model.toggleSettled(refs) }
     }
     if threads.contains(where: \.canBeUnread) { Button("Mark as Unread", systemImage: "circle.badge") { model.markUnread(refs) } }
     Divider()
