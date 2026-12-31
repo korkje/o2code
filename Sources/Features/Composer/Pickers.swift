@@ -20,6 +20,10 @@ extension Draft {
       model.problem = "Remove attached files before switching machines."
       return
     }
+    if server.id != model.server?.id && secretServer != nil && !Secrets.saved(in: model.draft).isEmpty {
+      model.problem = "Remove the saved keys before switching machines."
+      return
+    }
     if !scratch {
       let current = model.project(model.composerProject)
       let projects = server.shell.projects.filter { !$0.isArchived }

@@ -11,7 +11,9 @@ package enum ComposerFeature: FeatureModule {
     app.attachFile = { url, model in Draft.current(model).attach(url, model: model) }
     app.composer = { AnyView(ComposerView(isRunning: $0)) }
     app.messageField = { model in Draft.current(model).field }
+    // A ; ends a step, so in the text it is written &semi.
     app.studioSteps["type"] = { value, window, _ in
+      let value = value.replacing("&semi", with: ";")
       window.contentView?.first(PromptTextView.self)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
     }
     app.studioSteps["return"] = { _, window, _ in
@@ -49,13 +51,13 @@ private struct ComposerBox: View {
         }.font(.callout).padding(.leading, 14).padding(.trailing, 8).padding(.top, 8)
       }
       Shelf(draft: draft).disabled(draft.sending)
+      PendingKeys(draft: draft)
       PromptField(text: $model.draft, prompt: prompt) { Task { await draft.send(model) } }
-        .padding(.horizontal, 14).padding(.top, draft.files.isEmpty && model.contexts.isEmpty ? 12 : 2)
+        .padding(.horizontal, 14).padding(.top, draft.files.isEmpty && model.contexts.isEmpty && draft.keys.isEmpty ? 12 : 6)
         .popover(isPresented: $draft.stashOpen) { StashList(draft: draft) }
       if model.composingNew { StartOptions(draft: draft) }
       HStack(spacing: 0) {
-        Button("Attach Files", systemImage: "paperclip") { attach() }.labelStyle(.iconOnly).help("Attach files")
-          .disabled(model.server == nil || draft.sending)
+        attachButton.disabled(model.server == nil || draft.sending)
         Button(model.mode.title, systemImage: model.mode.symbol) { draft.popup = "composer.mode" }
           .labelStyle(ComposerLabelStyle(isShort: isNarrow)).fixedSize().help("What the agent may do without asking")
           .accessibilityLabel("Access, \(model.mode.title)")
@@ -95,13 +97,30 @@ private struct ComposerBox: View {
       await refreshCatalog()
     }
     .background { SentMessages(draft: draft) }
+    .sheet(item: $draft.adding) { sheet in
+      AddSecretSheet(taken: sheet.taken) { name, value in Task { await draft.add(name, value: value, from: sheet, model) } }
+    }
+  }
+
+  /// A menu where there is more to attach than files.
+  @ViewBuilder private var attachButton: some View {
+    if draft.canStoreSecrets(model) {
+      Menu {
+        Button("Files…", systemImage: "doc") { attach() }
+        Button("Secret…", systemImage: "key") { draft.startAddingSecret(model) }
+      } label: { Label("Attach", systemImage: "paperclip").labelStyle(.iconOnly) }
+        .menuStyle(.button).menuIndicator(.hidden).fixedSize().help("Attach files or a secret")
+    } else {
+      Button("Attach Files", systemImage: "paperclip") { attach() }.labelStyle(.iconOnly).help("Attach files")
+    }
   }
 
   private func follow() async {
-    guard let connection = model.server?.connection else { return }
+    guard let server = model.server, let connection = server.connection else { return }
     do {
       let config = try await connection.call("server.getConfig")
       try Task.checkCancellation()
+      Draft.storesSecrets[server.id] = config["pastedSecretFiles"] == true
       draft.config = config
       guard let thread = model.openThread else { return }
       try await connection.stream("orchestration.subscribePromptSuggestion", ["threadId": JSON(thread.id.id)]) { items in
@@ -206,7 +225,7 @@ private struct ComposerBox: View {
       }
     }
     .buttonStyle(.glassProminent).buttonBorderShape(.circle)
-    .disabled(!stops && !draft.canSend(model)).help(label).accessibilityLabel(label)
+    .disabled(!stops && !draft.canSend(model)).help(draft.secretBlock(model) ?? label).accessibilityLabel(label)
     .contextMenu {
       if (model.composingNew || isRunning) && !saves {
         Button(model.composingNew ? "Start in Background" : draft.queue ? "Steer" : "Queue") {

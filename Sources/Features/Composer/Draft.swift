@@ -41,6 +41,7 @@ extension AppModel {
     var run: String
     /// What was in the box before, to put back.
     var saved: JSON
+    var keys: [PastedKey] = []
   }
 
   let key: String
@@ -64,6 +65,13 @@ extension AppModel {
   var stashOpen = false
   var editing: Editing?
   var config: JSON?
+  /// Pasted keys that wait to be secured. Only in memory, so never part of what is saved.
+  var keys: [PastedKey] = []
+  var adding: AddingSecret?
+  var securing = false
+  @ObservationIgnored var secureAgain = false
+  /// The machine that holds the files of the keys secured here.
+  var secretServer: String?
   var providerId: String?
   var queue = UserDefaults.standard.string(forKey: "followUpBehavior") == "queue" {
     didSet { if !AppModel.isStudio { UserDefaults.standard.set(queue ? "queue" : "steer", forKey: "followUpBehavior") } }
@@ -146,8 +154,12 @@ extension AppModel {
   // MARK: Keeping
 
   func snapshot(_ model: AppModel) -> JSON {
-    ["text": JSON(model.draft), "contexts": .array(model.contexts.map(\.record)), "files": .array(files.map(\.saved)),
-      "offsets": .object(offsets.mapValues { .number(Double($0)) }), "fresh": .bool(fresh)]
+    var value: [String: JSON] = [
+      "text": JSON(model.draft), "contexts": .array(model.contexts.map(\.record)), "files": .array(files.map(\.saved)),
+      "offsets": .object(offsets.mapValues { .number(Double($0)) }), "fresh": .bool(fresh),
+    ]
+    if let secretServer { value["secretServer"] = JSON(secretServer) }
+    return .object(value)
   }
 
   private func isEmpty(_ value: JSON) -> Bool {
@@ -178,6 +190,7 @@ extension AppModel {
     offsets = saved["offsets"]?.object?.compactMapValues(\.int) ?? [:]
     files = saved["files"]?.array?.compactMap(Upload.init(saved:)) ?? []
     fresh = saved["fresh"]?.bool == true
+    secretServer = saved["secretServer"]?.string
     recalled = nil
     cursor = model.draft.utf16.count
     save(model, immediate: true)
@@ -186,6 +199,7 @@ extension AppModel {
   func clear(_ model: AppModel) {
     accepted = nil
     for file in files { file.remove() }
+    (keys, adding) = ([], nil)
     restore([:], model)
   }
 
@@ -198,6 +212,7 @@ extension AppModel {
   /// ⌘S: puts the draft away, or with an empty box brings one back.
   func stash(_ model: AppModel, index: Int? = nil) {
     guard !sending, editing == nil else { return NSSound.beep() }
+    if index == nil && !keys.isEmpty { model.problem = "Secure or remove pending keys before stashing."; return }
     if index == nil && (!model.draft.isEmpty || !files.isEmpty || !model.contexts.isEmpty) {
       guard files.allSatisfy({ $0.attachment != nil }) else {
         model.problem = files.contains { $0.failure != nil }
@@ -214,6 +229,10 @@ extension AppModel {
       guard let value = Self.memory[safe: i] else { return }
       if value["files"]?.array?.contains(where: { $0["server"]?.string != model.server?.id }) == true {
         model.problem = "Restore this prompt on the machine where you attached its files."
+        return
+      }
+      if let machine = value["secretServer"]?.string, machine != model.server?.id {
+        model.problem = "Restore this prompt on the machine where you secured its keys."
         return
       }
       // What is in the box now takes the place of the one that is restored.
@@ -448,7 +467,8 @@ extension AppModel {
       model.draft = restored.text
       model.contexts = restored.contexts
       offsets = restored.offsets
-      editing = Editing(run: run, saved: saved)
+      editing = Editing(run: run, saved: saved, keys: keys)
+      (keys, secretServer) = ([], nil)
       field?.window?.makeFirstResponder(field)
     } catch { model.problem = error.localizedDescription }
   }
@@ -457,6 +477,7 @@ extension AppModel {
     guard let editing, model.composerKey == key else { return }
     for file in files { file.remove(from: model.server(file.serverId)) }
     self.editing = nil
+    keys = editing.keys
     restore(editing.saved, model)
   }
 
@@ -490,6 +511,7 @@ extension AppModel {
     guard await model.deliver(request, to: server) != nil, model.composerKey == key else { return }
     self.editing = nil
     for file in files { file.remove() }
+    keys = editing.keys
     restore(editing.saved, model)
   }
 
@@ -516,7 +538,7 @@ extension AppModel {
 
   func canSend(_ model: AppModel) -> Bool {
     !sending && model.server?.status == .online && model.composerProject != nil && (!model.composingNew || model.choice != nil)
-      && !isBlank(model) && (model.composingNew || model.selectedThread?.departure?.closesComposer != true)
+      && !isBlank(model) && secretBlock(model) == nil && (model.composingNew || model.selectedThread?.departure?.closesComposer != true)
       && files.allSatisfy { $0.attachment != nil && $0.failure == nil && !$0.expired && $0.serverId == model.server?.id }
   }
 
@@ -646,6 +668,7 @@ extension AppModel {
 
   func send(_ model: AppModel, alternate: Bool = false, newAfter: Bool = false) async {
     guard model.composerKey == key else { return }
+    if let reason = secretBlock(model) { model.problem = reason; return }
     if editing != nil { return await saveEdit(model) }
     guard canSend(model), !isWaitingToSend else { return }
     isWaitingToSend = true

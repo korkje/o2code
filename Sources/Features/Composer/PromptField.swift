@@ -72,9 +72,11 @@ struct PromptField: NSViewRepresentable {
     guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
     let font = Self.font
     let line = ceil(font.ascender - font.descender + font.leading)
+    // A saved secret takes the room of its name and lock, not of the whole reference.
+    let shown = Secrets.readable(text, after: "   ")
     // A trailing newline needs a line of its own, which measuring only gives with a character on it.
-    if text.utf16.count > 3000 { return CGSize(width: width, height: line * 12) }
-    let size = ((text + " ") as NSString).boundingRect(
+    if shown.utf16.count > 3000 { return CGSize(width: width, height: line * 12) }
+    let size = ((shown + " ") as NSString).boundingRect(
       with: NSSize(width: width, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin, attributes: [.font: font])
     return CGSize(width: width, height: min(max(ceil(size.height), line * 2), line * 12))
   }
@@ -213,7 +215,9 @@ final class PromptTextView: NSTextView {
   }
 
   override func draw(_ dirty: NSRect) {
+    links.drawChips(in: self)
     super.draw(dirty)
+    links.drawLocks(in: self)
     guard string.isEmpty, !hasMarkedText() else { return }
     prompt.draw(at: textContainerOrigin, withAttributes: [.font: font as Any, .foregroundColor: NSColor.placeholderTextColor])
   }

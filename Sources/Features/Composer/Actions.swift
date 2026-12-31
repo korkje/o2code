@@ -83,6 +83,49 @@ extension ComposerFeature {
         "menu", view?.suggestions.items.prefix(6).map(\.title) ?? [], view?.suggestions.trigger == nil ? "" : view?.suggestions.status ?? "",
         "can send", draft.canSend(model), "editing", draft.editing != nil, "queued", model.openThread?.detail.queued.map(\.text) ?? [],
         "stash", draft.stashes.count, "popup", draft.popup ?? "-", "problem", model.problem ?? "")
+      if draft.canStoreSecrets(model) {
+        print("Composer keys", draft.keys.map { draft.isDuplicate($0, model) ? $0.name + " (duplicate)" : $0.name },
+          "sheet", draft.adding != nil, "blocked", draft.secretBlock(model) ?? "-",
+          "saved", Secrets.saved(in: model.draft).map(\.name))
+      }
+    }
+    // The buttons on a waiting key: secure, paste=1, plain=1, replace=2, rename=1=NAME, remove=1.
+    app.studioSteps["composer-secret"] = { value, _, model in
+      let draft = Draft.current(model)
+      let parts = value.split(separator: "=").map(String.init)
+      let id = parts[safe: 1].flatMap { Int($0) } ?? 0
+      switch parts.first {
+      case "secure": await draft.secureKeys(model)
+      case "plain": draft.pasteAsIs(id, model)
+      case "replace": draft.replaceExisting(id, model)
+      case "rename": draft.rename(id, to: parts[safe: 2] ?? "", model)
+      case "remove": draft.removeKey(id)
+      default: print("no secret step")
+      }
+    }
+    // Fills in the `/secret` sheet and presses its buttons: NAME=value, then add or cancel.
+    app.studioSteps["composer-sheet"] = { value, window, _ in
+      @MainActor func fields(_ view: NSView) -> [NSTextField] {
+        (view as? NSTextField).map { $0.isEditable ? [$0] : [] } ?? view.subviews.flatMap(fields)
+      }
+      guard let sheet = NSApp.windows.first(where: { $0 !== window && $0.contentView.map(fields)?.count ?? 0 >= 2 }),
+        let content = sheet.contentView else { return print("no sheet") }
+      if value == "add" || value == "cancel" {
+        let code: UInt16 = value == "add" ? 36 : 53
+        let characters = value == "add" ? "\r" : "\u{1b}"
+        guard let event = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sheet.windowNumber, context: nil,
+          characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { return }
+        print("sheet \(value):", sheet.performKeyEquivalent(with: event))
+        return
+      }
+      let parts = value.split(separator: "=", maxSplits: 1).map(String.init)
+      // The value first, so that a given name replaces the one read from the value.
+      for (field, text) in zip(fields(content), [parts[safe: 1] ?? "", parts.first ?? ""]) where !text.isEmpty {
+        sheet.makeFirstResponder(field)
+        (field.currentEditor() as? NSTextView)?.insertText(text, replacementRange: NSRange(location: 0, length: field.stringValue.utf16.count))
+        try? await Task.sleep(for: .milliseconds(200))
+      }
     }
     app.studioSteps["composer-choose"] = { value, window, _ in
       window.contentView?.first(PromptTextView.self)?.choose(Int(value) ?? 0)
@@ -156,6 +199,9 @@ extension ComposerFeature {
       defer { board.releaseGlobally() }
       // A number pastes that much text; a path pastes the file, or with "data:" its bytes as an image.
       if let count = Int(size) { board.setString(String(repeating: "a", count: count), forType: .string) }
+      else if size.hasPrefix("text:") {
+        board.setString(String(size.dropFirst(5)).replacingOccurrences(of: "\\n", with: "\n"), forType: .string)
+      }
       else if size.hasPrefix("data:"), let data = try? Data(contentsOf: URL(filePath: String(size.dropFirst(5)))) {
         board.setData(data, forType: .png)
       } else { board.writeObjects([URL(filePath: size).absoluteURL as NSURL]) }

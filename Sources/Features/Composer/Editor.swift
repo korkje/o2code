@@ -10,7 +10,13 @@ extension PromptTextView {
       for url in urls { draft.attach(url, model: model) }
       return true
     }
-    if let value = board.string(forType: .string) {
+    if var value = board.string(forType: .string) {
+      // Pasting as is, with ⌘⇧V, leaves keys in the text.
+      if !inline, draft.canStoreSecrets(model), let paste = Secrets.detectAll(value) {
+        draft.catchKeys(paste.secrets)
+        value = paste.text
+        if value.isEmpty && selectedRange().length == 0 { return true }
+      }
       if !inline && Message.asFile(value, remaining: 120000 - (string.utf16.count - selectedRange().length)) {
         draft.attach(FileInfo.temporary("Pasted text.txt"), data: Data(value.utf8), model: model)
       } else { insertText(value, replacementRange: selectedRange()) }
@@ -130,6 +136,9 @@ extension PromptTextView {
     case .model:
       replace(trigger.range, with: "")
       draft.popup = "modelPicker.toggle"
+    case .secret:
+      replace(trigger.range, with: "")
+      draft.startAddingSecret(model, at: trigger.range.location)
     case .fork:
       replace(trigger.range, with: "")
       Task { await draft.fork(model, question: nil) }

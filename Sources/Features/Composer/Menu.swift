@@ -9,7 +9,7 @@ struct Completion: Identifiable {
     case insert(String)
     /// A chip that takes its place.
     case context(DraftContext)
-    case model, fork, clear
+    case model, fork, clear, secret
     /// A `:skill` whose instructions are read from this file and written into the draft.
     case skillText(String)
   }
@@ -89,6 +89,7 @@ enum Menus {
   }
 
   struct Slash {
+    var secret = false
     var atStart = true
     var showsSkills = true
     var fork = false
@@ -109,6 +110,7 @@ enum Menus {
       Row(completion: Completion(id: "slash:" + name, title: "/" + name, detail: detail, icon: icon, action: action), name: name, kind: 0)
     }
     var rows = [builtIn("model", "Switch response model for this thread", "cpu", .model)]
+    if options.secret { rows.append(builtIn("secret", "Add a key or password, kept out of chat", "key", .secret)) }
     if options.atStart {
       if options.side {
         rows.append(builtIn("side", "Ask a side question in a new side chat", "bubble.left.and.bubble.right", .insert("/side")))

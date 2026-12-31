@@ -108,6 +108,7 @@ enum Message {
   static func readable(_ text: String) -> String {
     var words = text.hasPrefix("Ultrathink:\n") ? String(text.dropFirst("Ultrathink:\n".count)) : text
     if words == attachmentsOnly { return "Attached files" }
+    words = Secrets.readable(words)
     for reference in Recall.references(in: words).reversed() {
       words.replaceSubrange(reference.range, with: reference.kind == "image" ? "" : reference.label)
     }

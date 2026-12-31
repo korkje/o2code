@@ -15,7 +15,7 @@ extension Completion {
       let after = (model.draft as NSString).substring(from: min(NSMaxRange(trigger.range), model.draft.utf16.count))
       let start = trigger.startsMessage(model.draft as NSString)
       return Menus.slashRows(provider, query: query, .init(
-        atStart: start, showsSkills: Choices.shared.showsSkillsInSlashMenu, fork: draft.canFork(model), clear: draft.canClear(model), side: draft.canAskAside(model),
+        secret: draft.canStoreSecrets(model), atStart: start, showsSkills: Choices.shared.showsSkillsInSlashMenu, fork: draft.canFork(model), clear: draft.canClear(model), side: draft.canAskAside(model),
         compact: start && after.allSatisfy(\.isWhitespace) && draft.files.isEmpty && model.contexts.isEmpty))
     case .skill:
       return Menus.skillRows(provider, query: query, colon: colon)

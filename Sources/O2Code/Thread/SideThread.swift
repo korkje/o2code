@@ -68,6 +68,7 @@ private struct SideReply: View {
   let thread: ThreadModel
   let prompt: String
   @State private var isSending = false
+  @State private var keyFound: String?
   @FocusState private var isFocused: Bool
 
   var body: some View {
@@ -96,10 +97,23 @@ private struct SideReply: View {
     .padding(.horizontal, 14).padding(.vertical, 10)
     .glassEffect(.regular, in: .rect(cornerRadius: 18))
     .onAppear { isFocused = true }
+    // This field can't keep a key out of the chat, so it asks. The message box can.
+    .alert("Send a Key in the Chat?", isPresented: .init(get: { keyFound != nil }, set: { if !$0 { keyFound = nil } }), presenting: keyFound) { _ in
+      Button("Send Anyway", role: .destructive) { send(evenKeys: true) }
+      Button("Cancel", role: .cancel) {}
+    } message: { name in
+      Text("The message holds what looks like a key (\(name)). The agent will see it, and it stays in the conversation.")
+    }
   }
 
-  private func send() {
+  private func send() { send(evenKeys: false) }
+
+  private func send(evenKeys: Bool) {
     guard !isSending else { return }
+    if !evenKeys, let found = Secrets.detectAll(model.sideDraft(thread.id).text)?.secrets.first {
+      keyFound = found.name
+      return
+    }
     isSending = true
     Task {
       await model.sendSide(thread.id)

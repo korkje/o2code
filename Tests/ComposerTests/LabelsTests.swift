@@ -41,6 +41,18 @@ private func labels(_ view: some View) async throws -> [String] {
     #expect(!found.contains(""))
   }
 
+  @Test func theControlsForSecretsHaveNames() async throws {
+    let model = AppModel(store: .init(url: URL(filePath: "/tmp/o2code-tests-no-session.json")))
+    let draft = Draft(key: model.composerKey)
+    draft.catchKeys([.init(name: "API_KEY", value: "made-up", text: "made-up")])
+    let row = try await labels(PendingKeys(draft: draft).environment(model))
+    for name in ["Pending key, API_KEY", "Secure Key"] { #expect(row.contains(name), "\(name) in \(row)") }
+    let sheet = try await labels(AddSecretSheet(taken: []) { _, _ in })
+    for name in ["Value", "Name", "Show Value", "Cancel", "Add to Message"] { #expect(sheet.contains(name), "\(name) in \(sheet)") }
+    #expect(!row.contains(""), "\(row)")
+    #expect(!sheet.contains(""), "\(sheet)")
+  }
+
   @Test func menuRowsSayTheirDetail() async throws {
     let menu = Suggestions()
     menu.items = [Completion(id: "a", title: "/model", detail: "Switch response model", icon: "cpu", action: .model)]

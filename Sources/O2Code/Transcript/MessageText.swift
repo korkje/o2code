@@ -7,6 +7,27 @@ import T3Kit
 enum MessageText {
   static func render(_ text: String, _ attributes: [NSAttributedString.Key: Any]) -> NSMutableAttributedString {
     let out = NSMutableAttributedString()
+    var start = 0
+    for secret in Secrets.saved(in: text) {
+      out.append(links((text as NSString).substring(with: NSRange(location: start, length: secret.range.location - start)), attributes))
+      out.append(chip(secret.name, attributes))
+      start = NSMaxRange(secret.range)
+    }
+    out.append(links((text as NSString).substring(from: start), attributes))
+    return out
+  }
+
+  /// A key that was kept out of the chat.
+  private static func chip(_ name: String, _ attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
+    let out = NSMutableAttributedString(string: name + " ", attributes: attributes)
+    out.append(BlockRenderer.symbol("lock.fill", color: .systemGreen, size: 10))
+    out.addAttributes([.backgroundColor: ChipLayoutManager.chip, .toolTip: Secrets.note], range: NSRange(location: 0, length: out.length))
+    if let style = attributes[.paragraphStyle] { out.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: out.length)) }
+    return out
+  }
+
+  private static func links(_ text: String, _ attributes: [NSAttributedString.Key: Any]) -> NSMutableAttributedString {
+    let out = NSMutableAttributedString()
     var rest = text[...]
     while let match = rest.firstMatch(of: /!?\[((?:\\.|[^\]\\\n])*)\]\(([^\s()]+(?:\([^\s()]*\)[^\s()]*)*)\)/) {
       out.append(NSAttributedString(string: String(rest[..<match.range.lowerBound]), attributes: attributes))
