@@ -1,3 +1,5 @@
+<img src="dev/icon.svg" width="112" alt="">
+
 # O2 Code
 
 A native Mac client for [T3 Code](https://github.com/pingdotgg/t3code). It looks and works like a Mac app, and keeps things where T3 Code has them.
