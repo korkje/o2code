@@ -9,7 +9,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Part | What it takes | State |
 | --- | --- | --- |
 | Read a thread | Markdown, tables, commands with output, any length, live | ✅ |
-| Richer messages | ✅ Pictures, copy buttons, find in thread. Left: syntax colours, video, file links that open here, Mermaid, math, minimap | 🔨 |
+| Richer messages | ✅ Pictures, copy buttons, find in thread, syntax colours, file links that open here. Left: video, Mermaid, math, minimap | 🔨 |
 | Turn details | Plan card with Implement, task list, subagents and their timelines, file reads and searches, errors and limits with Resume | ✅ |
 | Rewind and fork | Edit an earlier message, revert files, fork from a response, side chats | ✅ |
 | Message box | Files and images, `/` commands, `$` skills, `@` files, threads, projects and models, `#` pull requests, quotes, prompt history, stash, edit what is queued, follow-up setting | ✅ |
@@ -20,11 +20,11 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 
 | Part | What it takes | State |
 | --- | --- | --- |
-| Changes | Turn, uncommitted, branch and per-commit sources, split view, whitespace, folding, comments on lines | 🔨 |
-| Files | Tree, viewer with syntax colours, editing with conflict handling, search in contents | 🔨 |
+| Changes | Turn, uncommitted, branch and per-commit sources, split view, whitespace, folding, comments on lines | ✅ |
+| Files | Tree, viewer with syntax colours, editing with conflict handling, search in contents | ✅ |
 | Git | Commit with a written message, push, pull, publish, create a pull request, switch and create branches, worktrees, several repositories | ✅ |
 | Project scripts | Run, add, edit | ✅ |
-| Terminal | Drawer and tabs, split, links, search, send a selection to the message box | 🔨 |
+| Terminal | Drawer and tabs, split, links, search, send a selection to the message box | ✅ |
 | Pull requests | List with filters, summary, timeline, checks, files, review, merge, linked ones on threads | 🔨 |
 | Issues | List, detail, comment, start a thread | ⬜ |
 | Browser | Local servers and pages, point at elements, zoom | ⬜ |

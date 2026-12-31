@@ -6,6 +6,8 @@ import T3Kit
 struct DetailsCard: View {
   @Environment(AppModel.self) private var model
   let thread: ThreadSummary
+  /// Dropped down from the toolbar, where the popover is the card.
+  var isDropped = false
 
   var body: some View {
     let folder = model.folder
@@ -21,7 +23,7 @@ struct DetailsCard: View {
     .buttonStyle(CardButtonStyle()).menuStyle(.button)
     .labelStyle(CardLabelStyle())
     .padding(8)
-    .glassEffect(.regular, in: .rect(cornerRadius: 16))
+    .glassEffect(isDropped ? .identity : .regular, in: .rect(cornerRadius: 16))
     // A new connection needs a new subscription.
     .task(id: Followed(folder: folder, connection: model.server?.connection.map(ObjectIdentifier.init))) {
       if let folder { await model.followGit(in: folder) }

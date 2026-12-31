@@ -36,7 +36,7 @@ struct InspectorView: View {
         Label(panel.title, systemImage: panel.kind.symbol).lineLimit(1).frame(maxWidth: 160)
       }
       .accessibilityAddTraits(isSelected ? .isSelected : [])
-      Button("Close Tab", systemImage: "xmark") { model.close(panel) }
+      Button("Close Tab", systemImage: "xmark") { model.askToClose(panel) }
         .labelStyle(.iconOnly).imageScale(.small).foregroundStyle(.secondary).opacity(isSelected ? 1 : 0)
     }
     .buttonStyle(.plain).fixedSize()

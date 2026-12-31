@@ -24,7 +24,7 @@ enum BuiltIn: FeatureModule {
   private static let file = [
     AppCommand("chat.new", "New Thread", symbol: "square.and.pencil", menu: .file, shortcut: .init("n"), isAvailable: { !$0.servers.isEmpty }) { $0.newThread() },
     AppCommand("settings.open", "Settings…", symbol: "gearshape", menu: .app, shortcut: .init(","), isAvailable: { !$0.servers.isEmpty }) { $0.destination = .settings },
-    AppCommand("rightPanel.close", "Close Tab", symbol: "xmark", menu: .file, group: 1, shortcut: .init("w"), isAvailable: { $0.showsInspector && $0.panels.selected != nil }) { model in if let panel = model.panels.selected { model.close(panel) } },
+    AppCommand("rightPanel.close", "Close Tab", symbol: "xmark", menu: .file, group: 1, shortcut: .init("w"), isAvailable: { $0.showsInspector && $0.panels.selected != nil }) { model in if let panel = model.panels.selected { model.askToClose(panel) } },
     AppCommand("view.reopenClosed", "Reopen Closed Tab", symbol: "arrow.uturn.backward", menu: .file, group: 1, shortcut: .init("t", [.command, .shift]), isAvailable: \.canReopenPanel) { $0.reopenPanel() },
   ]
 
@@ -33,7 +33,7 @@ enum BuiltIn: FeatureModule {
   ]
 
   private static let view = [
-    AppCommand("threadPanel.toggle", title: { $0.showsDetails ? "Hide Details" : "Show Details" }, symbol: "list.bullet.rectangle", menu: .view, shortcut: .init("b", [.command, .shift])) { $0.showsDetails.toggle() },
+    AppCommand("threadPanel.toggle", title: { $0.detailsAreOpen ? "Hide Details" : "Show Details" }, symbol: "list.bullet.rectangle", menu: .view, shortcut: .init("b", [.command, .shift])) { $0.detailsAreOpen.toggle() },
     AppCommand("terminal.toggle", title: { $0.showsTerminal ? "Hide Terminal" : "Show Terminal" }, symbol: "terminal", menu: .view, shortcut: .init("j")) { $0.showsTerminal.toggle() },
     AppCommand("rightPanel.toggle", title: { $0.showsInspector ? "Hide Inspector" : "Show Inspector" }, symbol: "sidebar.right", menu: .view, shortcut: .init("b", [.command, .option])) { $0.showsInspector.toggle() },
     AppCommand("diff.toggle", "Changes", symbol: "plus.forwardslash.minus", menu: .view, group: 1, shortcut: .init("d"), isAvailable: hasThread) { model in

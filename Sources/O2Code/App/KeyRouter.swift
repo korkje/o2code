@@ -41,12 +41,20 @@ final class KeyRouter {
   }
 
   private func holds(_ name: String) -> Bool {
-    let place = window.firstResponder.map { String(reflecting: type(of: $0)) } ?? ""
+    /// Whether the keyboard is in a part of the app, or in a field inside it.
+    func isIn(_ part: String) -> Bool {
+      var view = window.firstResponder as? NSView
+      while let here = view {
+        if String(reflecting: type(of: here)).hasPrefix(part + ".") { return true }
+        view = here.superview
+      }
+      return false
+    }
     let isWriting = (window.firstResponder as? NSTextView)?.isEditable == true
     switch name {
-    case "terminalFocus": return place.hasPrefix("Terminal.")
-    case "composerFocus": return place.hasPrefix("Composer.")
-    case "editableFocus": return isWriting || place.hasPrefix("Terminal.")
+    case "terminalFocus": return isIn("Terminal")
+    case "composerFocus": return isIn("Composer")
+    case "editableFocus": return isWriting || isIn("Terminal")
     case "composerEmpty": return model.draft.isEmpty && model.contexts.isEmpty
     case "terminalOpen": return model.showsTerminal
     case "rightPanelOpen": return model.showsInspector

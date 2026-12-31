@@ -34,8 +34,8 @@ package enum Page: String, CaseIterable, Identifiable {
 }
 
 /// A tab in the panel on the right.
-package struct Panel: Hashable, Identifiable {
-  package enum Kind: String, CaseIterable {
+package struct Panel: Hashable, Identifiable, Codable {
+  package enum Kind: String, CaseIterable, Codable {
     case changes, files, file, terminal, browser, pullRequest, issue, subagents, thread
 
     /// Several files or pull requests can be open, but only one list of changes.
@@ -97,4 +97,25 @@ package struct PanelSet: Hashable {
   package var open: [Panel] = [.branchChanges]
   package var selectedId: Panel.ID? = Panel.branchChanges.id
   package var selected: Panel? { open.first { $0.id == selectedId } }
+
+  private struct Saved: Codable {
+    let server: String
+    let thread: String
+    let open: [Panel]
+    let selected: Panel.ID?
+  }
+
+  /// The tabs of threads, to have them back at the next launch.
+  package static func data(_ sets: [Destination: PanelSet]) -> Data {
+    let saved = sets.compactMap { place, set -> Saved? in
+      guard case .thread(let ref) = place, set != PanelSet() else { return nil }
+      return Saved(server: ref.server, thread: ref.id, open: set.open, selected: set.selectedId)
+    }
+    return (try? JSONEncoder().encode(saved)) ?? Data()
+  }
+
+  package static func read(_ data: Data) -> [Destination: PanelSet] {
+    let saved = (try? JSONDecoder().decode([Saved].self, from: data)) ?? []
+    return Dictionary(saved.map { (.thread(Ref(server: $0.server, id: $0.thread)), PanelSet(open: $0.open, selectedId: $0.selected)) }) { $1 }
+  }
 }

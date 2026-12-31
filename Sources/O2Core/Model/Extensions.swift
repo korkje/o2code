@@ -24,12 +24,28 @@ package struct Extensions {
   package var overlays: [() -> AnyView] = []
   /// Opens a link from a message when it returns true. The first one that does wins.
   package var linkHandlers: [(URL, AppModel) -> Bool] = []
+  /// Tabs on the right that hold something which ends with them.
+  package var panelClosing: [Panel.Kind: PanelClosing] = [:]
   /// Steps for dev/studio.sh.
   package var studioSteps: [String: (String, NSWindow, AppModel) async -> Void] = [:]
 
   package mutating func page(_ page: Page, _ view: @escaping () -> some View) { pages[page] = { AnyView(view()) } }
   package mutating func panel(_ kind: Panel.Kind, _ view: @escaping (Panel) -> some View) { panels[kind] = { AnyView(view($0)) } }
   package mutating func overlay(_ view: @escaping () -> some View) { overlays.append { AnyView(view()) } }
+}
+
+/// What closing a tab on the right takes with it.
+package struct PanelClosing {
+  /// The question to ask first, or nil to close at once.
+  let question: (Panel, Destination, AppModel) -> (title: String, message: String)?
+  let closed: (Panel, Destination, AppModel) -> Void
+
+  package init(
+    question: @escaping (Panel, Destination, AppModel) -> (title: String, message: String)?, closed: @escaping (Panel, Destination, AppModel) -> Void
+  ) {
+    self.question = question
+    self.closed = closed
+  }
 }
 
 /// A row in the details card beside a thread.

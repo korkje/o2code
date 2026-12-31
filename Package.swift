@@ -33,6 +33,7 @@ let package = Package(
     // Command line client over the same library, for checks against a live server.
     .executableTarget(name: "o2probe", dependencies: ["T3Kit"]),
     .testTarget(name: "T3KitTests", dependencies: ["T3Kit"], resources: [.copy("Fixtures")]),
+    .testTarget(name: "O2CoreTests", dependencies: ["T3Kit", "O2Core"], swiftSettings: onMain),
   ]
     + chosen.map { .target(name: $0, dependencies: ["T3Kit", "O2Core"] + (outside[$0] ?? []), path: "Sources/Features/\($0)", swiftSettings: onMain) }
     + chosen.filter { FileManager.default.fileExists(atPath: "\(Context.packageDirectory)/Tests/\($0)Tests") }

@@ -52,7 +52,7 @@ struct ThreadRow: View {
 
   /// Settle and snooze at hand, where the time was.
   private var quickActions: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: 2) {
       if shelf == .snoozed {
         Button("Wake", systemImage: "sun.max") { model.wake([thread.ref]) }.help("Wake")
       } else if thread.canSnooze, shelf != .settled {
@@ -65,7 +65,7 @@ struct ThreadRow: View {
         Button("Settle", systemImage: "checkmark.circle") { model.settle([thread.ref]) }.help("Settle")
       }
     }
-    .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
+    .labelStyle(.iconOnly).buttonStyle(RowActionStyle())
     .frame(height: 14).fixedSize()
   }
 
@@ -166,5 +166,18 @@ private struct TightLabelStyle: LabelStyle {
       configuration.icon.imageScale(.small)
       configuration.title
     }
+  }
+}
+
+/// Clear on a row in any state, and lit up under the pointer.
+private struct RowActionStyle: ButtonStyle {
+  @State private var isHovered = false
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .font(.system(size: 13, weight: .medium)).foregroundStyle(.primary.opacity(isHovered ? 1 : 0.8))
+      .frame(width: 22, height: 20)
+      .background(.primary.opacity(configuration.isPressed ? 0.2 : isHovered ? 0.12 : 0), in: .rect(cornerRadius: 6))
+      .contentShape(.rect).onHover { isHovered = $0 }
   }
 }

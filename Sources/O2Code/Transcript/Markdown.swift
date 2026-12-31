@@ -60,6 +60,7 @@ struct Markdown {
     private var paragraph = NSMutableParagraphStyle()
     private var font = NSFont.systemFont(ofSize: 14)
     private var isCode = false
+    private var code: (start: Int, language: Syntax.Language)?
     private var wasInList = false
     private var seenItems: Set<Int> = []
     private var blocks: [Int: NSTextBlock] = [:]
@@ -112,6 +113,8 @@ struct Markdown {
 
     private mutating func endParagraph() {
       guard leaf != nil else { return }
+      if let code { Syntax.colorize(out, in: NSRange(location: code.start, length: out.length - code.start), code.language) }
+      code = nil
       out.append(NSAttributedString(string: "\n", attributes: [.font: font, .paragraphStyle: paragraph]))
       leaf = nil
     }
@@ -142,8 +145,9 @@ struct Markdown {
           font = .systemFont(ofSize: style.size + [8, 5, 2, 0][min(level, 4) - 1], weight: .semibold)
           paragraph.paragraphSpacingBefore = out.length == 0 ? 0 : 8
           paragraph.paragraphSpacing = 6
-        case .codeBlock:
+        case .codeBlock(let hint):
           isCode = true
+          code = hint.flatMap { Syntax.Language.named(String($0.prefix { !$0.isWhitespace && $0 != "{" })) }.map { (out.length, $0) }
           font = Markdown.code(size: style.size)
           paragraph.paragraphSpacing = 0
           paragraph.lineSpacing = 3

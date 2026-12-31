@@ -46,12 +46,24 @@ struct Studio {
     case "panel":
       let parts = value.split(separator: ":", maxSplits: 1).map(String.init)
       if let kind = Panel.Kind(rawValue: parts[0]) { model.show(Panel(kind, parts.count > 1 ? parts[1] : "")) } else { print("no panel \(value)") }
+    case "tab-closing":
+      print("asks:", model.closingPanel.map { "\($0.title) \($0.message)" } ?? "nothing", "| open:", model.panels.open.map(\.title))
+      if value == "close", let panel = model.closingPanel?.panel { model.close(panel); model.closingPanel = nil }
     case "command":
       if let command = Extensions.app.commands.first(where: { $0.id == value }) { command.run(model) } else { print("no command \(value)") }
     case "pane":
       model.settingsPane = value
       model.destination = .settings
-    case "details": model.showsDetails.toggle()
+    case "width":
+      print("window", window.frame.width)
+      func splits(_ view: NSView, _ depth: Int) {
+        if let split = view as? NSSplitView, let controller = split.delegate as? NSSplitViewController {
+          print(depth, type(of: controller), controller.splitViewItems.map { "\($0.behavior.rawValue) collapsed:\($0.isCollapsed) how:\($0.collapseBehavior.rawValue) min:\($0.minimumThickness) hold:\($0.holdingPriority.rawValue) w:\($0.viewController.view.frame.width)" })
+        }
+        for child in view.subviews { splits(child, depth + 1) }
+      }
+      if value == "splits", let content = window.contentView { splits(content, 0) }
+    case "details": model.detailsAreOpen.toggle()
     case "terminal": model.showsTerminal.toggle()
     case "inspector": model.showsInspector.toggle()
     case "draft": model.draft = value
@@ -65,7 +77,7 @@ struct Studio {
       }
     case "voiceover":
       // What VoiceOver does when it starts, then a read of everything in the window.
-      let set = Selector(("accessibilitySetValue:forAttribute:"))
+      let set = NSSelectorFromString("accessibilitySetValue:forAttribute:")
       if NSApp.responds(to: set) { NSApp.perform(set, with: true, with: "AXEnhancedUserInterface") }
       var (seen, unnamed) = (0, [String]())
       func read(_ element: Any, _ depth: Int) {

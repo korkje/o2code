@@ -32,6 +32,7 @@ private struct ComposerBox: View {
   let isRunning: Bool
   @Bindable var draft: Draft
   @State private var isTargeted = false
+  @State private var isNarrow = false
   private static let threadType = UTType(exportedAs: "no.okal.o2code.thread")
 
   var body: some View {
@@ -54,7 +55,7 @@ private struct ComposerBox: View {
         Button("Attach Files", systemImage: "paperclip") { attach() }.labelStyle(.iconOnly).help("Attach files")
           .disabled(model.server == nil || draft.sending)
         Button(model.mode.title, systemImage: model.mode.symbol) { draft.popup = "composer.mode" }
-          .labelStyle(.titleAndIcon).fixedSize().help("What the agent may do without asking")
+          .labelStyle(ComposerLabelStyle(isShort: isNarrow)).fixedSize().help("What the agent may do without asking")
           .accessibilityLabel("Access, \(model.mode.title)")
           .popover(isPresented: draft.popover("composer.mode")) {
             VStack(alignment: .leading) {
@@ -67,6 +68,7 @@ private struct ComposerBox: View {
             }.frame(width: 220).padding()
           }
         Toggle("Plan", systemImage: "list.clipboard", isOn: $model.isPlanning)
+          .labelStyle(ComposerLabelStyle(isShort: isNarrow))
           .help("Plan first, without changing files").fixedSize()
         Spacer(minLength: 0)
         ModelButton(draft: draft)
@@ -74,6 +76,7 @@ private struct ComposerBox: View {
       }.padding(.horizontal, 8).padding(.bottom, 8)
     }
     .toggleStyle(ComposerToggleStyle()).buttonStyle(ComposerButtonStyle())
+    .onGeometryChange(for: Bool.self) { $0.size.width < 460 } action: { isNarrow = $0 }
     .glassEffect(isTargeted ? .regular.tint(.accentColor.opacity(0.15)) : .regular, in: .rect(cornerRadius: 20))
     .onDrop(of: [.fileURL, .png, .tiff, Self.threadType], isTargeted: $isTargeted, perform: drop)
     .popover(isPresented: draft.popover("composer.effort")) {
@@ -225,6 +228,15 @@ private struct StashList: View {
     let text = Message.readable(value["text"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     if !text.isEmpty { return String(text.prefix(200)) }
     return value["files"]?.array?.first?["name"]?.string ?? value["contexts"]?.array?.first?["label"]?.string ?? "Empty prompt"
+  }
+}
+
+/// Just the symbol where the box is narrow.
+private struct ComposerLabelStyle: LabelStyle {
+  let isShort: Bool
+
+  func makeBody(configuration: Configuration) -> some View {
+    if isShort { configuration.icon } else { Label { configuration.title } icon: { configuration.icon }.labelStyle(.titleAndIcon) }
   }
 }
 

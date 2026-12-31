@@ -30,12 +30,22 @@ import T3Kit
   /// True when dev/studio.sh drives the app: settings stay unsaved and threads count as seen.
   package static let isStudio = ProcessInfo.processInfo.environment["O2_STUDIO"] != nil
 
-  package var showsDetails = true
+  package var showsDetails = AppModel.saved("showsDetails", else: true) { didSet { save(showsDetails, "showsDetails") } }
+  /// False where the thread is too narrow for the details card beside it. As in T3, the button then
+  /// drops the card down, and that is remembered apart from the card beside the thread.
+  package var fitsDetails = true { didSet { if fitsDetails { dropsDetails = false } } }
+  package var dropsDetails = false
+  package var detailsAreOpen: Bool {
+    get { fitsDetails ? showsDetails : dropsDetails }
+    set { if fitsDetails { showsDetails = newValue } else { dropsDetails = newValue } }
+  }
   package var showsTerminal = false
   /// The terminal to bring forward in the drawer, by T3's id. The drawer clears it once it has.
   package var requestedTerminal: String?
-  package var showsInspector = false
-  private var panelSets: [Destination: PanelSet] = [:]
+  package var showsInspector = AppModel.saved("showsInspector", else: false) { didSet { save(showsInspector, "showsInspector") } }
+  private var panelSets: [Destination: PanelSet] = PanelSet.read(AppModel.saved("panels", else: Data())) {
+    didSet { if !Self.isStudio { save(PanelSet.data(panelSets), "panels") } }
+  }
   /// The settings pane in view, by id.
   package var settingsPane: String?
   package var search = ""
@@ -195,6 +205,14 @@ import T3Kit
     destination = .newThread(selectedThread?.projectRef ?? projectFilter ?? projects.first?.ref)
   }
 
+  private static func saved<Value>(_ key: String, else value: Value) -> Value {
+    isStudio ? value : UserDefaults.standard.object(forKey: key) as? Value ?? value
+  }
+
+  private func save(_ value: Any, _ key: String) {
+    if !Self.isStudio { UserDefaults.standard.set(value, forKey: key) }
+  }
+
   /// The tabs on the right. Every thread and page keeps its own.
   package var panels: PanelSet {
     get { destination.flatMap { panelSets[$0] } ?? PanelSet() }
@@ -214,6 +232,20 @@ import T3Kit
     closedPanels = closedPanels.suffix(19) + [(destination, panel)]
     if panels.selectedId == panel.id { panels.selectedId = panels.open[safe: max(index - 1, 0)]?.id }
     if panels.open.isEmpty { showsInspector = false }
+    Extensions.app.panelClosing[panel.kind]?.closed(panel, destination, self)
+  }
+
+  /// A tab that waits for an answer before it closes.
+  package var closingPanel: (panel: Panel, title: String, message: String)?
+
+  /// Closes a tab, and asks first when that ends something.
+  package func askToClose(_ panel: Panel) {
+    guard let destination else { return }
+    if let question = Extensions.app.panelClosing[panel.kind]?.question(panel, destination, self) {
+      closingPanel = (panel, question.title, question.message)
+    } else {
+      close(panel)
+    }
   }
 
   /// Tabs closed on the right, last closed last, to open again.
@@ -529,5 +561,5 @@ package struct DraftContext: Identifiable, Hashable {
 }
 
 extension Array {
-  package subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+  package nonisolated subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }

@@ -4,6 +4,8 @@ import T3Kit
 
 struct RootView: View {
   @Environment(AppModel.self) private var model
+  /// Below T3's own limit there is no room for both sides, so the panel lies over the thread.
+  @State private var isNarrow = false
 
   var body: some View {
     @Bindable var model = model
@@ -14,15 +16,20 @@ struct RootView: View {
         NavigationSplitView {
           SidebarView().navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 380)
         } detail: {
-          DetailArea()
+          DetailArea().overlay { if isNarrow { InspectorSheet() } }
         }
-        .inspector(isPresented: $model.showsInspector) {
+        .inspector(isPresented: .init(get: { model.showsInspector && !isNarrow }, set: { if !isNarrow { model.showsInspector = $0 } })) {
           InspectorView().inspectorColumnWidth(min: 280, ideal: 380, max: 720)
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width <= 980 } action: { isNarrow = $0 }
       }
     }
     .frame(minWidth: 720, minHeight: 480)
     .overlay { ForEach(Extensions.app.overlays.indices, id: \.self) { Extensions.app.overlays[$0]() } }
+    .alert(model.closingPanel?.title ?? "", isPresented: .init(get: { model.closingPanel != nil }, set: { if !$0 { model.closingPanel = nil } }), presenting: model.closingPanel) { closing in
+      Button("Close", role: .destructive) { model.close(closing.panel) }
+      Button("Cancel", role: .cancel) {}
+    } message: { Text($0.message) }
     .alert("Something Went Wrong", isPresented: .init(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
     } message: {
       Text(model.problem ?? "")
@@ -51,11 +58,16 @@ private struct DetailArea: View {
       }
     }
     .background(Color(nsColor: .textBackgroundColor))
+    .onGeometryChange(for: Bool.self) { Column.reserve(for: $0.size.width, showsDetails: true) > 0 } action: { model.fitsDetails = $0 }
+    .onChange(of: model.destination) { model.dropsDetails = false }
     .navigationTitle(title)
     .navigationSubtitle(subtitle)
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
-        Toggle("Details", systemImage: "list.bullet.rectangle", isOn: $model.showsDetails).help("Show or hide details")
+        Toggle("Details", systemImage: "list.bullet.rectangle", isOn: $model.detailsAreOpen).help("Show or hide details")
+          .popover(isPresented: $model.dropsDetails, arrowEdge: .bottom) {
+            if let thread = model.selectedThread { DetailsCard(thread: thread, isDropped: true).frame(width: Column.card) }
+          }
         Toggle("Terminal", systemImage: "rectangle.bottomthird.inset.filled", isOn: $model.showsTerminal).help("Show or hide the terminal")
         Toggle("Inspector", systemImage: "sidebar.right", isOn: $model.showsInspector).help("Show or hide the inspector")
       }
@@ -77,6 +89,32 @@ private struct DetailArea: View {
     case .thread: model.project(model.selectedThread?.projectRef)?.title ?? ""
     case .newThread(let project): model.project(project)?.title ?? ""
     default: ""
+    }
+  }
+}
+
+/// The panel on the right in a narrow window. A click beside it or Escape closes it.
+private struct InspectorSheet: View {
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    GeometryReader { area in
+      ZStack(alignment: .trailing) {
+        if model.showsInspector {
+          Color.black.opacity(0.15).ignoresSafeArea().contentShape(.rect)
+            .onTapGesture { model.showsInspector = false }.accessibilityHidden(true).transition(.opacity)
+          InspectorView()
+            .frame(width: min(420, area.size.width - 40)).frame(maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 16))
+            .clipShape(.rect(cornerRadius: 16))
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.separator) }
+            .shadow(color: .black.opacity(0.2), radius: 18, y: 4).padding(8)
+            .onExitCommand { model.showsInspector = false }
+            .transition(.move(edge: .trailing))
+        }
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+      .animation(.snappy(duration: 0.25), value: model.showsInspector)
     }
   }
 }
