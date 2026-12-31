@@ -1,0 +1,147 @@
+import AppKit
+import SwiftUI
+import T3Kit
+
+/// A part of the app in Sources/Features. It adds itself to the places below when the app starts.
+package protocol FeatureModule {
+  static func add(to app: inout Extensions)
+}
+
+/// The places where features show themselves. A place nobody filled shows a placeholder.
+package struct Extensions {
+  package static var app = Extensions()
+
+  package var pages: [Page: () -> AnyView] = [:]
+  package var panels: [Panel.Kind: (Panel) -> AnyView] = [:]
+  /// The drawer below the thread.
+  package var terminal: (() -> AnyView)?
+  /// The message box. The value tells whether a turn is running.
+  package var composer: ((Bool) -> AnyView)?
+  package var detailRows: [DetailRow] = []
+  package var settings: [SettingsPane] = []
+  package var commands: [AppCommand] = []
+  /// Views that are always there without taking room, for sheets, overlays and background work.
+  package var overlays: [() -> AnyView] = []
+  /// Opens a link from a message when it returns true. The first one that does wins.
+  package var linkHandlers: [(URL, AppModel) -> Bool] = []
+  /// Steps for dev/studio.sh.
+  package var studioSteps: [String: (String, NSWindow, AppModel) async -> Void] = [:]
+
+  package mutating func page(_ page: Page, _ view: @escaping () -> some View) { pages[page] = { AnyView(view()) } }
+  package mutating func panel(_ kind: Panel.Kind, _ view: @escaping (Panel) -> some View) { panels[kind] = { AnyView(view($0)) } }
+  package mutating func overlay(_ view: @escaping () -> some View) { overlays.append { AnyView(view()) } }
+}
+
+/// A row in the details card beside a thread.
+package struct DetailRow: Identifiable {
+  package enum Section: Int, CaseIterable { case machine, git, activity }
+  package let id: String
+  package let section: Section
+  /// Low numbers first. The built-in rows use 10, 20 and so on.
+  package let order: Int
+  package let view: (ThreadSummary) -> AnyView
+
+  package init(_ id: String, in section: Section, order: Int, _ view: @escaping (ThreadSummary) -> some View) {
+    self.id = id
+    self.section = section
+    self.order = order
+    self.view = { AnyView(view($0)) }
+  }
+}
+
+package struct SettingsPane: Identifiable {
+  package let id: String
+  package let title: String
+  package let symbol: String
+  package let order: Int
+  package let view: () -> AnyView
+
+  package init(_ id: String, title: String, symbol: String, order: Int, _ view: @escaping () -> some View) {
+    self.id = id
+    self.title = title
+    self.symbol = symbol
+    self.order = order
+    self.view = { AnyView(view()) }
+  }
+}
+
+/// Something a person can do from the menu bar, with a shortcut, or from the command palette.
+package struct AppCommand: Identifiable {
+  package enum Menu { case app, file, edit, view, thread, go }
+
+  package struct Shortcut: Hashable {
+    package var key: String
+    package var modifiers: NSEvent.ModifierFlags
+    package init(_ key: String, _ modifiers: NSEvent.ModifierFlags = .command) {
+      self.key = key
+      self.modifiers = modifiers
+    }
+    package func hash(into hasher: inout Hasher) {
+      hasher.combine(key)
+      hasher.combine(modifiers.rawValue)
+    }
+  }
+
+  /// T3's name for it where T3 has one, such as `terminal.toggle`, so its key settings can apply here.
+  package let id: String
+  package let title: (AppModel) -> String
+  package var symbol: String?
+  /// Nil keeps it out of the menu bar; the palette still has it.
+  package var menu: Menu?
+  /// Commands of one group stand together, with a line between groups.
+  package var group: Int
+  package var shortcut: Shortcut?
+  package var isAvailable: (AppModel) -> Bool
+  package let run: (AppModel) -> Void
+
+  package init(
+    _ id: String, _ title: @escaping @autoclosure () -> String, symbol: String? = nil, menu: Menu? = nil, group: Int = 0,
+    shortcut: Shortcut? = nil, isAvailable: @escaping (AppModel) -> Bool = { _ in true }, run: @escaping (AppModel) -> Void
+  ) {
+    self.init(id, title: { _ in title() }, symbol: symbol, menu: menu, group: group, shortcut: shortcut, isAvailable: isAvailable, run: run)
+  }
+
+  /// For titles that change, such as Show and Hide.
+  package init(
+    _ id: String, title: @escaping (AppModel) -> String, symbol: String? = nil, menu: Menu? = nil, group: Int = 0,
+    shortcut: Shortcut? = nil, isAvailable: @escaping (AppModel) -> Bool = { _ in true }, run: @escaping (AppModel) -> Void
+  ) {
+    self.id = id
+    self.title = title
+    self.symbol = symbol
+    self.menu = menu
+    self.group = group
+    self.shortcut = shortcut
+    self.isAvailable = isAvailable
+    self.run = run
+  }
+}
+
+/// Stands where a feature will be, and leads to the app that has it today.
+package struct NotBuiltYet: View {
+  let title: String
+  let symbol: String
+
+  package init(_ title: String, symbol: String) {
+    self.title = title
+    self.symbol = symbol
+  }
+
+  package var body: some View {
+    ContentUnavailableView {
+      Label(title, systemImage: symbol)
+    } description: {
+      Text("Not in o2code yet. Your threads are in T3 Code too.")
+    } actions: {
+      Button("Open T3 Code", action: T3App.open)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+}
+
+package enum T3App {
+  package static func open() {
+    guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.t3tools.t3code") else { return NSSound.beep() }
+    NSWorkspace.shared.openApplication(at: app, configuration: .init())
+  }
+}

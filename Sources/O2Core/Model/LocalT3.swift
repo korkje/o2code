@@ -2,18 +2,18 @@ import Foundation
 
 /// The T3 Code on this Mac. Its command line tool can make a pairing link for whoever is signed
 /// in to the Mac, which saves the person from copying one.
-enum LocalT3 {
+package enum LocalT3 {
   private static let tool = URL.homeDirectory.appending(path: ".t3/bin/t3")
 
-  static var isInstalled: Bool { FileManager.default.isExecutableFile(atPath: tool.path) }
+  package static var isInstalled: Bool { FileManager.default.isExecutableFile(atPath: tool.path) }
 
-  static func isLoopback(_ url: URL) -> Bool { ["127.0.0.1", "localhost", "[::1]", "::1"].contains(url.host() ?? "") }
+  package static func isLoopback(_ url: URL) -> Bool { ["127.0.0.1", "localhost", "[::1]", "::1"].contains(url.host() ?? "") }
 
-  struct Failure: LocalizedError {
-    var errorDescription: String? { "T3 Code on this Mac didn’t answer. Open T3 Code and try again." }
+  package struct Failure: LocalizedError {
+    package var errorDescription: String? { "T3 Code on this Mac didn’t answer. Open T3 Code and try again." }
   }
 
-  static func pairingLink() async throws -> String {
+  package static func pairingLink() async throws -> String {
     var arguments = ["pair", "--label", "o2code"]
     // Lets checks use the development server instead of the real one.
     if let home = ProcessInfo.processInfo.environment["O2_T3_HOME"] { arguments += ["--base-dir", home] }

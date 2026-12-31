@@ -1,3 +1,4 @@
+import O2Core
 import SwiftUI
 import T3Kit
 
@@ -21,6 +22,7 @@ struct RootView: View {
       }
     }
     .frame(minWidth: 720, minHeight: 480)
+    .overlay { ForEach(Extensions.app.overlays.indices, id: \.self) { Extensions.app.overlays[$0]() } }
     .alert("Something Went Wrong", isPresented: .init(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } })) {
     } message: {
       Text(model.problem ?? "")
@@ -38,14 +40,14 @@ private struct DetailArea: View {
       case .thread: if let thread = model.openThread { ThreadView(thread: thread).id(thread.id) }
       case .newThread(let project): NewThreadView(project: project)
       case .settings: SettingsView()
-      case .notBuilt(let feature): NotBuiltYet(feature: feature)
+      case .page(let page): if let view = Extensions.app.pages[page] { view() } else { NotBuiltYet(page.title, symbol: page.symbol) }
       case nil:
         ContentUnavailableView("No Thread Selected", systemImage: "bubble.left.and.bubble.right")
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
       if model.showsTerminal {
         Divider()
-        NotBuiltYet(feature: .terminal).frame(height: 240)
+        if let terminal = Extensions.app.terminal { terminal() } else { NotBuiltYet("Terminal", symbol: "terminal").frame(height: 240) }
       }
     }
     .background(Color(nsColor: .textBackgroundColor))
@@ -65,7 +67,7 @@ private struct DetailArea: View {
     case .thread: model.selectedThread?.title ?? "Thread"
     case .newThread: "New Thread"
     case .settings: "Settings"
-    case .notBuilt(let feature): feature.title
+    case .page(let page): page.title
     case nil: "o2code"
     }
   }

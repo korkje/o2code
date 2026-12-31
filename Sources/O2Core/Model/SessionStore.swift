@@ -2,23 +2,29 @@ import Foundation
 import T3Kit
 
 /// A server the app is paired with.
-struct SavedServer: Codable {
-  var session: Session
-  var name: String
-  var isThisMac: Bool
+package struct SavedServer: Codable {
+  package var session: Session
+  package var name: String
+  package var isThisMac: Bool
+  package init(session: Session, name: String, isThisMac: Bool) {
+    self.session = session
+    self.name = name
+    self.isThisMac = isThisMac
+  }
 }
 
 /// Keeps the pairings between launches, in a file only this user can read.
 ///
 /// The Keychain is the better home, but it ties an item to the app's signature. Until builds are
 /// signed with a fixed identity, macOS would ask for permission after every rebuild.
-struct SessionStore {
-  let url: URL
+package struct SessionStore {
+  package let url: URL
+  package init(url: URL) { self.url = url }
 
-  static let standard = SessionStore(
+  package static let standard = SessionStore(
     url: .applicationSupportDirectory.appending(path: "o2code/session.json"))
 
-  func load() -> [SavedServer] {
+  package func load() -> [SavedServer] {
     guard let data = try? Data(contentsOf: url) else { return [] }
     if let servers = try? JSONDecoder().decode([SavedServer].self, from: data) { return servers }
     // The first version kept a single session.
@@ -26,7 +32,7 @@ struct SessionStore {
     return [SavedServer(session: session, name: session.server.base.host() ?? "T3", isThisMac: LocalT3.isLoopback(session.server.base))]
   }
 
-  func save(_ servers: [SavedServer]) throws {
+  package func save(_ servers: [SavedServer]) throws {
     let files = FileManager.default
     try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     // Written beside the old file with its final permissions, then swapped in, so the tokens are

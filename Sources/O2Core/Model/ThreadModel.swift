@@ -3,22 +3,22 @@ import Observation
 import T3Kit
 
 /// One thread's history, live while it is on screen.
-@Observable final class ThreadModel: Identifiable {
-  let id: Ref
-  private(set) var detail = ThreadDetail()
-  private(set) var blocks: [Block] = []
-  private(set) var pending: [PendingRequest] = []
-  private(set) var isLoadingOlder = false
-  private(set) var error: String?
+@Observable package final class ThreadModel: Identifiable {
+  package let id: Ref
+  package private(set) var detail = ThreadDetail()
+  package private(set) var blocks: [Block] = []
+  package private(set) var pending: [PendingRequest] = []
+  package private(set) var isLoadingOlder = false
+  package private(set) var error: String?
   /// Output of commands someone opened, by entry id. Threads arrive without it to stay small.
-  private(set) var outputs: [String: String] = [:]
+  package private(set) var outputs: [String: String] = [:]
 
   private var connection: Connection?
   private var task: Task<Void, Never>?
 
-  init(id: Ref) { self.id = id }
+  package init(id: Ref) { self.id = id }
 
-  func attach(_ connection: Connection) {
+  package func attach(_ connection: Connection) {
     task?.cancel()
     self.connection = connection
     error = nil
@@ -42,7 +42,7 @@ import T3Kit
     }
   }
 
-  func detach() {
+  package func detach() {
     task?.cancel()
     task = nil
   }
@@ -75,7 +75,7 @@ import T3Kit
 
   private var olderPages: [HistoryPage] = []
 
-  func loadOlder() async {
+  package func loadOlder() async {
     guard !isLoadingOlder, let cursor = detail.olderCursor, let connection else { return }
     isLoadingOlder = true
     defer { isLoadingOlder = false }
@@ -87,7 +87,7 @@ import T3Kit
 
   // MARK: Command output
 
-  func loadOutput(of entryId: String) async {
+  package func loadOutput(of entryId: String) async {
     guard outputs[entryId] == nil, let connection else { return }
     outputs[entryId] = ""
     let reply = try? await connection.call("orchestration.getTurnItem", ["threadId": .string(id.id), "itemId": .string(entryId)])

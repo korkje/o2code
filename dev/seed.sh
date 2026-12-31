@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")/.."
 data=".dev${1:+/$1}"
 export O2_SESSION="$data/session"
-probe=.build/debug/o2probe
+probe=${O2_PROBE:-.build/debug/o2probe}
 id() { uuidgen | tr 'A-Z' 'a-z'; }
 settings() { $probe call server.updateSettings "$1" > /dev/null; }
 # Real agents are switched off here, so a test turn can never spend from an account.
@@ -15,8 +15,27 @@ done
 mkdir -p "$data/fake-home"
 settings "{\"patch\":{},\"providerInstanceMutation\":{\"operation\":\"upsert\",\"instanceId\":\"fake\",\"instance\":{\"driver\":\"codex\",\"displayName\":\"Fake\",\"enabled\":true,\"config\":{\"binaryPath\":\"$PWD/dev/fake-codex.mjs\",\"homePath\":\"$PWD/$data/fake-home\"}}}}"
 now=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+# Each project is a repo of its own with a remote on this disk. Without that, git would find the
+# o2code repo around it, and a test commit would land there.
+repo() {
+  mkdir -p "$data/sandbox/$1" "$data/remotes"
+  [ -e "$data/sandbox/$1/.git" ] && return
+  git init -q --bare -b main "$data/remotes/$1.git"
+  (
+    cd "$data/sandbox/$1"
+    git init -q -b main
+    git config user.name "Dev" && git config user.email "dev@example.invalid" && git config commit.gpgsign false
+    mkdir -p src docs
+    printf '# %s\n\nAn example project.\n' "$1" > README.md
+    printf 'export function add(a: number, b: number) {\n  return a + b;\n}\n' > src/add.ts
+    printf 'import { add } from "./add";\n\nconsole.log(add(1, 2));\n' > src/index.ts
+    printf '# Notes\n\n- [ ] First\n- [x] Second\n' > docs/notes.md
+    git add . && git commit -qm "Start $1"
+    git remote add origin "$OLDPWD/$data/remotes/$1.git" && git push -qu origin main
+  )
+}
 project() {
-  mkdir -p "$data/sandbox/$1"
+  repo "$1"
   p=$(id)
   $probe call projects.mutate "{\"type\":\"project.create\",\"commandId\":\"$(id)\",\"projectId\":\"$p\",\"title\":\"$1\",\"workspaceRoot\":\"$PWD/$data/sandbox/$1\",\"createdAt\":\"$now\"}" > /dev/null
   echo "$p"

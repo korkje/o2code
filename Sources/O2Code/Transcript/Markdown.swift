@@ -1,4 +1,5 @@
 import AppKit
+import O2Core
 
 /// Turns Markdown into text for the transcript's text view. Foundation does the parsing.
 struct Markdown {

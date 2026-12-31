@@ -1,7 +1,21 @@
+import O2Core
 import SwiftUI
 import T3Kit
 
-struct Composer: View {
+/// The message box below a thread and on the New Thread page.
+package enum ComposerFeature: FeatureModule {
+  package static func add(to app: inout Extensions) {
+    app.composer = { AnyView(ComposerView(isRunning: $0)) }
+    app.studioSteps["type"] = { value, window, _ in
+      window.contentView?.first(PromptTextView.self)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
+    }
+    app.studioSteps["return"] = { _, window, _ in
+      window.contentView?.first(PromptTextView.self)?.doCommand(by: #selector(NSResponder.insertNewline))
+    }
+  }
+}
+
+struct ComposerView: View {
   @Environment(AppModel.self) private var model
   let isRunning: Bool
 

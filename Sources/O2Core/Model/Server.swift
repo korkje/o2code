@@ -3,52 +3,56 @@ import Observation
 import T3Kit
 
 /// A thread or project on one of the connected servers.
-struct Ref: Hashable {
-  var server: Server.ID
-  var id: String
+package struct Ref: Hashable {
+  package var server: Server.ID
+  package var id: String
+  package init(server: Server.ID, id: String) {
+    self.server = server
+    self.id = id
+  }
 }
 
 extension ThreadSummary {
-  var ref: Ref { Ref(server: serverId, id: id) }
-  var projectRef: Ref { Ref(server: serverId, id: projectId) }
+  package var ref: Ref { Ref(server: serverId, id: id) }
+  package var projectRef: Ref { Ref(server: serverId, id: projectId) }
 }
 
 extension Project {
-  var ref: Ref { Ref(server: serverId, id: id) }
+  package var ref: Ref { Ref(server: serverId, id: id) }
 }
 
 /// The connection to one T3 server, and what the app knows about it.
-@Observable final class Server: Identifiable {
-  enum Status: Equatable {
+@Observable package final class Server: Identifiable {
+  package enum Status: Equatable {
     case connecting
     case online
     /// Trying again by itself.
     case offline(String)
   }
 
-  let id: String
-  let session: Session
-  var isThisMac: Bool
-  private(set) var name: String
+  package let id: String
+  package let session: Session
+  package var isThisMac: Bool
+  package private(set) var name: String
   /// The same for every address that leads to this server.
-  private(set) var environmentId: String?
-  private(set) var status = Status.connecting
-  private(set) var shell: Shell
-  private(set) var agents: [Agent] = []
+  package private(set) var environmentId: String?
+  package private(set) var status = Status.connecting
+  package private(set) var shell: Shell
+  package private(set) var agents: [Agent] = []
   /// Editors installed on the server's machine, in the server's order.
-  private(set) var editors: [String] = []
-  private(set) var connection: Connection?
+  package private(set) var editors: [String] = []
+  package private(set) var connection: Connection?
   /// Images found in projects without a chosen icon, by project.
-  private(set) var images: [String: NSImage] = [:]
+  package private(set) var images: [String: NSImage] = [:]
 
-  @ObservationIgnored var onConnection: (Server) -> Void = { _ in }
-  @ObservationIgnored var onShell: (Server) -> Void = { _ in }
-  @ObservationIgnored var onIdentity: (Server) -> Void = { _ in }
+  @ObservationIgnored package var onConnection: (Server) -> Void = { _ in }
+  @ObservationIgnored package var onShell: (Server) -> Void = { _ in }
+  @ObservationIgnored package var onIdentity: (Server) -> Void = { _ in }
   private var loop: Task<Void, Never>?
   /// The projects whose image was asked for, with the connection it was asked over.
   @ObservationIgnored private var imagesAsked: (connection: ObjectIdentifier, projects: [String: String])?
 
-  init(_ saved: SavedServer) {
+  package init(_ saved: SavedServer) {
     id = saved.session.server.base.absoluteString
     session = saved.session
     isThisMac = saved.isThisMac
@@ -56,10 +60,10 @@ extension Project {
     shell = Shell(serverId: id)
   }
 
-  var saved: SavedServer { SavedServer(session: session, name: name, isThisMac: isThisMac) }
-  var address: String { session.server.base.host() ?? id }
+  package var saved: SavedServer { SavedServer(session: session, name: name, isThisMac: isThisMac) }
+  package var address: String { session.server.base.host() ?? id }
 
-  func connect() {
+  package func connect() {
     loop = Task { [weak self, session] in
       var delay = 0.5
       while !Task.isCancelled {
@@ -94,7 +98,7 @@ extension Project {
     }
   }
 
-  func close() {
+  package func close() {
     loop?.cancel()
     connection?.close()
     connection = nil
@@ -137,11 +141,11 @@ extension Project {
 
   // MARK: Reading
 
-  func project(_ id: String?) -> Project? { shell.projects.first { $0.id == id } }
-  func agent(_ id: String?) -> Agent? { agents.first { $0.id == id } }
+  package func project(_ id: String?) -> Project? { shell.projects.first { $0.id == id } }
+  package func agent(_ id: String?) -> Agent? { agents.first { $0.id == id } }
 
   /// What a new thread starts with: the project's own choice, else what was used last there or anywhere.
-  func defaultModel(projectId: String) -> ModelChoice? {
+  package func defaultModel(projectId: String) -> ModelChoice? {
     if let choice = project(projectId)?.defaultModel, agent(choice.agentId)?.isReady == true { return choice }
     let recent = shell.threads.values.sorted { $0.lastMessageAt > $1.lastMessageAt }.filter { agent($0.model?.agentId)?.isReady == true }
     if let choice = (recent.first { $0.projectId == projectId } ?? recent.first)?.model { return choice }
@@ -153,7 +157,7 @@ extension Project {
 
   /// Sends a change and returns the answer. A connection lost on the way leaves it unknown whether
   /// the server got the request, so the same one goes out again on the next connection.
-  @discardableResult func deliver(_ request: Command.Request) async throws -> JSON {
+  @discardableResult package func deliver(_ request: Command.Request) async throws -> JSON {
     var used: Connection?
     for attempt in 0..<3 {
       guard let connection = try await freshConnection(after: used) else { break }
@@ -176,8 +180,8 @@ extension Project {
     return nil
   }
 
-  struct NotConnected: LocalizedError {
-    let name: String
-    var errorDescription: String? { "Not connected to \(name) right now. Nothing was sent." }
+  package struct NotConnected: LocalizedError {
+    package let name: String
+    package var errorDescription: String? { "Not connected to \(name) right now. Nothing was sent." }
   }
 }

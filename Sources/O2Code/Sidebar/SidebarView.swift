@@ -1,3 +1,4 @@
+import O2Core
 import SwiftUI
 import T3Kit
 import UniformTypeIdentifiers
@@ -180,11 +181,11 @@ struct SidebarView: View {
       }
       HStack(spacing: 0) {
         Button("Settings", systemImage: "gearshape") { model.destination = .settings }.help("Settings")
-        Button { model.destination = .notBuilt(.pullRequests) } label: {
-          Label { Text(Feature.pullRequests.title) } icon: { PullRequestIcon() }
+        Button { model.destination = .page(.pullRequests) } label: {
+          Label { Text(Page.pullRequests.title) } icon: { PullRequestIcon() }
         }
-        .help(Feature.pullRequests.title)
-        Button(Feature.usage.title, systemImage: Feature.usage.symbol) { model.destination = .notBuilt(.usage) }.help(Feature.usage.title)
+        .help(Page.pullRequests.title)
+        Button(Page.usage.title, systemImage: Page.usage.symbol) { model.destination = .page(.usage) }.help(Page.usage.title)
       }
       .buttonStyle(BarButtonStyle()).labelStyle(.iconOnly)
       .glassEffect(.regular, in: .capsule)

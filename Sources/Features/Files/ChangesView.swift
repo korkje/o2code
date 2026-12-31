@@ -1,64 +1,72 @@
 import AppKit
+import O2Core
 import SwiftUI
 import T3Kit
 
-/// The right panel: what the thread changed. T3 Code's other tabs have placeholders.
-struct InspectorView: View {
+package enum FilesFeature: FeatureModule {
+  package static func add(to app: inout Extensions) {
+    app.panel(.changes) { ChangesView(source: $0.value) }
+  }
+}
+
+/// What the branch or one turn changed, live.
+struct ChangesView: View {
   @Environment(AppModel.self) private var model
+  /// Empty for the branch, else a thread id and a turn's number.
+  let source: String
   @State private var diff: Diff?
   @State private var problem: String?
 
   private struct Request: Hashable {
-    var inspected: AppModel.Inspected
+    var source: String
     var folder: String?
     var counts: [Int]
   }
 
   var body: some View {
     VStack(spacing: 0) {
-      Picker("Show", selection: Binding(get: { tab }, set: select)) {
-        Text("Changes").tag(Feature?.none)
-        ForEach([Feature.files, .browser]) { Text($0.title).tag(Optional($0)) }
+      if let turn {
+        HStack {
+          Text("Turn \(turn.number)").foregroundStyle(.secondary)
+          Spacer()
+          Button("Show All Changes") { model.show(.branchChanges) }.buttonStyle(.link)
+        }
+        .font(.callout).padding(.horizontal, 14).padding(.vertical, 7)
+        Divider()
       }
-      .pickerStyle(.segmented).labelsHidden().padding(10)
-      Divider()
-      if let tab { NotBuiltYet(feature: tab) } else { changes }
+      if let problem {
+        ContentUnavailableView("Couldn’t Load Changes", systemImage: "exclamationmark.triangle", description: Text(problem))
+      } else if let diff {
+        if diff.files.isEmpty {
+          ContentUnavailableView("No Changes", systemImage: "checkmark.circle").frame(maxHeight: .infinity)
+        } else {
+          DiffText(diff: diff)
+        }
+      } else {
+        ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
     }
     // The counts are part of the request, so the diff follows edits while the panel is open.
-    .task(id: Request(inspected: model.inspected, folder: model.folder, counts: [model.git?.added ?? 0, model.git?.removed ?? 0])) { await load() }
+    .task(id: Request(source: source, folder: model.folder, counts: [model.git?.added ?? 0, model.git?.removed ?? 0])) { await load() }
   }
 
-  private var tab: Feature? { if case .notBuilt(let feature) = model.inspected { feature } else { nil } }
-
-  private func select(_ tab: Feature?) { model.showDiff(tab.map(AppModel.Inspected.notBuilt) ?? .branch) }
-
-  @ViewBuilder private var changes: some View {
-    if case .turn(_, let turn) = model.inspected {
-      HStack {
-        Text("Turn \(turn)").foregroundStyle(.secondary)
-        Spacer()
-        Button("Show All Changes") { model.showDiff(.branch) }.buttonStyle(.link)
-      }
-      .font(.callout).padding(.horizontal, 14).padding(.vertical, 7)
-      Divider()
-    }
-    if let problem {
-      ContentUnavailableView("Couldn’t Load Changes", systemImage: "exclamationmark.triangle", description: Text(problem))
-    } else if let diff {
-      if diff.files.isEmpty {
-        ContentUnavailableView("No Changes", systemImage: "checkmark.circle").frame(maxHeight: .infinity)
-      } else {
-        DiffText(diff: diff)
-      }
-    } else {
-      ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
+  private var turn: (threadId: String, number: Int)? {
+    let parts = source.split(separator: " ")
+    guard parts.count == 2, let number = Int(parts[1]) else { return nil }
+    return (String(parts[0]), number)
   }
 
   private func load() async {
-    guard tab == nil else { return }
+    guard let connection = model.server?.connection else { return }
     do {
-      let next = try await model.diff(model.inspected)
+      let next: Diff
+      if let turn {
+        next = try await connection.turnDiff(threadId: turn.threadId, turn: turn.number)
+      } else if let folder = model.folder {
+        next = try await connection.branchDiff(folder: folder)
+      } else {
+        next = Diff("")
+      }
       guard !Task.isCancelled else { return }
       (diff, problem) = (next, nil)
     } catch {

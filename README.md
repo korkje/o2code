@@ -30,12 +30,16 @@ o2code can’t take over the connections T3 Code already has: T3 Code encrypts t
 
 Most settings, pull requests, usage, the terminal, the browser, the file tree, commit and push, project scripts and attachments are placeholders. They lead to T3 Code.
 
+The whole plan is in [ROADMAP.md](ROADMAP.md).
+
 ## How it is built
 
 | Folder | What it holds |
 | --- | --- |
 | `Sources/T3Kit` | The T3 protocol: pairing, RPC over one WebSocket, and the state of threads. No UI, tested. |
-| `Sources/O2Code` | The app. SwiftUI in an AppKit window, with the transcript as one native text view. |
+| `Sources/O2Core` | The app's shared model and look, and the places where features plug in. |
+| `Sources/Features` | One module per part of the app, such as the terminal or pull requests. Each builds and runs without the others. |
+| `Sources/O2Code` | The window, sidebar and thread. SwiftUI in an AppKit window, with the transcript as one native text view. |
 | `Sources/o2probe` | A command line client for trying out server calls. |
 | `dev` | A separate T3 server with a scripted agent, and the scripts below. |
 
@@ -62,4 +66,4 @@ dev/studio.sh 'thread:Sync offline;wait:2;shot:.dev/shots/thread.png'
 
 ## Thanks
 
-The protocol follows [T3 Code](https://github.com/pingdotgg/t3code) (MIT). The Swift client in [passingBySol's fork](https://github.com/passingBySol/t3code) (MIT) was a useful reference. Project icons use shapes from [Lucide](https://lucide.dev) (ISC). The licenses are in `Sources/O2Code/Resources/licenses.txt`.
+The protocol follows [T3 Code](https://github.com/pingdotgg/t3code) (MIT). The terminal is [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT). The Swift client in [passingBySol's fork](https://github.com/passingBySol/t3code) (MIT) was a useful reference. Project icons use shapes from [Lucide](https://lucide.dev) (ISC). The licenses are in `Sources/O2Core/Resources/licenses.txt`.

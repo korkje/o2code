@@ -2,7 +2,7 @@ import SwiftUI
 import T3Kit
 
 /// Shapes and logos that come with the app.
-enum IconSet {
+package enum IconSet {
   private struct Lucide: Decodable {
     var icons: [String: String]
     /// Older names, such as code-2 for code-xml.
@@ -14,7 +14,7 @@ enum IconSet {
   private static var cache: [String: NSImage] = [:]
 
   /// A Lucide shape to be tinted, or nil when this version doesn't know the name.
-  static func lucide(_ name: String) -> NSImage? {
+  package static func lucide(_ name: String) -> NSImage? {
     cached("lucide/\(name)") {
       guard let shapes = lucide?.icons[name] ?? lucide?.aliases[name].flatMap({ lucide?.icons[$0] }) else { return nil }
       return Data("""
@@ -25,7 +25,7 @@ enum IconSet {
   }
 
   /// The logo of an agent in its own colours, or nil for agents without one.
-  static func agent(_ driver: String, dark: Bool) -> NSImage? {
+  package static func agent(_ driver: String, dark: Bool) -> NSImage? {
     cached("agent/\(driver)/\(dark)") {
       if driver == "antigravity" { return url("antigravity.png").flatMap { try? Data(contentsOf: $0) } }
       return agents[driver]?[dark ? "dark" : "light"].map { Data($0.utf8) }
@@ -51,7 +51,7 @@ enum IconSet {
 }
 
 /// What stands for a project in lists.
-enum ProjectPicture {
+package enum ProjectPicture {
   case icon(ProjectIcon)
   case image(NSImage)
 }
@@ -59,7 +59,7 @@ enum ProjectPicture {
 extension AppModel {
   /// The chosen icon, else an image from the project, else either from a clone on another machine,
   /// else letters from the name. The same order as in T3.
-  func picture(of project: Project?) -> ProjectPicture {
+  package func picture(of project: Project?) -> ProjectPicture {
     guard let project else { return .icon(.automatic(for: "")) }
     if let own = ownPicture(of: project) { return own }
     if let repository = project.repository {
@@ -76,10 +76,11 @@ extension AppModel {
   }
 }
 
-struct ProjectBadge: View {
-  let picture: ProjectPicture
+package struct ProjectBadge: View {
+  package let picture: ProjectPicture
+  package init(picture: ProjectPicture) { self.picture = picture }
 
-  var body: some View {
+  package var body: some View {
     Group {
       switch picture {
       case .image(let image):
@@ -118,7 +119,7 @@ private struct Monogram: View {
 }
 
 extension ProjectIcon.Tint {
-  var color: Color {
+  package var color: Color {
     let (light, dark) = Self.values[self] ?? (0x2C5CF2, 0x65A0FD)
     return Color(nsColor: NSColor(name: nil) { appearance in
       let value = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
@@ -151,12 +152,16 @@ extension ProjectIcon.Tint {
 }
 
 /// The logo of the agent a thread runs with.
-struct AgentMark: View {
+package struct AgentMark: View {
   @Environment(\.colorScheme) private var colorScheme
-  let driver: String
-  let name: String
+  package let driver: String
+  package let name: String
+  package init(driver: String, name: String) {
+    self.driver = driver
+    self.name = name
+  }
 
-  var body: some View {
+  package var body: some View {
     if let logo = IconSet.agent(driver, dark: colorScheme == .dark) {
       Image(nsImage: logo).resizable().interpolation(.high).scaledToFit().frame(width: 12, height: 12).help(name).accessibilityLabel(name)
     } else if !driver.isEmpty {

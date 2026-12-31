@@ -1,0 +1,63 @@
+import AppKit
+import SwiftUI
+
+/// Widths shared by the transcript, the composer and the details card, so they line up.
+package enum Column {
+  package static let text = 720.0
+  package static let margin = 24.0
+  package static let card = 270.0
+
+  /// Room kept free on the right for the details card. None when the window is too narrow for both.
+  package static func reserve(for width: Double, showsDetails: Bool) -> Double {
+    showsDetails && width >= 480 + card + 3 * margin ? card + margin : 0
+  }
+}
+
+/// Added and removed lines.
+package struct Counts: View {
+  let added: Int
+  let removed: Int
+
+  package init(added: Int, removed: Int) {
+    self.added = added
+    self.removed = removed
+  }
+
+  package var body: some View {
+    HStack(spacing: 5) {
+      Text("+\(added)").foregroundStyle(.green)
+      Text("−\(removed)").foregroundStyle(.red)
+    }
+    .font(.callout).monospacedDigit()
+  }
+}
+
+/// Rows of the details card that light up under the pointer.
+package struct CardButtonStyle: ButtonStyle {
+  @State private var isHovered = false
+  package init() {}
+  package func makeBody(configuration: Configuration) -> some View {
+    configuration.label.padding(.horizontal, 8).padding(.vertical, 5)
+      .background(.primary.opacity(configuration.isPressed ? 0.12 : isHovered ? 0.07 : 0), in: .rect(cornerRadius: 8))
+      .contentShape(.rect).onHover { isHovered = $0 }
+  }
+}
+
+package struct CardLabelStyle: LabelStyle {
+  package init() {}
+  package func makeBody(configuration: Configuration) -> some View {
+    HStack(spacing: 8) {
+      configuration.icon.foregroundStyle(.secondary).frame(width: 18)
+      configuration.title
+    }
+  }
+}
+
+extension NSView {
+  /// The first view of a kind in here, for checks that need the real control.
+  package func first<Kind: NSView>(_ kind: Kind.Type) -> Kind? {
+    if let found = self as? Kind { return found }
+    for child in subviews { if let found = child.first(kind) { return found } }
+    return nil
+  }
+}

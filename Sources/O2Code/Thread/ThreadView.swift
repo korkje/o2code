@@ -1,17 +1,6 @@
+import O2Core
 import SwiftUI
 import T3Kit
-
-/// Widths shared by the transcript, the composer and the details card, so they line up.
-enum Column {
-  static let text = 720.0
-  static let margin = 24.0
-  static let card = 270.0
-
-  /// Room kept free on the right for the details card. None when the window is too narrow for both.
-  static func reserve(for width: Double, showsDetails: Bool) -> Double {
-    showsDetails && width >= 480 + card + 3 * margin ? card + margin : 0
-  }
-}
 
 struct ThreadView: View {
   @Environment(AppModel.self) private var model
@@ -68,7 +57,7 @@ struct ThreadView: View {
       }
       let queued = thread.detail.queued
       if !queued.isEmpty { WaitingMessages(threadId: thread.id.id, messages: queued, activeRunId: thread.detail.activeRun?.id) }
-      Composer(isRunning: thread.detail.activeRun != nil)
+      MessageBox(isRunning: thread.detail.activeRun != nil)
     }
     .frame(maxWidth: Column.text)
     .padding(.horizontal, Column.margin).padding(.bottom, 16).padding(.top, 8)
@@ -146,10 +135,18 @@ struct NewThreadView: View {
       }
       .fixedSize().controlSize(.large)
       Spacer()
-      Composer(isRunning: false)
+      MessageBox(isRunning: false)
     }
     .frame(maxWidth: Column.text)
     .padding(.horizontal, Column.margin).padding(.bottom, 16)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+}
+
+private struct MessageBox: View {
+  let isRunning: Bool
+
+  var body: some View {
+    if let composer = Extensions.app.composer { composer(isRunning) } else { Text("This build has no message box.").foregroundStyle(.secondary) }
   }
 }

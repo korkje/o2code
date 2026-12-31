@@ -1,0 +1,49 @@
+#!/bin/bash
+# Works on one part of the app (a folder in Sources/Features) apart from the others: its own build
+# folder, its own T3 server and data. The app it builds has just that part and the message box.
+#
+#   dev/feature.sh Files build
+#   dev/feature.sh Files test
+#   dev/feature.sh Files server           # starts, pairs and fills a T3 server for it; safe to repeat
+#   dev/feature.sh Files studio 'dark;wait:2;thread:Sync;wait:2;shot:.dev/shots/Files-1.png'
+#   dev/feature.sh Files probe call server.getConfig '{}'
+#   dev/feature.sh Files stop             # stops its server
+set -euo pipefail
+cd "$(dirname "$0")/.."
+name=$1 action=$2
+shift 2
+[ -d "Sources/Features/$name" ] || { echo "No Sources/Features/$name" >&2; exit 1; }
+if [ "$name" = Composer ]; then export O2_ONLY=Composer; else export O2_ONLY="$name,Composer"; fi
+scratch=".build/features/$name"
+data=".dev/$name"
+port=$((4800 + $(ls Sources/Features | grep -nx "$name" | cut -d: -f1)))
+[ -f "$data/port" ] && port=$(cat "$data/port")
+build() { swift build --scratch-path "$scratch" --product "$1" 2>&1 | grep -E "error|warning:|Compiling|Build" | grep -v "^\[" || true; }
+probe="$scratch/debug/o2probe"
+case "$action" in
+  build) build O2Code ;;
+  test) swift test --scratch-path "$scratch" "$@" 2>&1 | grep -vE "^\[|^◇|^↳" | tail -40 ;;
+  server)
+    build o2probe
+    mkdir -p "$data"
+    if ! curl -s -o /dev/null -m 2 "http://127.0.0.1:$port/"; then
+      echo "$port" > "$data/port"
+      nohup dev/serve.sh "$name" "$port" > "$data/server.log" 2>&1 < /dev/null &
+      echo $! > "$data/pid"
+      for _ in $(seq 40); do curl -s -o /dev/null -m 1 "http://127.0.0.1:$port/" && break; sleep 0.5; done
+    fi
+    if [ ! -f "$data/session" ]; then
+      # It answers on its port a little before it can pair.
+      for _ in $(seq 20); do link=$(dev/pair.sh --print "$name" 2>/dev/null) && break; sleep 0.5; done
+      O2_SESSION="$data/session" "$probe" pair "$link"
+      O2_PROBE="$probe" dev/seed.sh "$name"
+    fi
+    echo "T3 server for $name: http://127.0.0.1:$port, files in $data/sandbox" ;;
+  studio)
+    build O2Code
+    [ -e "$data/app-session" ] || install -m 600 "$data/session" "$data/app-session"
+    O2_SESSION="$PWD/$data/app-session" O2_EXE="$scratch/debug/O2Code" dev/studio.sh "$1" ;;
+  probe) O2_SESSION="$data/session" "$probe" "$@" ;;
+  stop) if [ -f "$data/pid" ]; then kill "$(cat "$data/pid")" 2>/dev/null || true; rm -f "$data/pid"; fi ;;
+  *) echo "Unknown action $action" >&2; exit 1 ;;
+esac

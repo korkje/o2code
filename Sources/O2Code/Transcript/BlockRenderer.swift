@@ -1,4 +1,5 @@
 import AppKit
+import O2Core
 import T3Kit
 
 /// What a click inside the transcript does. Travels as a link, so the text view handles the

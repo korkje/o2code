@@ -1,0 +1,60 @@
+# The way to parity with T3 Code
+
+Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and server methods. T3 is the authority; when it moves, this list moves.
+
+✅ works · 🔨 being built · ⬜ to do · ➖ left out on purpose
+
+## 1. Working in a thread
+
+| Part | What it takes | State |
+| --- | --- | --- |
+| Read a thread | Markdown, tables, commands with output, any length, live | ✅ |
+| Richer messages | Syntax colours, images and video, file links that open here, Mermaid, math, copy buttons, find in thread, minimap | ⬜ |
+| Turn details | Plan card with Implement, task list, subagents and their timelines, file reads and searches, errors and limits with Resume | ⬜ |
+| Rewind and fork | Edit an earlier message, revert files, fork from a response, side chats | ⬜ |
+| Message box | Files and images, `/` commands, `$` skills, `@` files, threads, projects and models, `#` pull requests, quotes, prompt history, stash, edit what is queued, follow-up setting | 🔨 |
+| Models | Picker with search, favourites, options, limits; several models at once | 🔨 |
+| Start of a thread | Machine, base branch, earlier worktree, no project, in the background | 🔨 |
+
+## 2. The work around it
+
+| Part | What it takes | State |
+| --- | --- | --- |
+| Changes | Turn, uncommitted, branch and per-commit sources, split view, whitespace, folding, comments on lines | 🔨 |
+| Files | Tree, viewer with syntax colours, editing with conflict handling, search in contents | 🔨 |
+| Git | Commit with a written message, push, pull, publish, create a pull request, switch and create branches, worktrees, several repositories | 🔨 |
+| Project scripts | Run, add, edit | 🔨 |
+| Terminal | Drawer and tabs, split, links, search, send a selection to the message box | 🔨 |
+| Pull requests | List with filters, summary, timeline, checks, files, review, merge, linked ones on threads | 🔨 |
+| Issues | List, detail, comment, start a thread | ⬜ |
+| Browser | Local servers and pages, point at elements, zoom | ⬜ |
+
+## 3. Finding and organising
+
+| Part | What it takes | State |
+| --- | --- | --- |
+| Thread list | Order, pins, Working, Snoozed, Settled, dragging, T3's project icons | ✅ |
+| More for the list | Rename, snooze with choices, undo, select several, titles written anew, hover card, linked pull requests, drag onto the message box | ⬜ |
+| Grouping | By project, and thread groups (both beta in T3) | ⬜ |
+| Command palette | Commands, threads by content, projects, files (⌘K, ⌘P, ⇧⌘F) | ⬜ |
+| Shortcuts | T3's defaults, and the person's own from T3's settings | ⬜ |
+| Notifications | Finished, needs an answer; badge on the Dock icon | ⬜ |
+| Windows | Thread in a window of its own, back and forward | ⬜ |
+
+## 4. Looking after it
+
+| Part | What it takes | State |
+| --- | --- | --- |
+| Settings | General, threads, chat, diffs, projects, agents, source control, connections, archive, storage, diagnostics | ⬜ |
+| Usage | Tokens and cost by day and model, limits | ⬜ |
+| Workflows and schedules | Runs, questions, schedules, webhooks | ⬜ |
+| Agents | Sign-in, install and update, accounts, custom models | ⬜ |
+| MCP servers, skills, secrets | Lists, sign-in, requests in a thread | ⬜ |
+| Handoff | Move a thread to another machine | ⬜ |
+| Voice | Dictation, read aloud, with Apple's own speech first | ⬜ |
+| Visual replies and MCP apps | Pages an agent shows inside a thread | ⬜ |
+| A signed app that updates itself | Developer ID, notarised, sign-in kept in the Keychain | ⬜ |
+
+## Left out
+
+➖ T3 Connect sign-in (tied to T3's own accounts), ➖ guest links and Wrapped, ➖ T3's web themes and custom frontends (the Mac's own appearance instead), ➖ phone widgets and companion setup, ➖ installing or updating the T3 server itself. T3 Code does these, side by side.

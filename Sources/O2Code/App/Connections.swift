@@ -1,3 +1,4 @@
+import O2Core
 import SwiftUI
 
 /// Shown until the first server is connected.
@@ -14,7 +15,7 @@ struct WelcomeView: View {
   }
 }
 
-struct SettingsView: View {
+struct MachinesPane: View {
   @Environment(AppModel.self) private var model
 
   var body: some View {
@@ -23,9 +24,6 @@ struct SettingsView: View {
         ForEach(model.servers) { ServerRow(server: $0) }
       }
       Section { ConnectForm() } header: { Text("Add a Machine") }
-      Section("Everything Else") {
-        LabeledContent("Agents, permissions, appearance and more") { Button("Open T3 Code", action: T3App.open) }
-      }
     }
     .formStyle(.grouped)
     .scrollContentBackground(.hidden)

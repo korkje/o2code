@@ -1,4 +1,5 @@
 import AppKit
+import O2Core
 import T3Kit
 
 /// Runs the app unseen, for screenshots and checks during development: no Dock icon, a window
@@ -8,8 +9,6 @@ import T3Kit
 struct Studio {
   let steps: [String]
   let store: SessionStore
-
-  static let isRunning = fromEnvironment() != nil
 
   static func fromEnvironment() -> Studio? {
     let environment = ProcessInfo.processInfo.environment
@@ -41,13 +40,21 @@ struct Studio {
       let found = model.servers.flatMap(\.shell.threads.values).first { $0.title.localizedStandardContains(value) }
       if let found { model.destination = .thread(found.ref) } else { print("no thread named \(value)") }
     case "new": model.newThread()
-    case "feature": model.destination = Feature(rawValue: value).map(Destination.notBuilt)
+    case "page": model.destination = Page(rawValue: value).map(Destination.page)
+    case "panel":
+      let parts = value.split(separator: ":", maxSplits: 1).map(String.init)
+      if let kind = Panel.Kind(rawValue: parts[0]) { model.show(Panel(kind, parts.count > 1 ? parts[1] : "")) } else { print("no panel \(value)") }
+    case "command":
+      if let command = Extensions.app.commands.first(where: { $0.id == value }) { command.run(model) } else { print("no command \(value)") }
+    case "pane":
+      model.settingsPane = value
+      model.destination = .settings
     case "details": model.showsDetails.toggle()
     case "terminal": model.showsTerminal.toggle()
     case "inspector": model.showsInspector.toggle()
     case "draft": model.draft = value
     case "send": await model.send()
-    case "transcript": Self.find(TranscriptTextView.self, in: window)?.studio(value)
+    case "transcript": window.contentView?.first(TranscriptTextView.self)?.studio(value)
     case "click":
       let numbers = value.split(separator: "x").compactMap { Double($0) }
       click(NSPoint(x: numbers[0], y: window.frame.height - numbers[1]), in: window)
@@ -64,8 +71,6 @@ struct Studio {
     case "focus": print("focus:", window.firstResponder.map { String(describing: type(of: $0)) } ?? "none")
     case "shot": shoot(window, to: value)
     case "pair": do { try await model.pair(link: value) } catch { print("pairing failed:", error.localizedDescription) }
-    case "type": Self.find(PromptTextView.self, in: window)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
-    case "return": Self.find(PromptTextView.self, in: window)?.doCommand(by: #selector(NSResponder.insertNewline))
     case "decide", "answer":
       guard let thread = model.openThread, let request = thread.pending.first else { return print("nothing pending") }
       if case .questions(let questions) = request.kind {
@@ -97,7 +102,8 @@ struct Studio {
     case "add-project": await model.addProject(at: URL(filePath: value))
     case "stream": await Self.measureStream(model, seconds: Double(value) ?? 5)
     case "quit": NSApp.terminate(nil)
-    default: print("unknown step \(name)")
+    default:
+      if let step = Extensions.app.studioSteps[name] { await step(value, window, model) } else { print("unknown step \(name)") }
     }
   }
 
@@ -114,15 +120,6 @@ struct Studio {
     window.sendEvent(down)
     window.displayIfNeeded()
     CATransaction.flush()
-  }
-
-  static func find<Kind: NSView>(_ kind: Kind.Type, in window: NSWindow) -> Kind? {
-    func search(_ view: NSView) -> Kind? {
-      if let found = view as? Kind { return found }
-      for child in view.subviews { if let found = search(child) { return found } }
-      return nil
-    }
-    return window.contentView.flatMap(search)
   }
 
   /// Asks the window server for this one window, which draws glass and blur as they really look.

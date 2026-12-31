@@ -2,58 +2,48 @@ import AppKit
 import Observation
 import T3Kit
 
-/// What the main area shows.
-enum Destination: Hashable {
-  case thread(Ref)
-  case newThread(Ref?)
-  case settings
-  case notBuilt(Feature)
-}
-
 /// Everything the window shows: the servers, what is open, and what the person is writing.
-@Observable final class AppModel {
-  private(set) var servers: [Server] = []
-  private(set) var git: GitStatus?
+@Observable package final class AppModel {
+  package private(set) var servers: [Server] = []
+  package private(set) var git: GitStatus?
   /// A failed action, shown once in an alert.
-  var problem: String?
+  package var problem: String?
 
-  var destination: Destination? { didSet { if destination != oldValue { destinationChanged() } } }
-  private(set) var openThread: ThreadModel?
+  package var destination: Destination? { didSet { if destination != oldValue { destinationChanged() } } }
+  package private(set) var openThread: ThreadModel?
   private var isVisiting = false
   /// Recently opened threads, so going back to one shows it at once while it refreshes.
   private var recentThreads: [ThreadModel] = []
-  private var drafts: [String: String] = [:]
+  private var drafts: [String: Draft] = [:]
+  /// True when dev/studio.sh drives the app: settings stay unsaved and threads count as seen.
+  package static let isStudio = ProcessInfo.processInfo.environment["O2_STUDIO"] != nil
 
-  var showsDetails = true
-  var showsTerminal = false
-  var showsInspector = false
-  /// What the inspector shows.
-  enum Inspected: Hashable {
-    case branch
-    case turn(threadId: String, Int)
-    case notBuilt(Feature)
-  }
-  private(set) var inspected = Inspected.branch
-  var search = ""
+  package var showsDetails = true
+  package var showsTerminal = false
+  package var showsInspector = false
+  private var panelSets: [Destination: PanelSet] = [:]
+  /// The settings pane in view, by id.
+  package var settingsPane: String?
+  package var search = ""
   /// Show the threads of one server or one project only.
-  var serverFilter: Server.ID?
-  var projectFilter: Ref?
+  package var serverFilter: Server.ID?
+  package var projectFilter: Ref?
   /// The shelves at the bottom of the sidebar that are unfolded. T3 starts with all of them folded too.
-  private(set) var openShelves = Set((UserDefaults.standard.stringArray(forKey: "openShelves") ?? []).compactMap(ThreadSummary.Shelf.init))
-  var settledLimit = 10
+  package private(set) var openShelves = Set((UserDefaults.standard.stringArray(forKey: "openShelves") ?? []).compactMap(ThreadSummary.Shelf.init))
+  package var settledLimit = 10
   /// The thread being dragged in the sidebar.
-  private(set) var dragged: Ref?
+  package private(set) var dragged: Ref?
   private var move: ThreadMove?
 
   private let store: SessionStore
 
-  init(store: SessionStore) { self.store = store }
+  package init(store: SessionStore) { self.store = store }
 
   // MARK: Servers
 
-  func start() { for saved in store.load() { add(saved) } }
+  package func start() { for saved in store.load() { add(saved) } }
 
-  func pair(link: String, isThisMac: Bool = false) async throws {
+  package func pair(link: String, isThisMac: Bool = false) async throws {
     let session = try await Pairing.pair(link: link, clientName: "o2code on \(Host.current().localizedName ?? "Mac")")
     let base = session.server.base
     let server = add(SavedServer(session: session, name: base.host() ?? "T3", isThisMac: isThisMac || LocalT3.isLoopback(base)))
@@ -63,12 +53,12 @@ enum Destination: Hashable {
     if self.server(server.id) !== server { throw AlreadyConnected(name: server.name) }
   }
 
-  struct AlreadyConnected: LocalizedError {
-    let name: String
-    var errorDescription: String? { "\(name) is already connected." }
+  package struct AlreadyConnected: LocalizedError {
+    package let name: String
+    package var errorDescription: String? { "\(name) is already connected." }
   }
 
-  func connectThisMac() async throws { try await pair(link: try await LocalT3.pairingLink(), isThisMac: true) }
+  package func connectThisMac() async throws { try await pair(link: try await LocalT3.pairingLink(), isThisMac: true) }
 
   @discardableResult private func add(_ saved: SavedServer) -> Server {
     let server = Server(saved)
@@ -99,7 +89,7 @@ enum Destination: Hashable {
     try? save()
   }
 
-  func remove(_ server: Server) {
+  package func remove(_ server: Server) {
     server.close()
     servers.removeAll { $0 === server }
     recentThreads.removeAll { $0.id.server == server.id }
@@ -111,10 +101,10 @@ enum Destination: Hashable {
 
   private func save() throws { try store.save(servers.map(\.saved)) }
 
-  func server(_ id: Server.ID?) -> Server? { servers.first { $0.id == id } }
+  package func server(_ id: Server.ID?) -> Server? { servers.first { $0.id == id } }
 
   /// The server of what is open.
-  var server: Server? {
+  package var server: Server? {
     switch destination {
     case .thread(let ref): server(ref.server)
     case .newThread(let ref): server(ref?.server)
@@ -125,7 +115,6 @@ enum Destination: Hashable {
   // MARK: Navigation
 
   private func destinationChanged() {
-    inspected = .branch
     guard case .thread(let id) = destination else {
       openThread?.detach()
       openThread = nil
@@ -142,8 +131,8 @@ enum Destination: Hashable {
   }
 
   /// Marks the open thread as read once a person can see it.
-  func visitOpenThread() {
-    guard let thread = selectedThread, thread.isUnread, !isVisiting, NSApp.isActive || Studio.isRunning else { return }
+  package func visitOpenThread() {
+    guard let thread = selectedThread, thread.isUnread, !isVisiting, NSApp.isActive || Self.isStudio else { return }
     isVisiting = true
     Task {
       await perform(.visit(threadId: thread.id))
@@ -151,21 +140,34 @@ enum Destination: Hashable {
     }
   }
 
-  func newThread() {
+  package func newThread() {
     destination = .newThread(selectedThread?.projectRef ?? projectFilter ?? projects.first?.ref)
   }
 
-  func showDiff(_ inspected: Inspected) {
-    self.inspected = inspected
+  /// The tabs on the right. Every thread and page keeps its own.
+  package var panels: PanelSet {
+    get { destination.flatMap { panelSets[$0] } ?? PanelSet() }
+    set { if let destination { panelSets[destination] = newValue } }
+  }
+
+  /// Opens a tab on the right, or brings it forward when it is open already.
+  package func show(_ panel: Panel) {
+    if let index = panels.open.firstIndex(where: { $0.id == panel.id }) { panels.open[index] = panel } else { panels.open.append(panel) }
+    panels.selectedId = panel.id
     showsInspector = true
   }
 
-  func showNotBuilt(_ feature: Feature) { showDiff(.notBuilt(feature)) }
+  package func close(_ panel: Panel) {
+    guard let index = panels.open.firstIndex(where: { $0.id == panel.id }) else { return }
+    panels.open.remove(at: index)
+    if panels.selectedId == panel.id { panels.selectedId = panels.open[safe: max(index - 1, 0)]?.id }
+    if panels.open.isEmpty { showsInspector = false }
+  }
 
   // MARK: The open thread's folder
 
   /// The checkout the open thread or the new thread's project works in.
-  var folder: String? {
+  package var folder: String? {
     switch destination {
     case .thread: selectedThread.flatMap { $0.worktree ?? project($0.projectRef)?.path }
     case .newThread(let project): self.project(project)?.path
@@ -173,25 +175,14 @@ enum Destination: Hashable {
     }
   }
 
-  func followGit(in folder: String) async {
+  package func followGit(in folder: String) async {
     git = nil
     try? await server?.connection?.stream(GitStatus.method, GitStatus.request(folder: folder)) { events in
       for event in events where event["local"] != nil { git = GitStatus(event: event) }
     }
   }
 
-  func diff(_ inspected: Inspected) async throws -> Diff {
-    guard let connection = server?.connection else { return Diff("") }
-    switch inspected {
-    case .branch:
-      guard let folder else { return Diff("") }
-      return try await connection.branchDiff(folder: folder)
-    case .turn(let threadId, let turn): return try await connection.turnDiff(threadId: threadId, turn: turn)
-    case .notBuilt: return Diff("")
-    }
-  }
-
-  func open(_ path: String, in editor: String, line: Int? = nil) {
+  package func open(_ path: String, in editor: String, line: Int? = nil) {
     let connection = server?.connection
     Task {
       do { try await connection?.open(path, in: editor, line: line) } catch { problem = error.localizedDescription }
@@ -200,7 +191,8 @@ enum Destination: Hashable {
 
   /// Web links go to the browser. Anything else an agent links to is a file on the server's
   /// machine, which only makes sense to open when that is this Mac.
-  func open(link: URL) {
+  package func open(link: URL) {
+    if Extensions.app.linkHandlers.contains(where: { $0(link, self) }) { return }
     if let scheme = link.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) {
       NSWorkspace.shared.open(link)
       return
@@ -219,15 +211,15 @@ enum Destination: Hashable {
 
   // MARK: Reading
 
-  func project(_ ref: Ref?) -> Project? { server(ref?.server)?.project(ref?.id) }
-  var selectedThread: ThreadSummary? { if case .thread(let ref) = destination { server(ref.server)?.shell.threads[ref.id] } else { nil } }
+  package func project(_ ref: Ref?) -> Project? { server(ref?.server)?.project(ref?.id) }
+  package var selectedThread: ThreadSummary? { if case .thread(let ref) = destination { server(ref.server)?.shell.threads[ref.id] } else { nil } }
 
   /// Projects of all servers, by name.
-  var projects: [Project] {
+  package var projects: [Project] {
     servers.flatMap(\.shell.projects).filter { !$0.isArchived }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
   }
 
-  func shelves(now: Date) -> ThreadShelves {
+  package func shelves(now: Date) -> ThreadShelves {
     let shelves = shelvesOnServer(now: now)
     return move?.applied(to: shelves) ?? shelves
   }
@@ -250,7 +242,7 @@ enum Destination: Hashable {
   }
 
   /// Moves a dragged thread, and shows it in its new place while the servers catch up.
-  func drop(_ ref: Ref, on shelf: ThreadSummary.Shelf, at index: Int) {
+  package func drop(_ ref: Ref, on shelf: ThreadSummary.Shelf, at index: Int) {
     guard move == nil, let thread = server(ref.server)?.shell.listed.first(where: { $0.id == ref.id }) else { return }
     let now = Date.now
     let next = ThreadMove(
@@ -273,13 +265,13 @@ enum Destination: Hashable {
     }
   }
 
-  func toggle(_ shelf: ThreadSummary.Shelf) {
+  package func toggle(_ shelf: ThreadSummary.Shelf) {
     openShelves.formSymmetricDifference([shelf])
-    if !Studio.isRunning { UserDefaults.standard.set(openShelves.map(\.rawValue), forKey: "openShelves") }
+    if !Self.isStudio { UserDefaults.standard.set(openShelves.map(\.rawValue), forKey: "openShelves") }
   }
 
   /// What a shelf at the bottom shows. The open thread stays in sight when its shelf is folded.
-  func rows(of shelf: ThreadSummary.Shelf, in shelves: ThreadShelves) -> [ThreadSummary] {
+  package func rows(of shelf: ThreadSummary.Shelf, in shelves: ThreadShelves) -> [ThreadSummary] {
     let threads = shelves[shelf]
     if !search.isEmpty { return threads }
     let limit = !openShelves.contains(shelf) ? 0 : shelf == .settled ? settledLimit : threads.count
@@ -287,7 +279,7 @@ enum Destination: Hashable {
   }
 
   /// Called when the list starts a drag. Nothing tells when it ends, so this watches the button.
-  func dragStarted(_ ref: Ref) {
+  package func dragStarted(_ ref: Ref) {
     dragged = ref
     Task {
       while NSEvent.pressedMouseButtons & 1 == 1 { try? await Task.sleep(for: .milliseconds(100)) }
@@ -297,7 +289,7 @@ enum Destination: Hashable {
     }
   }
 
-  func step(_ offset: Int) {
+  package func step(_ offset: Int) {
     let order = visibleOrder
     guard !order.isEmpty else { return }
     let current = order.firstIndex { $0.ref == selectedThread?.ref }
@@ -316,21 +308,38 @@ enum Destination: Hashable {
     }
   }
 
-  var draft: String {
-    get { drafts[draftKey] ?? "" }
-    set { drafts[draftKey] = newValue }
+  package struct Draft {
+    package var text = ""
+    package var contexts: [DraftContext] = []
+  }
+
+  package var draft: String {
+    get { drafts[draftKey]?.text ?? "" }
+    set { drafts[draftKey, default: Draft()].text = newValue }
+  }
+
+  /// What is attached to the draft, such as a file, a quote or a comment on a line.
+  package var contexts: [DraftContext] {
+    get { drafts[draftKey]?.contexts ?? [] }
+    set { drafts[draftKey, default: Draft()].contexts = newValue }
+  }
+
+  /// Puts something beside the message being written, from anywhere in the app.
+  package func attach(_ context: DraftContext) {
+    contexts.removeAll { $0.id == context.id }
+    contexts.append(context)
   }
 
   /// How the next thread starts. An open thread keeps these on the server instead.
-  struct Setup {
-    var model: ModelChoice?
-    var mode = RuntimeMode.fullAccess
-    var isPlanning = false
-    var inNewWorktree = false
+  package struct Setup {
+    package var model: ModelChoice?
+    package var mode = RuntimeMode.fullAccess
+    package var isPlanning = false
+    package var inNewWorktree = false
   }
   private var setup = Setup()
 
-  var choice: ModelChoice? {
+  package var choice: ModelChoice? {
     get {
       if let thread = selectedThread { return thread.model }
       if case .newThread(let project?) = destination { return setup.model ?? server?.defaultModel(projectId: project.id) }
@@ -342,33 +351,33 @@ enum Destination: Hashable {
     }
   }
 
-  var mode: RuntimeMode {
+  package var mode: RuntimeMode {
     get { selectedThread?.mode ?? setup.mode }
     set { if let thread = selectedThread { run(.setMode(threadId: thread.id, newValue)) } else { setup.mode = newValue } }
   }
 
-  var isPlanning: Bool {
+  package var isPlanning: Bool {
     get { selectedThread?.isPlanning ?? setup.isPlanning }
     set { if let thread = selectedThread { run(.setPlanning(threadId: thread.id, newValue)) } else { setup.isPlanning = newValue } }
   }
 
-  var inNewWorktree: Bool {
+  package var inNewWorktree: Bool {
     get { setup.inNewWorktree }
     set { setup.inNewWorktree = newValue }
   }
 
   // MARK: Changing
 
-  private(set) var isSending = false
+  package private(set) var isSending = false
 
-  var canSend: Bool {
+  package var canSend: Bool {
     guard server?.status == .online, !isSending, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
     if case .newThread(let project) = destination { return project != nil && choice != nil }
     return selectedThread != nil
   }
 
   /// Sends the draft. It stays in the box when the server does not take it.
-  func send(_ delivery: Command.Delivery = .auto) async {
+  package func send(_ delivery: Command.Delivery = .auto) async {
     guard canSend else { return }
     let (key, text) = (draftKey, draft)
     isSending = true
@@ -382,37 +391,37 @@ enum Destination: Hashable {
     } else if let thread = selectedThread {
       sent = await perform(.send(threadId: thread.id, text: text, delivery: delivery))
     }
-    if sent, drafts[key] == text { drafts[key] = nil }
+    if sent, drafts[key]?.text == text { drafts[key] = nil }
   }
 
-  func stop() { if let id = openThread?.id.id { run(.stop(threadId: id)) } }
+  package func stop() { if let id = openThread?.id.id { run(.stop(threadId: id)) } }
 
-  func togglePin() {
+  package func togglePin() {
     guard let thread = selectedThread else { return }
     run(thread.pinnedAt == nil ? .pin(threadId: thread.id) : .unpin(threadId: thread.id))
   }
 
-  func toggleSettled() {
+  package func toggleSettled() {
     guard let thread = selectedThread else { return }
     run(thread.isSettled ? .unsettle(threadId: thread.id) : .settle(threadId: thread.id))
   }
 
   /// The server that can use folders picked on this Mac.
-  var localServer: Server? { servers.first(where: \.isThisMac) }
+  package var localServer: Server? { servers.first(where: \.isThisMac) }
 
-  func addProject(at url: URL) async {
+  package func addProject(at url: URL) async {
     await deliver(Command.addProject(title: url.lastPathComponent, path: url.path(percentEncoded: false)), to: localServer)
   }
 
   /// Changes something on `server`, or on the server of what is open.
-  func run(_ command: Command, on server: Server? = nil) { Task { await perform(command, on: server) } }
+  package func run(_ command: Command, on server: Server? = nil) { Task { await perform(command, on: server) } }
 
-  @discardableResult func perform(_ command: Command, on server: Server? = nil) async -> Bool {
+  @discardableResult package func perform(_ command: Command, on server: Server? = nil) async -> Bool {
     await deliver(command.request(), to: server ?? self.server) != nil
   }
 
   /// Sends a change and returns the answer, or shows what went wrong.
-  @discardableResult private func deliver(_ request: Command.Request, to server: Server?) async -> JSON? {
+  @discardableResult package func deliver(_ request: Command.Request, to server: Server?) async -> JSON? {
     do {
       return try await server?.deliver(request)
     } catch is CancellationError {
@@ -430,4 +439,27 @@ enum Destination: Hashable {
     destination = .thread(Ref(server: project.server, id: id))
     return true
   }
+}
+
+/// Something attached to a message, as T3's composer context records (packages/contracts/src/composerContext.ts).
+package struct DraftContext: Identifiable, Hashable {
+  /// Letters, digits, - and _.
+  package var id: String
+  /// T3's kind: image, file, terminal, review-comment, mention, thread, response and so on.
+  package var kind: String
+  /// What the chip in the message box says.
+  package var label: String
+  /// The other fields of T3's record for this kind.
+  package var fields: [String: JSON]
+
+  package init(id: String = UUID().uuidString.lowercased(), kind: String, label: String, fields: [String: JSON] = [:]) {
+    self.id = id
+    self.kind = kind
+    self.label = label
+    self.fields = fields
+  }
+}
+
+extension Array {
+  package subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }
