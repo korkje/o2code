@@ -90,6 +90,7 @@ enum Search {
       ("branchNamingMode", "Worktree branch naming", "branches"), ("branchNamePrefix", "Branch prefix", "t3"),
       ("enableAgentBrowserAccess", "Agent browser access", "preview tools"), ("enableAgentDeviceAccess", "Agents can use devices", "simulator phone"),
     ])
+    all += pane("threads", "Threads", [("usage.inDetails", "Usage limits in thread details", "card quota remaining")])
     all += pane("changes", "Changes", [
       ("diffSplit", "Side-by-side diffs", "split layout stacked"), ("diffWrap", "Wrap lines in diffs", "word wrap"),
       ("diffIgnoreWhitespace", "Hide whitespace changes", "diff"), ("fileWrap", "Wrap lines in files", "word wrap"),

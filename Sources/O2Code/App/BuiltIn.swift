@@ -63,7 +63,10 @@ enum BuiltIn: FeatureModule {
     AppCommand("navigation.forward", "Forward", symbol: "chevron.right", menu: .go, shortcut: .init("]"), isAvailable: { $0.canGoForward }) { $0.goForward() },
     AppCommand("thread.next", "Next Thread", symbol: "arrow.down", menu: .go, group: 1, shortcut: .init("]", [.command, .shift])) { $0.step(1) },
     AppCommand("thread.previous", "Previous Thread", symbol: "arrow.up", menu: .go, group: 1, shortcut: .init("[", [.command, .shift])) { $0.step(-1) },
-    AppCommand("usage.open", "Usage", symbol: Page.usage.symbol, menu: .go, group: 2, shortcut: .init("u")) { $0.destination = .page(.usage) },
+    AppCommand("usage.open", "Usage", symbol: Page.usage.symbol, menu: .go, group: 2, shortcut: .init("u")) { model in
+      // As in T3, the same shortcut leads back to where the person was.
+      if model.destination == .page(.usage), model.canGoBack { model.goBack() } else { model.destination = .page(.usage) }
+    },
   ] + (1...9).map { number in
     AppCommand("thread.jump.\(number)", "Thread \(number)", shortcut: .init("\(number)")) { $0.jump(to: number) }
   }

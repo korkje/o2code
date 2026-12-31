@@ -46,7 +46,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Part | What it takes | State |
 | --- | --- | --- |
 | Settings | ✅ General, threads, chat, changes, projects, source control, shortcuts, archive, storage, diagnostics. Left: agents, and what T3 keeps per device (sidebar layout and sorting, send key, confirmations, time format) | 🔨 |
-| Usage | Tokens and cost by day and model, limits | 🔨 |
+| Usage | Tokens and cost by day and model, limits | ✅ |
 | Workflows and schedules | Runs, questions, schedules, webhooks | 🔨 |
 | Agents | Sign-in, install and update, accounts, custom models | 🔨 |
 | MCP servers, skills, secrets | Lists, sign-in, requests in a thread | 🔨 |

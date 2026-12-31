@@ -44,6 +44,10 @@ struct ThreadsPane: View {
             options: [("When you return", "onReturn"), ("Before the cache expires (beta)", "beforeCacheExpires"), ("Never", "off")])
         }
         .jumpSection("replies")
+        Section("Thread Details") {
+          Kept(key: "usage.inDetails", fallback: false, title: "Usage limits", note: "Shows what is left of the agent’s limits beside the thread. Kept on this Mac.")
+        }
+        .jumpSection("details")
       }
     }
   }

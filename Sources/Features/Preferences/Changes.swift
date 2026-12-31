@@ -24,7 +24,7 @@ struct ChangesPane: View {
 }
 
 /// A choice this Mac keeps under a key other parts of the app read.
-private struct Kept: View {
+struct Kept: View {
   let key: String
   let title: String
   let note: String
