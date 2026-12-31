@@ -9,7 +9,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Part | What it takes | State |
 | --- | --- | --- |
 | Read a thread | Markdown, tables, commands with output, any length, live | ✅ |
-| Richer messages | ✅ Pictures, copy buttons, find in thread, syntax colours, file links that open here. Left: video, Mermaid, math, minimap | 🔨 |
+| Richer messages | ✅ Pictures, copy buttons, find in thread, syntax colours, file links that open here, a map of the thread. Left: video, Mermaid, math | 🔨 |
 | Turn details | Plan card with Implement, task list, subagents and their timelines, file reads and searches, errors and limits with Resume | ✅ |
 | Rewind and fork | Edit an earlier message, revert files, fork from a response, side chats | ✅ |
 | Message box | Files and images, `/` commands, `$` skills, `@` files, threads, projects and models, `#` pull requests, quotes, prompt history, stash, edit what is queued, follow-up setting | ✅ |

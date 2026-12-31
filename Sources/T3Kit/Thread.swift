@@ -213,6 +213,9 @@ public struct PendingRequest: Identifiable, Equatable, Sendable {
     public var text: String
     public var options: [Option]
     public var allowsSeveral: Bool
+    /// How many answers it takes when several are allowed. T3 0.1.19 also says how many at most.
+    public var fewest = 1
+    public var most = Int.max
     public var allowsOther: Bool
   }
 
@@ -461,12 +464,14 @@ public struct ThreadDetail: Sendable {
 
   private static func question(_ json: JSON) -> PendingRequest.Question? {
     guard let id = json["id"]?.string else { return nil }
+    let fewest = max(1, json["minSelections"]?.int ?? 1)
     return .init(
       id: id, header: json["header"]?.string ?? "", text: json["question"]?.string ?? "",
       options: (json["options"]?.array ?? []).compactMap { option in
         option["label"]?.string.map { .init(label: $0, detail: option["description"]?.string ?? "", value: option["value"]?.string ?? $0) }
       },
-      allowsSeveral: json["multiSelect"]?.bool ?? false, allowsOther: json["allowCustomAnswer"]?.bool ?? true)
+      allowsSeveral: json["multiSelect"]?.bool ?? false, fewest: fewest,
+      most: max(fewest, json["maxSelections"]?.int ?? .max), allowsOther: json["allowCustomAnswer"]?.bool ?? true)
   }
 
   // MARK: History

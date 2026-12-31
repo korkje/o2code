@@ -73,9 +73,10 @@ struct RequestCard: View {
     ForEach(questions) { question in
       VStack(alignment: .leading, spacing: 8) {
         Text(question.text).font(.headline)
+        if let limits = limits(question) { Text(limits).font(.callout).foregroundStyle(.secondary) }
         ForEach(question.options) { option in
           Button { toggle(option, in: question) } label: { row(option, isOn: picked[question.id]?.contains(option.id) == true, question) }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).disabled(isFull(question) && picked[question.id]?.contains(option.id) != true)
         }
         if question.allowsOther {
           TextField(question.options.isEmpty ? "Your answer" : "Something else", text: Binding(get: { written[question.id] ?? "" }, set: { written[question.id] = $0 }))
@@ -87,7 +88,7 @@ struct RequestCard: View {
       Spacer()
       Button("Answer") { answer(.answer(threadId: threadId, requestId: request.id, answers: answers(questions))) }
         .buttonStyle(.glassProminent).controlSize(.large)
-        .disabled(answers(questions).count < questions.count)
+        .disabled(!questions.allSatisfy(isAnswered))
     }
   }
 
@@ -109,6 +110,27 @@ struct RequestCard: View {
     if question.allowsSeveral { set.formSymmetricDifference([option.id]) } else { set = [option.id] }
     picked[question.id] = set
     if !question.allowsSeveral { written[question.id] = nil }
+  }
+
+  private func count(_ question: PendingRequest.Question) -> Int {
+    guard let answer = answers([question])[question.id] else { return 0 }
+    return answer.array?.count ?? 1
+  }
+
+  private func isAnswered(_ question: PendingRequest.Question) -> Bool {
+    question.allowsSeveral ? count(question) >= question.fewest && count(question) <= question.most : count(question) > 0
+  }
+
+  private func isFull(_ question: PendingRequest.Question) -> Bool { question.allowsSeveral && count(question) >= question.most }
+
+  private func limits(_ question: PendingRequest.Question) -> String? {
+    guard question.allowsSeveral else { return nil }
+    return switch (question.fewest, question.most) {
+    case (1, .max): "Pick one or more"
+    case (let fewest, .max): "Pick at least \(fewest)"
+    case (1, let most): "Pick up to \(most)"
+    case (let fewest, let most): fewest == most ? "Pick \(most)" : "Pick \(fewest) to \(most)"
+    }
   }
 
   /// Written text wins over a picked option, or joins the picked ones when several are allowed.

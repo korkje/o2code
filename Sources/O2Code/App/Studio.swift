@@ -112,6 +112,11 @@ struct Studio {
       let anchors = window.contentView.map(all)?.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY } ?? []
       anchors[safe: (Int(value) ?? 1) - 1]?.studio()
       try? await Task.sleep(for: .seconds(1))
+    // Steps through the messages a person wrote.
+    case "turn":
+      ThreadMap.front?.step(Int(value) ?? 1)
+      print("turn:", ThreadMap.front.map { "\(($0.current ?? -1) + 1) of \($0.stops.count)" } ?? "no thread")
+    case "point-turn": ThreadMap.front?.pointed = Int(value)
     // Lets go of a file over the nth thread.
     case "drop-file":
       let parts = value.split(separator: "=", maxSplits: 1).map(String.init)

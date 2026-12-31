@@ -10,8 +10,9 @@ struct TranscriptView: NSViewRepresentable {
   let insets: EdgeInsets
   let reserve: Double
   var find: ThreadFind?
+  var map: ThreadMap?
 
-  func makeCoordinator() -> Coordinator { Coordinator(thread: thread, model: model, find: find) }
+  func makeCoordinator() -> Coordinator { Coordinator(thread: thread, model: model, find: find, map: map) }
 
   func makeNSView(context: Context) -> NSScrollView { context.coordinator.scroll }
 
@@ -30,6 +31,9 @@ struct TranscriptView: NSViewRepresentable {
     private let thread: ThreadModel
     private let model: AppModel
     private let find: ThreadFind?
+    private let map: ThreadMap?
+    /// Where the messages a person wrote start in the text.
+    private var starts: [Int] = []
     private var renderer = BlockRenderer()
     private var widest = 0.0
     /// Set until the thread has been brought to where a person wants to start reading.
@@ -47,8 +51,9 @@ struct TranscriptView: NSViewRepresentable {
     private var reserve = 0.0
     private var followsEnd = true
 
-    init(thread: ThreadModel, model: AppModel, find: ThreadFind?) {
+    init(thread: ThreadModel, model: AppModel, find: ThreadFind?, map: ThreadMap?) {
       self.thread = thread
+      self.map = map
       self.find = find
       self.model = model
       text = TranscriptTextView.make()
@@ -70,6 +75,7 @@ struct TranscriptView: NSViewRepresentable {
           if self.thread.detail.olderCursor == before { return }
         }
       }
+      map?.go = { [weak self] in self?.show(message: $0) }
       scroll.documentView = Paper(text)
       scroll.drawsBackground = false
       scroll.hasVerticalScroller = true
@@ -269,6 +275,7 @@ struct TranscriptView: NSViewRepresentable {
       pieces = next
       text.fit()
       placeItems()
+      if map != nil { updateMap() }
       Task { [find] in find?.refresh() }
 
       if follow {
@@ -279,12 +286,45 @@ struct TranscriptView: NSViewRepresentable {
       }
     }
 
+    private func updateMap() {
+      var stops: [ThreadMap.Stop] = []
+      var place = 0
+      starts = []
+      for (piece, length) in zip(pieces, lengths) {
+        if case .block(.user(let entry)) = piece.content {
+          stops.append(.init(id: entry.id, question: entry.content.text))
+          starts.append(place)
+        }
+        place += length
+      }
+      var next = stops.startIndex - 1
+      for block in blocks {
+        if case .user = block { next += 1 }
+        if case .answer(let entry) = block, stops.indices.contains(next) { stops[next].answer = entry.content.text }
+      }
+      map?.show(stops)
+      updatePlace()
+    }
+
+    /// Tells the map which message the reader is at.
+    private func updatePlace() {
+      guard let map, !starts.isEmpty else { return }
+      let seen = text.firstVisibleCharacter + 1
+      map.reach(end - scroll.contentView.bounds.minY < 30 ? starts.count - 1 : max(0, starts.partitioningIndex { $0 > seen } - 1))
+    }
+
     /// The person's last message at the top, with the reply below it.
     private func showLastMessage() {
-      guard let index = pieces.lastIndex(where: { if case .block(.user) = $0.content { true } else { false } }) else { return }
+      if let last = pieces.last(where: { if case .block(.user) = $0.content { true } else { false } }) { show(message: last.id) }
+    }
+
+    private func show(message id: String) {
+      guard let index = pieces.firstIndex(where: { $0.id == id }) else { return }
       let y = min(end, max(-scroll.contentInsets.top, text.top(ofCharacter: lengths[..<index].reduce(0, +)) - scroll.contentInsets.top - 12))
       move(to: y)
       followsEnd = y >= end - 30
+      // Several short messages can share the last screen, where the place alone doesn't tell which was meant.
+      if let stop = map?.stops.firstIndex(where: { $0.id == id }) { map?.reach(stop) }
     }
 
     private func placeItems() {
@@ -315,6 +355,7 @@ struct TranscriptView: NSViewRepresentable {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
         scroll.reflectScrolledClipView(scroll.contentView)
       }
+      updatePlace()
     }
 
     /// Moves that come from this are not taken for a person's scrolling.
@@ -339,6 +380,7 @@ struct TranscriptView: NSViewRepresentable {
       defer { knownEnd = end }
       guard end == knownEnd else { return }
       followsEnd = y >= end - 30
+      if map != nil { updatePlace() }
       if hasOlder, y < 400, !thread.isLoadingOlder { Task { await thread.loadOlder() } }
     }
 
@@ -455,5 +497,17 @@ struct TranscriptView: NSViewRepresentable {
       default: print("unknown transcript step \(step)")
       }
     }
+  }
+}
+
+extension Array {
+  /// The first index whose element answers yes, in an array where all after it do too.
+  func partitioningIndex(_ isAfter: (Element) -> Bool) -> Int {
+    var (low, high) = (0, count)
+    while low < high {
+      let middle = (low + high) / 2
+      if isAfter(self[middle]) { high = middle } else { low = middle + 1 }
+    }
+    return low
   }
 }

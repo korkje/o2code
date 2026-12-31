@@ -6,12 +6,13 @@ struct ThreadView: View {
   @Environment(AppModel.self) private var model
   let thread: ThreadModel
   @State private var find = ThreadFind()
+  @State private var map = ThreadMap()
 
   var body: some View {
     GeometryReader { outer in
       let reserve = Column.reserve(for: outer.size.width, showsDetails: model.showsDetails)
       GeometryReader { inner in
-        TranscriptView(thread: thread, insets: inner.safeAreaInsets, reserve: reserve, find: find)
+        TranscriptView(thread: thread, insets: inner.safeAreaInsets, reserve: reserve, find: find, map: map)
           .ignoresSafeArea(edges: .vertical)
       }
       .safeAreaInset(edge: .bottom, spacing: 0) { bottom.padding(.trailing, reserve).background { fade } }
@@ -22,7 +23,8 @@ struct ThreadView: View {
         }
         .frame(width: Column.card).padding([.top, .trailing], 16)
       }
-      .onAppear { ThreadFind.front = find }
+      .overlay(alignment: .leading) { if map.stops.count > 1 { ThreadMapRail(map: map) } }
+      .onAppear { (ThreadFind.front, ThreadMap.front) = (find, map) }
       .overlay {
         if let error = thread.error {
           ContentUnavailableView("Couldn’t Open This Thread", systemImage: "exclamationmark.triangle", description: Text(error))

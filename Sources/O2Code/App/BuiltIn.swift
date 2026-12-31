@@ -74,6 +74,8 @@ enum BuiltIn: FeatureModule {
     AppCommand("navigation.forward", "Forward", symbol: "chevron.right", menu: .go, shortcut: .init("]"), isAvailable: { $0.canGoForward }) { $0.goForward() },
     AppCommand("thread.next", "Next Thread", symbol: "arrow.down", menu: .go, group: 1, shortcut: .init("]", [.command, .shift])) { $0.step(1) },
     AppCommand("thread.previous", "Previous Thread", symbol: "arrow.up", menu: .go, group: 1, shortcut: .init("[", [.command, .shift])) { $0.step(-1) },
+    AppCommand("thread.previousTurn", "Previous Message of Yours", symbol: "arrow.up.message", menu: .go, group: 1, isAvailable: { $0.openThread != nil }) { _ in ThreadMap.front?.step(-1) },
+    AppCommand("thread.nextTurn", "Next Message of Yours", symbol: "arrow.down.message", menu: .go, group: 1, isAvailable: { $0.openThread != nil }) { _ in ThreadMap.front?.step(1) },
     AppCommand("usage.open", "Usage", symbol: Page.usage.symbol, menu: .go, group: 2, shortcut: .init("u")) { model in
       // As in T3, the same shortcut leads back to where the person was.
       model.toggle(page: .page(.usage))

@@ -280,6 +280,7 @@ func thread(_ name: String) throws -> ThreadDetail {
     let request = try #require(try thread("question").pending.first)
     guard case .questions(let questions) = request.kind else { return #expect(Bool(false)) }
     #expect(questions.first?.options.map(\.label) == ["Latest edit", "Keep both"])
+    #expect(questions.first?.fewest == 1 && questions.first?.most == .max)
   }
 
   @Test func foldsAFinishedTurnIntoWorkAndAnswer() throws {
