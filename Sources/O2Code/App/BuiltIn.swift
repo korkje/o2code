@@ -7,6 +7,7 @@ import T3Kit
 enum BuiltIn: FeatureModule {
   static func add(to app: inout Extensions) {
     app.settings.append(SettingsPane("connections", title: "Machines", symbol: "desktopcomputer", order: 10) { MachinesPane() })
+    app.settings.append(SettingsPane("notifications", title: "Notifications", symbol: "bell", order: 20) { NoticesPane() })
     app.commands += file + edit + view + thread + go
     app.panels[.thread] = { panel in AnyView(SidePanel(threadId: panel.value)) }
     app.panels[.subagents] = { _ in AnyView(SubagentsView()) }

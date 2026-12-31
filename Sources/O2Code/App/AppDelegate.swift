@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     window.isReleasedWhenClosed = false
     window.title = "o2code"
     window.setContentSize(NSSize(width: 1280, height: 820))
+    Notices.shared.start(model)
     model.start()
     NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model, router] event in Self.undoes(event, model) || router.handles(event) ? nil : event }
     menu.followShortcuts()
@@ -62,7 +63,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     return true
   }
 
-  func applicationDidBecomeActive(_ notification: Notification) { model.visitOpenThread() }
+  func applicationDidBecomeActive(_ notification: Notification) {
+    model.visitOpenThread()
+    Notices.shared.appBecameActive()
+  }
 
   func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 }

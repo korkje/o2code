@@ -58,6 +58,9 @@ import T3Kit
   /// The message to go back to, once the person has said what happens to the files.
   package var rewinding: Entry?
 
+  /// Called when the threads of a server changed.
+  @ObservationIgnored package var onThreads: (Server) -> Void = { _ in }
+
   private let store: SessionStore
 
   package init(store: SessionStore) { self.store = store }
@@ -88,7 +91,10 @@ import T3Kit
     server.onConnection = { [weak self] server in
       if self?.openThread?.id.server == server.id, let connection = server.connection { self?.openThread?.attach(connection) }
     }
-    server.onShell = { [weak self] _ in self?.visitOpenThread() }
+    server.onShell = { [weak self] in
+      self?.visitOpenThread()
+      self?.onThreads($0)
+    }
     server.onIdentity = { [weak self] in self?.identified($0) }
     if let index = servers.firstIndex(where: { $0.id == server.id }) {
       servers[index].close()

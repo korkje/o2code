@@ -627,3 +627,36 @@ func thread(_ name: String) throws -> ThreadDetail {
     #expect(rules.command(for: [.init("ø", command: true), .init(";", command: true)]) { _ in false } == "a")
   }
 }
+
+@Suite struct NoticeTests {
+  let now = Date(timeIntervalSince1970: 1_800_000_000)
+  func thread(_ id: String = "t", _ more: [String: JSON] = [:]) throws -> ThreadSummary {
+    try #require(ThreadSummary(.object(["id": .string(id), "projectId": "p", "latestRunId": "r", "status": "idle"].merging(more) { $1 })))
+  }
+  func done(_ offset: Double) -> [String: JSON] { ["status": "completed", "latestRunCompletedAt": .date(now + offset)] }
+  func asking(_ offset: Double) -> [String: JSON] { ["status": "waiting", "pendingRuntimeRequest": ["kind": "user_input", "createdAt": .date(now + offset)]] }
+
+  @Test func tellsOnceWhenATurnIsDone() throws {
+    var gate = NoticeGate()
+    #expect(gate.observe([try thread("t", done(-9))], now: now).isEmpty)
+    #expect(gate.observe([try thread("t", ["status": "running", "activityRunStatus": "running"])], now: now).isEmpty)
+    #expect(gate.observe([try thread("t", done(1))], now: now).map(\.kind) == [.done])
+    #expect(gate.observe([try thread("t", done(1))], now: now).isEmpty)
+  }
+
+  @Test func tellsAboutEveryNewQuestion() throws {
+    var gate = NoticeGate()
+    _ = gate.observe([try thread()], now: now)
+    #expect(gate.observe([try thread("t", asking(1))], now: now).map(\.kind) == [.needsYou])
+    #expect(gate.observe([try thread("t", asking(1))], now: now).isEmpty)
+    #expect(gate.observe([try thread("t", asking(2))], now: now).map(\.kind) == [.needsYou])
+  }
+
+  @Test func staysQuietAboutStoppedSnoozedAndNewlySeenThreads() throws {
+    var gate = NoticeGate()
+    _ = gate.observe([try thread("a"), try thread("b")], now: now)
+    let stopped = try thread("a", ["status": "interrupted", "latestRunCompletedAt": .date(now + 1)])
+    let snoozed = try thread("b", done(1).merging(["snoozedAt": .date(now), "snoozedUntil": .date(now + 900)]) { $1 })
+    #expect(gate.observe([stopped, snoozed, try thread("c", done(1))], now: now + 2).isEmpty)
+  }
+}

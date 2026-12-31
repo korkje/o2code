@@ -103,6 +103,7 @@ struct Studio {
           characters: text, charactersIgnoringModifiers: plain.characters(byApplyingModifiers: flags.intersection(.shift)) ?? text, isARepeat: false, keyCode: code)
       else { return print("no such key") }
       print("key \(value):", KeyRouter(model: model, window: window).handles(event) ? "shortcut" : NSApp.mainMenu?.performKeyEquivalent(with: event) == true ? "menu" : "nobody")
+    case "notices": Notices.shared.mode = Notices.Mode(rawValue: value) ?? .quiet
     case "shortcuts":
       print("shortcuts:", model.shortcuts.map { "\($0.key) \($0.value.modifiers.rawValue >> 17) \($0.value.key)" }.sorted().joined(separator: ", "))
       print("menu bar:", NSApp.mainMenu?.items.map { "\($0.title) \($0.submenu?.items.count ?? 0)" } ?? ["none"])

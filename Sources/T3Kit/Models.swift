@@ -153,13 +153,13 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   /// What this thread itself asks for, with the time it asked.
   var request: (status: Status, date: Date?)? { requestStatus.map { ($0, askedAt) } }
   private var requestStatus: Status?
-  private var askedAt: Date?
+  var askedAt: Date?
   public private(set) var isSideChat: Bool
   private var isLive: Bool
   private var requestOutlivesRun: Bool
   private var wakesOnAnswer: Bool
   private var runRequestedAt: Date?
-  private var runCompletedAt: Date?
+  var runCompletedAt: Date?
   public var isArchived: Bool
   public var isSettled: Bool
   public var createdAt: Date
