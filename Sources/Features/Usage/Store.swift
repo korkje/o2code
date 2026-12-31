@@ -45,7 +45,11 @@ struct ReadingKey: Hashable {
   }
 
   var metric: Metric { didSet { save(metric.rawValue, "usage.metric") } }
+  /// The period that was picked. Its history is read at once.
   var period: Period { didSet { save(period.rawValue, "usage.period") } }
+  /// The period on the page. It follows `period` once there is something to show for it, so
+  /// switching doesn't pass through a loading state that is gone before it can be read.
+  private(set) var shown: Period
   var hidden: Set<Provider> { didSet { save(hidden.map(\.rawValue).sorted(), "usage.hidden") } }
   /// Nil means every server.
   var selected: Set<Server.ID>?
@@ -81,7 +85,9 @@ struct ReadingKey: Hashable {
   private init() {
     let saved = UserDefaults.standard
     metric = saved.string(forKey: "usage.metric").flatMap(Metric.init(rawValue:)) ?? .limits
-    period = Period(rawValue: saved.integer(forKey: "usage.period")) ?? .month
+    let picked = Period(rawValue: saved.integer(forKey: "usage.period")) ?? .month
+    period = picked
+    shown = picked
     hidden = Set((saved.stringArray(forKey: "usage.hidden") ?? []).compactMap(Provider.init(rawValue:)))
   }
 
@@ -150,7 +156,22 @@ struct ReadingKey: Hashable {
     }
   }
 
-  func reading(_ server: Server) -> Reading? { readings[ReadingKey(server: server.id, period: period)] }
+  func reading(_ server: Server) -> Reading? { readings[ReadingKey(server: server.id, period: shown)] }
+
+  /// True when every machine has answered, one way or the other, for the picked period.
+  func isReady(_ servers: [Server]) -> Bool {
+    servers.allSatisfy { server in
+      guard server.status == .online else { return true }
+      let reading = readings[ReadingKey(server: server.id, period: period)]
+      return reading?.summary != nil || reading?.error != nil
+    }
+  }
+
+  func isReading(_ servers: [Server]) -> Bool {
+    servers.contains { $0.status == .online && readings[ReadingKey(server: $0.id, period: period)]?.loading == true }
+  }
+
+  func show() { shown = period }
 
   /// The answers of the chosen servers, without the hidden providers.
   func usage(_ servers: [Server]) -> [EnvironmentUsage] {

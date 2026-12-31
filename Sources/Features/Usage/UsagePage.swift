@@ -6,11 +6,17 @@ import T3Kit
 struct UsagePage: View {
   @Environment(AppModel.self) private var model
   @Bindable private var store = UsageStore.shared
+  @State private var showsProgress = false
 
   private struct LoadKey: Hashable {
     var period: Period
     var generation: Int
     var servers: [ServerKey]
+  }
+
+  private struct Waiting: Hashable {
+    var period: Period
+    var isOver: Bool
   }
 
   private struct ServerKey: Hashable {
@@ -55,6 +61,17 @@ struct UsagePage: View {
       for server in model.servers { store.follow(server) }
     }
     .task(id: loadKey) { await load() }
+    // The old figures stay for a moment, and the new ones replace them when they are whole.
+    .task(id: Waiting(period: store.period, isOver: store.isReady(servers))) {
+      if store.shown != store.period, !store.isReady(servers) { try? await Task.sleep(for: .milliseconds(700)) }
+      if !Task.isCancelled { store.show() }
+    }
+    // Most reads are over before a spinner would say anything.
+    .task(id: store.isReading(servers)) {
+      let isReading = store.isReading(servers)
+      if isReading { try? await Task.sleep(for: .milliseconds(700)) }
+      if !Task.isCancelled { showsProgress = isReading }
+    }
     .task(id: [loadKey.servers.map { $0.online && $0.scan != nil }, [store.metric == .limits]]) {
       guard store.metric == .limits else { return }
       await withTaskGroup(of: Void.self) { group in
@@ -85,17 +102,17 @@ struct UsagePage: View {
         machineMenu
         if store.metric != .limits { providerMenu }
         Spacer(minLength: 8)
-        if let progress {
-          ProgressView().controlSize(.small)
-          Text(progress).foregroundStyle(.secondary).lineLimit(1)
-        } else if store.metric != .limits {
-          Text(Window(store.period).label).foregroundStyle(.secondary).lineLimit(1)
+        if store.metric != .limits {
+          Text(Window(store.shown).label).foregroundStyle(.secondary).lineLimit(1)
         }
         Button(store.metric == .limits ? "Refresh Limits" : "Refresh Usage", systemImage: "arrow.clockwise") {
           Task { await store.refresh(servers) }
         }
         .labelStyle(.iconOnly).buttonStyle(.borderless).keyboardShortcut("r")
         .help(store.metric == .limits ? "Refresh limits" : "Refresh usage")
+        // The spinner stands where the button was, so nothing moves.
+        .opacity(isBusy ? 0 : 1).disabled(isBusy)
+        .overlay { if isBusy { ProgressView().controlSize(.small).help(progress ?? "").accessibilityLabel(progress ?? "Updating") } }
       }
       ViewThatFits(in: .horizontal) {
         HStack {
@@ -171,6 +188,8 @@ struct UsagePage: View {
     }
     .fixedSize().disabled(known.isEmpty)
   }
+
+  private var isBusy: Bool { showsProgress && progress != nil }
 
   private var progress: String? {
     let online = servers.filter { $0.status == .online }

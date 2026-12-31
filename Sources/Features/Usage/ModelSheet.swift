@@ -53,7 +53,7 @@ struct ModelSheet: View {
   }
 
   private func details(_ totals: ModelTotals, _ own: MergedUsage) -> some View {
-    let window = Window(store.period)
+    let window = Window(store.shown)
     let metric: Metric = totals.isCostUnknown || store.metric == .tokens ? .tokens : .cost
     return VStack(alignment: .leading, spacing: 20) {
       HStack(alignment: .top, spacing: 28) {

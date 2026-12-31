@@ -75,7 +75,7 @@ struct OverviewView: View {
   private var window: Window {
     // The window that was asked, so the hours line up with the answers.
     let asked = servers.compactMap { store.reading($0)?.input }.first
-    var window = Window(store.period)
+    var window = Window(store.shown)
     if let since = asked?["sinceDay"]?.string, let until = asked?["untilDay"]?.string {
       window.sinceDay = since
       window.untilDay = until

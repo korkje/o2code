@@ -67,7 +67,7 @@ enum StudioSteps {
       let store = UsageStore.shared
       let merged = Merge.usage(store.usage(store.servers(in: model)))
       print(
-        "usage-state: metric=\(store.metric.rawValue) period=\(store.period.rawValue) cost=\(Format.usd(merged.cost)) tokens=\(merged.tokens) sessions=\(merged.sessions) records=\(merged.records) models=\(merged.models.count) duplicates=\(merged.duplicates.count) prompts=\(store.accessPrompts(store.servers(in: model)).count)"
+        "usage-state: metric=\(store.metric.rawValue) period=\(store.period.rawValue) shown=\(store.shown.rawValue) reading=\(store.isReading(store.servers(in: model))) cost=\(Format.usd(merged.cost)) tokens=\(merged.tokens) sessions=\(merged.sessions) records=\(merged.records) models=\(merged.models.count) duplicates=\(merged.duplicates.count) prompts=\(store.accessPrompts(store.servers(in: model)).count)"
       )
       for server in store.servers(in: model) {
         print("usage-state: \(server.name) \(server.status) error=\(store.reading(server)?.error ?? "-")")
