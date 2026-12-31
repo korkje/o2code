@@ -57,6 +57,7 @@ extension PromptTextView {
     dismissed = nil
     guard suggestions.trigger != trigger else { return }
     search?.cancel()
+    // The last answers stay until the next ones come, so the menu doesn't blink while typing.
     if suggestions.trigger?.kind != trigger.kind { suggestions.items = [] }
     suggestions.trigger = trigger
     suggestions.selected = 0
@@ -137,12 +138,19 @@ extension PromptTextView {
       draft.fresh = true
       draft.save(model)
     case .skillText(let path):
+      let original = string
       Task { [weak self] in
         guard let folder = model.folder, let connection = model.server?.connection else { return }
         do {
           let file = try await connection.call("projects.readFile", ["cwd": JSON(folder), "relativePath": JSON(path)])
-          guard let self, self.currentTrigger()?.range == trigger.range else { return }
-          self.replace(trigger.range, with: Self.instructions(file["contents"]?.string ?? ""))
+          guard let self, self.string == original, self.currentTrigger() == trigger,
+            model.composerKey == draft.key, model.folder == folder else { return }
+          let instructions = Self.instructions(file["contents"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+          guard file["exists"] != false, file["truncated"] != true, !instructions.isEmpty else {
+            model.problem = "The complete skill couldn’t be read. Your prompt is unchanged."
+            return
+          }
+          self.replace(trigger.range, with: instructions)
         } catch { model.problem = "The skill’s file couldn’t be read." }
       }
     }

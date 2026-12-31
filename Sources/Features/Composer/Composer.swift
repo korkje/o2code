@@ -90,6 +90,9 @@ private struct ComposerBox: View {
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in draft.save(model, immediate: true) }
     .task(id: model.server?.connection.map(ObjectIdentifier.init)) { await follow() }
     .task(id: model.folder) { await findBranch() }
+    .task(id: [model.folder, model.choice?.agentId, draft.config?["environment"]?["environmentId"]?.string]) {
+      await refreshCatalog()
+    }
     .background { SentMessages(draft: draft) }
   }
 
@@ -105,6 +108,25 @@ private struct ComposerBox: View {
         draft.suggestion = last["text"]?.string
       }
     } catch { draft.suggestion = nil }
+  }
+
+  /// Keep project commands and local skills available without doing a lookup on each keystroke.
+  private func refreshCatalog() async {
+    guard let connection = model.server?.connection, let agent = model.choice?.agentId,
+      let folder = model.folder, let provider = draft.provider(agent) else { return }
+    if let snapshot = provider["workspaceSnapshots"]?.array?.first(where: { $0["cwd"]?.string == folder }),
+      let date = snapshot["checkedAt"]?.date, date.timeIntervalSinceNow > -300,
+      snapshot["slashCommandsPending"] != true, snapshot["modelsPending"] != true { return }
+    guard let result = try? await connection.call("server.refreshProviders", [
+      "instanceId": JSON(agent), "cwd": JSON(folder), "workspaceSnapshotsOnDemand": true,
+    ]), !Task.isCancelled, let update = result["providers"]?.array?.first(where: { $0["instanceId"]?.string == agent }),
+      var config = draft.config?.object else { return }
+    config["providers"] = .array(draft.providers.map { $0["instanceId"]?.string == agent ? update : $0 })
+    draft.config = .object(config)
+    if let field = draft.field, let kind = field.suggestions.trigger?.kind, kind == .skill || kind == .slash {
+      field.suggestions.trigger = nil
+      field.updateMenu()
+    }
   }
 
   /// The branch a new worktree starts from when none is chosen.

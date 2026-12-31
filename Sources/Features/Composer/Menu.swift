@@ -25,6 +25,14 @@ struct Completion: Identifiable {
 enum Menus {
   // MARK: Commands and skills
 
+  /// A scanned folder replaces the machine lists, even when it has no skills of its own.
+  static func catalog(_ provider: JSON?, folder: String?) -> JSON? {
+    guard let folder, var fields = provider?.object,
+      let snapshot = fields["workspaceSnapshots"]?.array?.first(where: { $0["cwd"]?.string == folder }) else { return provider }
+    for key in ["slashCommands", "skills"] where snapshot[key]?.array != nil { fields[key] = snapshot[key] }
+    return .object(fields)
+  }
+
   /// Skills a person can start, one per name.
   static func skills(_ provider: JSON?) -> [JSON] {
     var seen = Set<String>()

@@ -71,3 +71,14 @@ private func titles(_ rows: [Completion]) -> [String] { rows.map(\.title) }
     #expect(Search.mentions(models, query: "arge") { $0 }.isEmpty)
   }
 }
+
+@Test func folderCatalogOverridesMachineCommands() {
+  let provider: JSON = [
+    "driver": "codex", "skills": [["name": "global"]], "slashCommands": [],
+    "workspaceSnapshots": [["cwd": "/project", "skills": [], "slashCommands": [["name": "build"]]]],
+  ]
+  let local = Menus.catalog(provider, folder: "/project")
+  #expect(Menus.skills(local).isEmpty)
+  #expect(titles(Menus.slashRows(local, query: "", .init())) == ["/model", "/build"])
+  #expect(Menus.catalog(provider, folder: "/other") == provider)
+}

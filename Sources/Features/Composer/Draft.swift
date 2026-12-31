@@ -253,7 +253,7 @@ extension AppModel {
       }
       return
     }
-    guard files.count < 100 else { model.problem = "Attach up to 100 files per message."; return }
+    guard files.count + Self.attachments(of: model.contexts).count < 100 else { model.problem = "Attach up to 100 files per message."; return }
     let file = Upload(url: url, data: data, server: server)
     files.append(file)
     offsets[file.id] = cursor
@@ -263,8 +263,10 @@ extension AppModel {
 
   func retry(_ file: Upload, _ model: AppModel) {
     guard let server = model.server else { return }
-    file.start(on: server) {
-      self.files.filter { $0 !== file }.reduce(0) { $0 + $1.imageBytes }
+    let limit = FileInfo.fileLimit(host: server.address, capability: config?["environment"]?["capabilities"]?["fileAttachments"])
+    let attached = Self.imageBytes(Self.attachments(of: model.contexts))
+    file.start(on: server, fileLimit: limit) {
+      self.files.filter { $0 !== file }.reduce(attached) { $0 + $1.imageBytes }
     } changed: { self.save(model) }
   }
 
@@ -516,7 +518,19 @@ extension AppModel {
       && files.allSatisfy { $0.attachment != nil && $0.failure == nil && !$0.expired && $0.serverId == model.server?.id }
   }
 
+  static func imageBytes(_ attachments: [JSON]) -> Int {
+    attachments.reduce(0) { sum, item in
+      guard item["type"] == "image", let size = item["sizeBytes"]?.int else { return sum }
+      return sum + min(max(0, size), 81 * 1024 * 1024)
+    }
+  }
+
   private func fits(_ text: String, _ contexts: [DraftContext], _ model: AppModel) -> Bool {
+    let attachments = Self.attachments(of: contexts)
+    guard attachments.count <= 100, Self.imageBytes(attachments) <= 80 * 1024 * 1024 else {
+      model.problem = "Attach up to 100 files with at most 80 MB of images."
+      return false
+    }
     if text.utf16.count <= Message.limit && contexts.count <= Message.contextLimit { return true }
     model.problem = "A message can contain up to 120,000 characters and 200 context items."
     return false
@@ -585,7 +599,7 @@ extension AppModel {
     let attachments = JSON.array(files.compactMap(\.attachment) + Self.attachments(of: model.contexts))
     if let thread = model.selectedThread {
       let running = model.openThread?.detail.activeRun != nil
-      let queued = running && Message.queues(text, hasFiles: !files.isEmpty, preference: queue, alternate: alternate)
+      let queued = running && Message.queues(text, hasFiles: attachments != [], preference: queue, alternate: alternate)
       var request = Command.send(threadId: thread.id, text: text, delivery: queued ? .queue : .auto).request()
       var fields = request.payload.object ?? [:]
       if running && !queued { fields["deliveryIntent"] = "steer" }

@@ -9,7 +9,7 @@ extension Completion {
   ) async throws -> [Completion] {
     guard let server = model.server else { return [] }
     let query = trigger.query
-    let provider = draft.provider(model.choice?.agentId)
+    let provider = Menus.catalog(draft.provider(model.choice?.agentId), folder: model.folder)
     switch trigger.kind {
     case .slash:
       let after = (model.draft as NSString).substring(from: min(NSMaxRange(trigger.range), model.draft.utf16.count))
@@ -45,9 +45,23 @@ extension Completion {
         input["query"] = JSON(query)
         try await Task.sleep(for: .milliseconds(180))
       }
+      let links = model.selectedThread?.pullRequests ?? []
       let result = try await connection.call("pullRequests.list", .object(input))
-      let entries = (result["entries"]?.array ?? []).compactMap(Menus.PullRequest.init)
-      return Menus.pullRequests(entries, query: query).map { request in
+      var entries = (result["entries"]?.array ?? []).compactMap(Menus.PullRequest.init)
+      let repository = links.first?.repository ?? entries.first?.repository
+      if let number = Int(query), number > 0, let repository, !entries.contains(where: { $0.number == number }) {
+        try await Task.sleep(for: .milliseconds(180))
+        if let detail = try? await connection.call("pullRequests.detail", [
+          "projectId": JSON(project.id), "repository": JSON(repository), "number": .number(Double(number)),
+        ]), let match = Menus.PullRequest(detail), match.number == number { entries.insert(match, at: 0) }
+      }
+      let linked = links.compactMap { link -> Menus.PullRequest? in
+        if let entry = entries.first(where: { $0.url == link.url }) { return entry }
+        guard let title = link.title, let state = link.state else { return nil }
+        return Menus.PullRequest(number: link.number, title: title, url: link.url, state: state.rawValue,
+          isDraft: link.isDraft, repository: link.repository)
+      }
+      return Menus.pullRequests(entries, linked: linked, query: query).map { request in
         Completion(
           id: "pr:" + request.url, title: "#\(request.number)", detail: request.title, icon: "arrow.triangle.pull",
           action: .context(Menus.context(request)))

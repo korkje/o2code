@@ -71,6 +71,10 @@ extension ComposerFeature {
 
   static func studio(_ app: inout Extensions) {
     app.studioSteps["attach"] = { value, _, model in Draft.current(model).attach(URL(filePath: value), model: model) }
+    app.studioSteps["composer-retry"] = { _, _, model in
+      let draft = Draft.current(model)
+      if let file = draft.files.first(where: { $0.failure != nil }) { draft.retry(file, model) }
+    }
     app.studioSteps["composer-state"] = { _, window, model in
       let draft = Draft.current(model)
       let view = window.contentView?.first(PromptTextView.self)

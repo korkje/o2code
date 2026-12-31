@@ -17,12 +17,45 @@ nonisolated struct FileInfo {
   var size: Int
   var image: Bool { ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mime) }
 
-  static func check(size: Int, image: Bool, otherImages: Int, direct: Bool) throws {
+  /// T3 offers larger uploads only on a direct route, up to the machine's own limit.
+  static func fileLimit(host: String, capability: JSON?) -> Int {
+    let mib = 1024 * 1024
+    let direct = capability?["tailscalePeer"]?.bool == true || isDirect(host)
+    return min(capability?["maxUploadBytes"]?.int ?? 50 * mib, (direct ? 2048 : 50) * mib)
+  }
+
+  private static func isDirect(_ host: String) -> Bool {
+    let name = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+    if name.isEmpty { return false }
+    if !name.contains(".") && !name.contains(":") || name == "home.arpa" { return true }
+    if [".localhost", ".local", ".home.arpa", ".lan", ".ts.net"].contains(where: name.hasSuffix) { return true }
+    var address = in6_addr()
+    if inet_pton(AF_INET6, name, &address) == 1 {
+      let bytes = withUnsafeBytes(of: &address) { Array($0) }
+      if bytes.prefix(15).allSatisfy({ $0 == 0 }) && bytes[15] <= 1 { return true }
+      if bytes[0] & 0xfe == 0xfc || bytes[0] == 0xfe && bytes[1] & 0xc0 == 0x80 { return true }
+      guard bytes.prefix(10).allSatisfy({ $0 == 0 }), bytes[10] == 255, bytes[11] == 255 else { return false }
+      return privateAddress(bytes[12], bytes[13])
+    }
+    let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+    let bytes = parts.compactMap { UInt8($0) }
+    return parts.count == 4 && bytes.count == 4 && privateAddress(bytes[0], bytes[1])
+  }
+
+  private static func privateAddress(_ first: UInt8, _ second: UInt8) -> Bool {
+    switch (first, second) {
+    case (0, _), (10, _), (127, _), (100, 64...127), (172, 16...31), (192, 168), (169, 254), (198, 18...19): true
+    default: false
+    }
+  }
+
+  static func check(size: Int, image: Bool, otherImages: Int, fileLimit: Int) throws {
     let mib = 1024 * 1024
     if image && size > 10 * mib { throw ComposeError("This image is over 10 MB.") }
-    if image && size + otherImages > 80 * mib { throw ComposeError("Images must total 80 MB or less.") }
-    if !image && size > (direct ? 2048 : 50) * mib {
-      throw ComposeError(direct ? "This file is over 2 GB." : "This file is over 50 MB.")
+    if image && otherImages > 80 * mib - size { throw ComposeError("Images must total 80 MB or less.") }
+    if !image && size > fileLimit {
+      let limit = ByteCountFormatter.string(fromByteCount: Int64(fileLimit), countStyle: .binary)
+      throw ComposeError("This connection accepts files up to \(limit).")
     }
   }
 
@@ -123,7 +156,7 @@ nonisolated private final class UploadProgress: NSObject, URLSessionTaskDelegate
     return DraftContext(id: id, kind: kind, label: name, fields: fields)
   }
 
-  func start(on server: Server, others: @escaping () -> Int, changed: @escaping () -> Void) {
+  func start(on server: Server, fileLimit: Int, others: @escaping () -> Int, changed: @escaping () -> Void) {
     guard let source, server.id == serverId else { return }
     failure = nil
     progress = 0
@@ -136,7 +169,7 @@ nonisolated private final class UploadProgress: NSObject, URLSessionTaskDelegate
         if info.url != source { temporary.append(info.url) }
         data = nil
         try Task.checkCancellation()
-        try FileInfo.check(size: info.size, image: info.image, otherImages: others(), direct: server.isThisMac)
+        try FileInfo.check(size: info.size, image: info.image, otherImages: others(), fileLimit: fileLimit)
         imageBytes = info.image ? info.size : 0
         name = info.name
         let thumbnailRequest = QLThumbnailGenerator.Request(fileAt: info.url, size: CGSize(width: 42, height: 42), scale: 2, representationTypes: .all)
