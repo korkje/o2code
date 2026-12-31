@@ -113,6 +113,18 @@ extension Connection {
     try await call(request.method, request.payload, limit: .seconds(60))
   }
 
+  /// The image T3 shows for a project without a chosen icon. Nil when the project has none.
+  public func image(of project: Project) async throws -> Data? {
+    var resource: [String: JSON] = ["_tag": "project-favicon", "cwd": .string(project.path)]
+    resource["path"] = project.imagePath.map(JSON.string)
+    let reply = try await call("assets.createUrl", ["resource": .object(resource)])
+    guard let path = reply["relativeUrl"]?.string, path.hasPrefix("/api/assets/"), let url = URL(string: path, relativeTo: session.server.base),
+      url.lastPathComponent != "project-favicon-missing"
+    else { return nil }
+    let (data, response) = try await URLSession.shared.data(from: url)
+    return (response as? HTTPURLResponse)?.statusCode == 200 ? data : nil
+  }
+
   /// One page of a thread's entries from before `cursor`.
   public func history(threadId: String, before cursor: String) async throws -> HistoryPage {
     var allowed = CharacterSet.urlPathAllowed

@@ -10,6 +10,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/O2Code" "$app/Contents/MacOS/o2code"
 cp dev/Info.plist "$app/Contents/Info.plist"
+cp Sources/O2Code/Resources/* "$app/Contents/Resources/"
 if [ -f dev/AppIcon.icns ]; then cp dev/AppIcon.icns "$app/Contents/Resources/"; fi
 identity=$(security find-identity -v -p codesigning | awk '/Developer ID Application|Apple Development/ {print $2; exit}')
 codesign --force --options runtime --sign "${identity:--}" "$app"

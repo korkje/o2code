@@ -43,6 +43,12 @@ The login is kept in `~/Library/Application Support/o2code/session.json`, readab
 
 ## Develop
 
+The code to follow is T3 Code's own, at the version you have installed:
+
+```sh
+git clone --depth 1 --branch v0.1.18 https://github.com/pingdotgg/t3code .dev/reference/t3code
+```
+
 ```sh
 swift test              # the protocol library, on recorded server traffic
 dev/serve.sh            # a T3 server on port 4773 with its own data; never touches ~/.t3
@@ -56,4 +62,4 @@ dev/studio.sh 'thread:Sync offline;wait:2;shot:.dev/shots/thread.png'
 
 ## Thanks
 
-The protocol follows [T3 Code](https://github.com/pingdotgg/t3code) (MIT). The Swift client in [passingBySol's fork](https://github.com/passingBySol/t3code) (MIT) was a useful reference.
+The protocol follows [T3 Code](https://github.com/pingdotgg/t3code) (MIT). The Swift client in [passingBySol's fork](https://github.com/passingBySol/t3code) (MIT) was a useful reference. Project icons use shapes from [Lucide](https://lucide.dev) (ISC). The licenses are in `Sources/O2Code/Resources/licenses.txt`.

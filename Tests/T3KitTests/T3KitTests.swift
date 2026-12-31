@@ -384,3 +384,52 @@ func thread(_ name: String) throws -> ThreadDetail {
     #expect(move(threads[2], 0)?.steps.map(\.serverId) == ["here"])
   }
 }
+
+@Suite struct ProjectIcons {
+  private func project(_ fields: String) throws -> Project {
+    try #require(Project(try JSON.parse(Data(#"{"id":"p","title":"fieldnotes","workspaceRoot":"/p"\#(fields)}"#.utf8))))
+  }
+
+  @Test func readsTheChosenIcon() throws {
+    #expect(try project("").icon == nil)
+    #expect(try project(#","projectIcon":{"kind":"monogram","text":"tb","color":"teal"}"#).icon == .monogram("tb", .teal))
+    #expect(try project(#","projectIcon":{"kind":"lucide","name":"bug","color":"red"}"#).icon == .lucide("bug", .red))
+    #expect(try project(#","projectIcon":{"kind":"lucide","name":"bug","color":"red","monogramText":"at"}"#).icon == .monogram("at", .red))
+    #expect(try project(#","projectIcon":{"kind":"emoji","emoji":"🐢"}"#).icon == .emoji("🐢"))
+    #expect(try project(#","projectIcon":{"kind":"hologram"}"#).icon == nil)
+  }
+
+  @Test func showsThreadsWithoutAProject() throws {
+    let scratch = try project(#","isScratch":true"#)
+    #expect(scratch.title == "No project")
+    #expect(scratch.icon == .noProject)
+    #expect(try project(#","isScratch":true,"hasCustomTitle":true"#).title == "fieldnotes")
+  }
+
+  /// Answers from T3 Code's own functions.
+  @Test(arguments: [
+    ("fieldnotes", "FS", "emerald"),
+    ("lighthouse", "LE", "sky"),
+    ("No project", "NP", "yellow"),
+    ("o2code", "O2", "purple"),
+    ("web app", "WA", "lime"),
+    ("my-cool-project", "MP", "teal"),
+    ("Straße", "SE", "yellow"),
+    ("ßeta", "SA", "fuchsia"),
+    ("x", "XX", "indigo"),
+    ("日本語 app", "日", "pink"),
+    ("한국", "한", "lime"),
+    ("é clair", "ÉC", "purple"),
+    ("v2 api", "V2", "yellow"),
+    ("app 2", "A2", "violet"),
+    ("t3code", "T3", "teal"),
+    ("  spaced  ", "SD", "gray"),
+    ("___", "PR", "fuchsia"),
+    ("ﬁnch", "FH", "sky"),
+    ("ŁÓDŹ office", "ŁO", "amber"),
+    ("a b c", "AC", "sky"),
+  ])
+  func makesUpTheSameLettersAndColour(name: String, letters: String, tint: String) {
+    #expect(ProjectIcon.automatic(for: name) == .monogram(letters, ProjectIcon.Tint(rawValue: tint)!))
+  }
+}

@@ -149,8 +149,9 @@ struct SidebarView: View {
 
   private func row(_ thread: ThreadSummary, on shelf: ThreadSummary.Shelf, _ now: Date) -> some View {
     let server = model.server(thread.serverId)
+    let project = server?.project(thread.projectId)
     return ThreadRow(
-      thread: thread, project: server?.project(thread.projectId), agent: server?.agent(thread.model?.agentId),
+      thread: thread, project: project, picture: model.picture(of: project), agent: server?.agent(thread.model?.agentId),
       machine: model.servers.count > 1 && server?.isThisMac != true ? server?.name : nil, now: now)
       .background(CalmSelection())
       .contextMenu { ThreadActions(thread: thread) }
@@ -415,6 +416,7 @@ private struct ThreadActions: View {
 struct ThreadRow: View {
   let thread: ThreadSummary
   let project: Project?
+  let picture: ProjectPicture
   let agent: Agent?
   /// Named when the thread runs on another machine.
   let machine: String?
@@ -423,7 +425,7 @@ struct ThreadRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 3) {
       HStack(spacing: 5) {
-        ProjectBadge(title: project?.title ?? "?")
+        ProjectBadge(picture: picture)
         Text(project?.title ?? "Unknown project").foregroundStyle(.secondary)
         Spacer(minLength: 4)
         status.labelStyle(TightLabelStyle()).frame(height: 14)
@@ -440,7 +442,7 @@ struct ThreadRow: View {
           Text(machine)
         }
         Spacer(minLength: 4)
-        AgentMark(driver: agent?.driver ?? thread.model?.agentId ?? "")
+        AgentMark(driver: agent?.driver ?? thread.model?.agentId ?? "", name: agent?.name ?? thread.model?.agentId ?? "")
       }
       .font(.subheadline).foregroundStyle(.secondary)
     }
@@ -495,45 +497,6 @@ private struct TightLabelStyle: LabelStyle {
     HStack(spacing: 4) {
       configuration.icon.imageScale(.small)
       configuration.title
-    }
-  }
-}
-
-/// Two letters on a colour that stays the same for a project.
-struct ProjectBadge: View {
-  let title: String
-
-  var body: some View {
-    Text(letters)
-      .font(.system(size: 8, weight: .bold, design: .rounded))
-      .foregroundStyle(color)
-      .frame(width: 16, height: 14)
-      .background(color.opacity(0.18), in: .rect(cornerRadius: 3.5))
-      .accessibilityHidden(true)
-  }
-
-  private var letters: String {
-    let words = title.split { !$0.isLetter && !$0.isNumber }
-    let pair = words.count > 1 ? [words[0].first, words[1].first] : [title.first, title.last]
-    return String(pair.compactMap { $0 }).uppercased()
-  }
-
-  private var color: Color {
-    let palette: [Color] = [.teal, .purple, .green, .orange, .pink, .blue, .indigo, .brown]
-    let sum = title.unicodeScalars.reduce(5381) { ($0 &* 33) &+ Int($1.value) }
-    return palette[abs(sum % palette.count)]
-  }
-}
-
-struct AgentMark: View {
-  let driver: String
-
-  var body: some View {
-    switch driver {
-    case let name where name.lowercased().contains("claude"): Image(systemName: "asterisk").foregroundStyle(.orange).help("Claude")
-    case "codex", "fake": Image(systemName: "hexagon").help("Codex")
-    case "": EmptyView()
-    default: Image(systemName: "cpu").help(driver)
     }
   }
 }

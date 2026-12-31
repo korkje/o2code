@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Observation
 import T3Kit
 
@@ -38,11 +38,15 @@ extension Project {
   /// Editors installed on the server's machine, in the server's order.
   private(set) var editors: [String] = []
   private(set) var connection: Connection?
+  /// Images found in projects without a chosen icon, by project.
+  private(set) var images: [String: NSImage] = [:]
 
   @ObservationIgnored var onConnection: (Server) -> Void = { _ in }
   @ObservationIgnored var onShell: (Server) -> Void = { _ in }
   @ObservationIgnored var onIdentity: (Server) -> Void = { _ in }
   private var loop: Task<Void, Never>?
+  /// The projects whose image was asked for, with the connection it was asked over.
+  @ObservationIgnored private var imagesAsked: (connection: ObjectIdentifier, projects: [String: String])?
 
   init(_ saved: SavedServer) {
     id = saved.session.server.base.absoluteString
@@ -73,6 +77,7 @@ extension Project {
             guard shell.isLoaded, !Task.isCancelled else { return }
             self.shell = shell
             self.status = .online
+            self.loadImages(over: connection)
             self.onShell(self)
             delay = 0.5
           }
@@ -108,6 +113,24 @@ extension Project {
         } else if let providers = event["payload"]?["providers"] {
           agents = Agent.list(providers)
         }
+      }
+    }
+  }
+
+  /// Asks for each project's image once per connection, and again when another file is chosen.
+  private func loadImages(over connection: Connection) {
+    let key = ObjectIdentifier(connection)
+    if imagesAsked?.connection != key { imagesAsked = (key, [:]) }
+    for project in shell.projects where !project.isArchived {
+      let source = "\(project.path)\n\(project.imagePath ?? "")"
+      if project.icon != nil || imagesAsked?.projects[project.id] == source { continue }
+      imagesAsked?.projects[project.id] = source
+      Task { @MainActor [weak self] in
+        // An answer that didn't come says nothing about the image, so what is shown stays.
+        do {
+          let data = try await connection.image(of: project)
+          self?.images[project.id] = data.flatMap { NSImage(data: $0) }
+        } catch {}
       }
     }
   }

@@ -7,11 +7,25 @@ public struct Project: Identifiable, Hashable, Sendable {
   public var path: String
   public var defaultModel: ModelChoice?
   public var isArchived: Bool
+  /// Chosen in T3 Code. Without one, T3 shows an image from the project, else letters from its name.
+  public var icon: ProjectIcon?
+  /// The image file chosen for the project. Without one, the server looks for a likely file.
+  public var imagePath: String?
+  /// The same for clones of one repository on different machines.
+  public internal(set) var repository: String?
 
   init?(_ json: JSON) {
     guard let id = json["id"]?.string else { return nil }
     self.id = id
     title = json["title"]?.string ?? "Untitled"
+    icon = json["projectIcon"].flatMap(ProjectIcon.init)
+    imagePath = json["faviconPath"]?.string
+    repository = json["repositoryIdentity"]?["canonicalKey"]?.string
+    // The home of threads without a project.
+    if json["isScratch"]?.bool == true {
+      if json["hasCustomTitle"]?.bool != true { title = "No project" }
+      if icon == nil, imagePath == nil { icon = .noProject }
+    }
     path = json["workspaceRoot"]?.string ?? ""
     defaultModel = json["defaultModelSelection"].flatMap(ModelChoice.init)
     isArchived = json["archivedAt"]?.string != nil
