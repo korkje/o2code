@@ -19,7 +19,8 @@ struct RootView: View {
           DetailArea().overlay { if isNarrow { InspectorSheet() } }
         }
         .inspector(isPresented: .init(get: { model.showsInspector && !isNarrow }, set: { if !isNarrow { model.showsInspector = $0 } })) {
-          InspectorView().inspectorColumnWidth(min: 280, ideal: 380, max: 720)
+          // Not kept alive behind the sheet, or two copies would share one terminal or web page.
+          Group { if isNarrow { Color.clear } else { InspectorView() } }.inspectorColumnWidth(min: 280, ideal: 380, max: 720)
         }
         .onGeometryChange(for: Bool.self) { $0.size.width <= 980 } action: { isNarrow = $0 }
       }

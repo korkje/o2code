@@ -54,6 +54,7 @@ final class KeyRouter {
     switch name {
     case "terminalFocus": return isIn("Terminal")
     case "composerFocus": return isIn("Composer")
+    case "previewFocus": return isIn("Browser")
     case "editableFocus": return isWriting || isIn("Terminal")
     case "composerEmpty": return model.draft.isEmpty && model.contexts.isEmpty
     case "terminalOpen": return model.showsTerminal

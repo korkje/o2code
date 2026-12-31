@@ -8,10 +8,14 @@ struct InspectorView: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 6) {
-        ScrollView(.horizontal) {
-          HStack(spacing: 4) { ForEach(model.panels.open) { tab($0) } }
+        ScrollViewReader { tabs in
+          ScrollView(.horizontal) {
+            HStack(spacing: 4) { ForEach(model.panels.open) { tab($0) } }
+          }
+          .scrollIndicators(.never)
+          .onGeometryChange(for: Double.self) { $0.size.width } action: { _ in tabs.scrollTo(model.panels.selectedId) }
+          .onChange(of: model.panels.selectedId) { tabs.scrollTo(model.panels.selectedId) }
         }
-        .scrollIndicators(.never)
         Menu("New Tab", systemImage: "plus") {
           ForEach([Panel.Kind.changes, .files, .terminal, .browser, .subagents], id: \.self) { kind in
             Button(kind.title, systemImage: kind.symbol) { model.show(Panel(kind, kind.isSingle ? "" : UUID().uuidString)) }

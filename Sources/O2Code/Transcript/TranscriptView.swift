@@ -81,7 +81,7 @@ struct TranscriptView: NSViewRepresentable {
       self.hasOlder = hasOlder
       let next = NSEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
       let changesInsets = scroll.contentInsets.top != next.top || scroll.contentInsets.bottom != next.bottom
-      if changesInsets { scroll.contentInsets = next }
+      if changesInsets { quietly { scroll.contentInsets = next } }
       self.reserve = reserve
       if !isSame { refresh() }
       if changesInsets, followsEnd { scrollToEnd() }
@@ -100,7 +100,11 @@ struct TranscriptView: NSViewRepresentable {
 
     private var available: Double { scroll.contentSize.width - reserve }
 
+    /// The size the position was last fitted to. Until then, moves come from the change of size.
+    private var fittedSize = NSSize.zero
+
     @objc private func resized() {
+      defer { fittedSize = scroll.frame.size }
       guard scroll.contentSize.width != seenWidth else {
         if followsEnd { scrollToEnd() }
         return
@@ -132,6 +136,10 @@ struct TranscriptView: NSViewRepresentable {
 
     private func refresh() {
       guard available > 100 else { return }
+      quietly { fill() }
+    }
+
+    private func fill() {
       if settling == nil || column == 0 { column = min(Column.text, available - 2 * Column.margin) }
       text.place(column: column, x: max(Column.margin, (available - column) / 2))
 
@@ -243,10 +251,19 @@ struct TranscriptView: NSViewRepresentable {
     }
 
     private func move(to y: Double) {
+      quietly {
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
+      }
+    }
+
+    /// Moves that come from this are not taken for a person's scrolling.
+    private func quietly(_ change: () -> Void) {
+      let wasMoving = isMoving
       isMoving = true
-      scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
-      scroll.reflectScrolledClipView(scroll.contentView)
-      isMoving = false
+      change()
+      isMoving = wasMoving
+      knownEnd = end
     }
 
     private var isMoving = false
@@ -255,7 +272,7 @@ struct TranscriptView: NSViewRepresentable {
     private var knownEnd = 0.0
 
     @objc private func scrolled() {
-      guard !isMoving else { return }
+      guard !isMoving, scroll.frame.size == fittedSize else { return }
       let y = scroll.contentView.bounds.minY
       // Growing text and resizing move the view too. Only a person's own scrolling, with the end
       // where it was, says whether they want to follow it.

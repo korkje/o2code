@@ -26,6 +26,8 @@
   <dict>
     <!-- T3 servers on this Mac or the local network speak plain HTTP. -->
     <key>NSAllowsLocalNetworking</key><true/>
+    <!-- The browser panel opens plain HTTP pages like any browser. -->
+    <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
     <!-- So do those reached by name over Tailscale, which encrypts everything itself. -->
     <key>NSExceptionDomains</key>
     <dict>
@@ -36,6 +38,8 @@
       </dict>
     </dict>
   </dict>
+  <key>NSCameraUsageDescription</key><string>A page in the browser panel wants to use the camera.</string>
+  <key>NSMicrophoneUsageDescription</key><string>A page in the browser panel wants to use the microphone.</string>
   <key>NSLocalNetworkUsageDescription</key><string>O2 Code connects to T3 Code servers on your network.</string>
 </dict>
 </plist>

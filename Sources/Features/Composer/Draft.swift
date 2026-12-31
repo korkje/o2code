@@ -456,17 +456,22 @@ extension AppModel {
     restore(editing.saved, model)
   }
 
-  private func saveEdit(_ model: AppModel) async {
-    guard let editing, let thread = model.selectedThread, let server = model.server, canSend(model) else { return }
-    let contexts = model.contexts + files.compactMap(\.context)
-    var (text, records) = Message.compose(model.draft, contexts: contexts, offsets: offsets)
-    let attachments: [JSON] = contexts.compactMap { context in
+  /// Pictures and files that came as context, from the browser or an earlier message, as attachments.
+  static func attachments(of contexts: [DraftContext]) -> [JSON] {
+    contexts.compactMap { context in
       guard ["image", "file"].contains(context.kind), let id = context.fields["attachmentId"] else { return nil }
       var fields = context.fields.filter { ["name", "mimeType", "sizeBytes"].contains($0.key) }
       fields["id"] = id
       fields["type"] = JSON(context.kind)
       return .object(fields)
     }
+  }
+
+  private func saveEdit(_ model: AppModel) async {
+    guard let editing, let thread = model.selectedThread, let server = model.server, canSend(model) else { return }
+    let contexts = model.contexts + files.compactMap(\.context)
+    var (text, records) = Message.compose(model.draft, contexts: contexts, offsets: offsets)
+    let attachments = Self.attachments(of: contexts)
     if text.isEmpty && !attachments.isEmpty { text = Message.attachmentsOnly }
     guard fits(text, contexts, model) else { return }
     sending = true
@@ -577,7 +582,7 @@ extension AppModel {
 
   /// The requests that would send the draft: one for an open thread, one per model for a new one.
   func requests(_ model: AppModel, text: String, records: JSON?, alternate: Bool) -> [Command.Request] {
-    let attachments = JSON.array(files.compactMap(\.attachment))
+    let attachments = JSON.array(files.compactMap(\.attachment) + Self.attachments(of: model.contexts))
     if let thread = model.selectedThread {
       let running = model.openThread?.detail.activeRun != nil
       let queued = running && Message.queues(text, hasFiles: !files.isEmpty, preference: queue, alternate: alternate)

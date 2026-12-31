@@ -27,7 +27,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Terminal | Drawer and tabs, split, links, search, send a selection to the message box | ✅ |
 | Pull requests | ✅ List with filters, summary, timeline, checks, files, review, merge, stacks, linked ones on threads. Left: comment threads inside the diff, merge from a row, a Fix button on each finding | 🔨 |
 | Issues | List, detail, comment, start a thread | 🔨 |
-| Browser | Local servers and pages, point at elements, zoom | 🔨 |
+| Browser | Local servers and pages, point at elements, zoom. Agents cannot drive it: T3 only lets its own app do that | ✅ |
 
 ## 3. Finding and organising
 

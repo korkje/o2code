@@ -13,6 +13,6 @@ cp dev/Info.plist "$app/Contents/Info.plist"
 cp Sources/O2Core/Resources/* "$app/Contents/Resources/"
 if [ -f dev/AppIcon.icns ]; then cp dev/AppIcon.icns "$app/Contents/Resources/"; fi
 identity=$(security find-identity -v -p codesigning | awk '/Developer ID Application|Apple Development/ {print $2; exit}')
-codesign --force --options runtime --sign "${identity:--}" "$app"
+codesign --force --options runtime --entitlements dev/O2.entitlements --sign "${identity:--}" "$app"
 echo "Built $PWD/$app (${identity:+signed}${identity:-signed ad hoc})" | sed -E 's/signed[0-9A-F]{40}/signed/'
 if [ "${1:-}" = install ]; then ditto "$app" "/Applications/$app"; echo "Installed /Applications/$app"; fi
