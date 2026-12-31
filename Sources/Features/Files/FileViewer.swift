@@ -116,7 +116,7 @@ private struct FileContent: View {
         Divider()
         FileActionMenu(actions: FileMenu.actions(path, root: document.key.root, model: model, open: false))
       } label: {
-        Label("File Options", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+        Label("File Options", systemImage: "ellipsis").labelStyle(.iconOnly)
       }
       .menuIndicator(.hidden)
       .menuStyle(.button)

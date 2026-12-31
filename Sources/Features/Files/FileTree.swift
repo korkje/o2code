@@ -42,9 +42,7 @@ private struct TreeContent: View {
     @Bindable var store = store
     VStack(spacing: 0) {
       HStack(spacing: 8) {
-        TextField("Search files", text: $store.filter)
-          .textFieldStyle(.roundedBorder)
-          .focused($isFiltering)
+        SearchField("Search Files", text: $store.filter, focus: $isFiltering)
           .onSubmit { if let path = store.selected { open(path) } }
           .onKeyPress(.escape) {
             guard !store.filter.isEmpty else { return .ignored }
@@ -60,7 +58,7 @@ private struct TreeContent: View {
           Divider()
           Button("Search in Contents…") { ContentSearch.shared.show() }
         } label: {
-          Label("Tree Options", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+          Label("Tree Options", systemImage: "ellipsis").labelStyle(.iconOnly)
         }
         .menuIndicator(.hidden)
         .menuStyle(.button)

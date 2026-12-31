@@ -102,7 +102,7 @@ struct ThreadPicker: View {
     VStack(alignment: .leading, spacing: 12) {
       Text("Link to Thread").font(.title2.bold())
       Text("\(Keys.display(issue.displayKey, scope: issue.ref.scope)) · \(issue.title)").foregroundStyle(.secondary).lineLimit(2)
-      TextField("Search threads or projects", text: $search).textFieldStyle(.roundedBorder)
+      SearchField("Search Threads or Projects", text: $search)
       List(threads) { thread in
         let done = linked.contains(thread.id)
         Button { link(thread) } label: {

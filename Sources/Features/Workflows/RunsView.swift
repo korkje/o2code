@@ -77,7 +77,7 @@ struct RunsView: View {
         }
         .pickerStyle(.segmented).labelsHidden().accessibilityLabel("Which runs")
         HStack(spacing: 6) {
-          TextField("Filter", text: $state.filter).textFieldStyle(.roundedBorder).accessibilityLabel("Filter runs")
+          SearchField("Filter Runs", text: $state.filter)
           if feed.snapshot.workflows.count > 1 {
             Menu(state.workflow ?? "All Workflows", systemImage: "line.3.horizontal.decrease") {
               Toggle("All Workflows", isOn: Binding(get: { state.workflow == nil }, set: { _ in state.workflow = nil }))

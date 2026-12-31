@@ -368,7 +368,7 @@ struct McpAppView: View {
       }
     case .closed: note("The \(server) app was closed.", button: "Show App", action: app.again)
     case .left: note("The \(server) app left its page and was stopped.", button: "Start Again", action: app.again)
-    case .outdated: note("The \(server) app needs a newer T3 Code server on this environment. Update the server to use it.", button: nil) {}
+    case .outdated: note("The \(server) app needs a newer T3 Code server on this machine. Update it to use the app.", button: nil) {}
     case .failed(let reason): note("Couldn’t load the \(server) app. \(reason)", button: "Try Again", action: app.again)
     }
   }

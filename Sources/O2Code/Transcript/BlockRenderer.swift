@@ -127,8 +127,8 @@ struct BlockRenderer {
     return out
   }
 
-  private func button(_ title: String, _ action: TranscriptAction) -> NSAttributedString {
-    NSAttributedString(string: "\u{2003}" + title, attributes: [.font: NSFont.systemFont(ofSize: small, weight: .medium), .foregroundColor: NSColor.linkColor, .link: action.url])
+  private func button(_ title: String, _ action: TranscriptAction, isMain: Bool = true) -> NSAttributedString {
+    NSAttributedString(string: "\u{2003}" + title, attributes: [.font: NSFont.systemFont(ofSize: small, weight: isMain ? .semibold : .regular), .foregroundColor: isMain ? NSColor.linkColor : .secondaryLabelColor, .link: action.url])
   }
 
   // MARK: Messages
@@ -202,8 +202,8 @@ struct BlockRenderer {
     if entry.planId != nil, !entry.isStreaming {
       let buttons = NSMutableAttributedString()
       buttons.append(button("Implement", .init(.implement, entry.id)))
-      buttons.append(button("In a New Thread", .init(.implementElsewhere, entry.id)))
-      buttons.append(button("Copy", .init(.copy, entry.id)))
+      buttons.append(button("In a New Thread", .init(.implementElsewhere, entry.id), isMain: false))
+      buttons.append(button("Copy", .init(.copy, entry.id), isMain: false))
       buttons.append(NSAttributedString(string: "\n"))
       let style = NSMutableParagraphStyle()
       style.paragraphSpacingBefore = 6

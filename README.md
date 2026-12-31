@@ -9,6 +9,8 @@ O2 Code is only a client. It pairs with the T3 server you already run, so your t
 You need macOS 26 or later and Xcode 26 or later.
 
 ```sh
+git clone https://github.com/korkje/o2code.git
+cd o2code
 dev/bundle.sh install   # builds O2 Code.app and copies it to /Applications
 ```
 

@@ -102,9 +102,7 @@ struct BranchPicker: View {
     let connection = model.server(place.checkout.server)?.connection
     VStack(spacing: 0) {
       VStack(spacing: 8) {
-        TextField("Search or name a new branch", text: $query)
-          .textFieldStyle(.roundedBorder)
-          .focused($isSearching)
+        SearchField("Search or Name a New Branch", text: $query, focus: $isSearching)
           .onSubmit(pickMarked)
           .onKeyPress(.downArrow) { step(1) }
           .onKeyPress(.upArrow) { step(-1) }
@@ -221,7 +219,7 @@ struct BranchPicker: View {
       .buttonStyle(.plain)
       .accessibilityAddTraits(isHere ? .isSelected : [])
       if let worktree {
-        Menu { actions(branch, worktree: worktree) } label: { Image(systemName: "ellipsis.circle") }
+        Menu { actions(branch, worktree: worktree) } label: { Image(systemName: "ellipsis") }
           .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
           .accessibilityLabel("Worktree actions for \(branch.name)")
       }

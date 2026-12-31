@@ -57,7 +57,7 @@ struct WritingRows: View {
     let mode = Rules.common(modes)?.string
     Choice(
       path: "sourceControlWritingStyle.mode", title: "Writing style", note: Self.notes[mode ?? ""] ?? "", targets: targets,
-      options: [("Repository conventions", "repo_conventions"), ("Conventional Commits", "conventional_commits"), ("Custom instructions", "custom")])
+      options: [("Repository Conventions", "repo_conventions"), ("Conventional Commits", "conventional_commits"), ("Custom Instructions", "custom")])
     if mode == "custom" {
       Paragraph(path: "sourceControlWritingStyle.customInstructions", title: "Writing instructions", targets: targets)
     }
@@ -74,7 +74,7 @@ struct MergeRows: View {
     Choice(
       path: "pullRequestMergeMethod", title: "Default merge method",
       note: "Last selected uses what you chose most recently.", targets: targets,
-      options: [("Last selected", .null), ("Merge commit", "merge"), ("Squash and merge", "squash"), ("Rebase and merge", "rebase")])
+      options: [("Last Selected", .null), ("Merge Commit", "merge"), ("Squash and Merge", "squash"), ("Rebase and Merge", "rebase")])
     Flag(
       path: "removeAgentCreditsOnMerge", title: "Remove agent credits when merging",
       note: "Removes known agent credit lines from merge and squash messages, keeping human co-authors.", targets: targets)

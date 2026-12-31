@@ -79,11 +79,11 @@ struct BrowserSettingsPane: View {
     Form {
       Section("Links") {
         Picker("Open web links in", selection: $settings.values.opensLinksHere) {
-          Text("Default browser").tag(false)
-          Text("The browser panel").tag(true)
+          Text("Default Browser").tag(false)
+          Text("Browser Panel").tag(true)
         }
       }
-      Section("Address field") {
+      Section("Address Field") {
         Picker("Search with", selection: $settings.values.search) {
           ForEach(SearchEngine.allCases) { Text($0.title).tag($0.rawValue) }
         }
@@ -95,9 +95,9 @@ struct BrowserSettingsPane: View {
           }
         }
       }
-      Section("New tabs") {
+      Section("New Tabs") {
         Picker("Size", selection: $settings.values.viewport) {
-          Text("Fill the panel").tag(Viewport?.none)
+          Text("Fill the Panel").tag(Viewport?.none)
           ForEach(Viewport.devices) { Text("\($0.name), \($0.width) × \($0.height)").tag(Viewport?.some($0.viewport)) }
           if let own = settings.values.viewport, own.device == nil { Text("\(own.width) × \(own.height)").tag(Viewport?.some(own)) }
         }
@@ -108,14 +108,17 @@ struct BrowserSettingsPane: View {
           ForEach(BrowserPreferences.Appearance.allCases) { Text($0.title).tag($0) }
         }
       }
-      Section("Website data") {
+      Section {
         LabeledContent("Cookies, sign-ins and cache") {
           Button("Clear Data…") { confirmsClearing = true }
         }
         LabeledContent("Recent pages") {
           Button("Clear History") { History.shared.clear() }
         }
-        Text("Kept apart from Safari’s.").font(.callout).foregroundStyle(.secondary)
+      } header: {
+        Text("Website Data")
+      } footer: {
+        Text("Kept apart from Safari’s.").foregroundStyle(.secondary)
       }
     }
     .formStyle(.grouped)

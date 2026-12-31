@@ -113,7 +113,7 @@ private struct WorkspacePicker: View {
         Text("New Worktree").tag(1)
         Text("Earlier").tag(2)
       }.pickerStyle(.segmented).labelsHidden()
-      TextField("Search branches", text: $query).textFieldStyle(.roundedBorder).focused($focus)
+      SearchField("Search Branches", text: $query, focus: $focus)
       if failed { Button("Retry") { Task { await load() } } }
       else if shown.isEmpty {
         if loading { ProgressView().controlSize(.small) } else { Text("No matching branches").foregroundStyle(.secondary) }
@@ -266,7 +266,7 @@ private struct ModelPicker: View {
   var body: some View {
     let rows = rows
     VStack(alignment: .leading, spacing: 10) {
-      TextField("Search models", text: $query).textFieldStyle(.roundedBorder).focused($focus)
+      SearchField("Search Models", text: $query, focus: $focus)
         .onSubmit { if let entry = rows[safe: selected] { select(entry) } }
         .onKeyPress(.downArrow) { move(1, rows.count) }
         .onKeyPress(.upArrow) { move(-1, rows.count) }

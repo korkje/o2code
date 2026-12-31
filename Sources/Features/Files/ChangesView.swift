@@ -246,7 +246,7 @@ private struct ChangesContent: View {
         if !source.isTurn { Task { _ = try? await server.connection?.call("vcs.refreshStatus", ["cwd": .string(store.folder)]) } }
       }
     } label: {
-      Label("View Options", systemImage: "ellipsis.circle")
+      Label("View Options", systemImage: "ellipsis")
     }
     .menuIndicator(.hidden)
     .fixedSize()
@@ -472,8 +472,7 @@ struct ChangedFiles: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      TextField("Filter files", text: $filter)
-        .textFieldStyle(.roundedBorder)
+      SearchField("Filter Files", text: $filter)
         .padding(8)
         .onSubmit { if let path = selected ?? shown.first?.path { pick(path) } }
       List(shown, id: \.path, selection: $selected) { file in

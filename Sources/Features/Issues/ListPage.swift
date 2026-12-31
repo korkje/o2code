@@ -103,9 +103,8 @@ struct ListPage: View {
   private var header: some View {
     VStack(spacing: 9) {
       HStack {
-        TextField("Search issues", text: Binding(get: { filters.search }, set: { filters.search = String($0.prefix(200)) }))
-          .textFieldStyle(.roundedBorder).accessibilityLabel("Search issues")
-        Button("Filters", systemImage: isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
+        SearchField("Search Issues", text: Binding(get: { filters.search }, set: { filters.search = String($0.prefix(200)) }))
+        Button("Filters", systemImage: isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease") {
           options.toggle()
         }.help("Filters").popover(isPresented: $options) { filterForm }
         Menu("Sort", systemImage: "arrow.up.arrow.down") {
@@ -119,21 +118,22 @@ struct ListPage: View {
         Button("Refresh", systemImage: "arrow.clockwise") { generation += 1 }.keyboardShortcut("r").help("Refresh")
       }
       .labelStyle(.iconOnly).buttonStyle(.borderless)
-      ViewThatFits(in: .horizontal) {
-        involvement.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
-        involvement.pickerStyle(.menu)
-      }
       HStack {
+        // The menu takes over where the list is narrow.
+        ViewThatFits(in: .horizontal) {
+          involvement.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
+          involvement.pickerStyle(.menu).fixedSize()
+        }
         Picker("State", selection: $filters.status) {
           Text("Open").tag("open")
           Text("Closed").tag("closed")
           Text("All").tag("all")
         }.labelsHidden().fixedSize()
-        Spacer()
+        Spacer(minLength: 0)
         let count = groups.reduce(0) { $0 + $1.rows.count }
         if list.loading && count > 0 { ProgressView().controlSize(.small) }
         if count > 0 {
-          Text("\(count)\(groups.contains { !$0.more.isEmpty } ? "+" : "") shown").foregroundStyle(.secondary).font(.callout)
+          Text("\(count)\(groups.contains { !$0.more.isEmpty } ? "+" : "") shown").foregroundStyle(.secondary).font(.callout).lineLimit(1).fixedSize()
         }
       }
     }.padding(12)
@@ -179,6 +179,12 @@ struct ListPage: View {
     let speaks = groups.contains { !$0.tracker.configured || !$0.errors.isEmpty || !$0.more.isEmpty }
     if !rows && !speaks {
       empty(groups).frame(maxHeight: .infinity)
+    } else if !rows, groups.count == 1, let group = groups.first, group.more.isEmpty, let reason = reason(group) {
+      // The only tracker there is has nothing but bad news, so that takes the page.
+      unavailable("Couldn’t Load Issues", "exclamationmark.triangle", ([reason] + problems).joined(separator: "\n")) {
+        if !group.tracker.configured { SetUp(kind: group.tracker.kind) }
+        Button("Try Again") { generation += 1 }
+      }.frame(maxHeight: .infinity)
     } else {
       if !problems.isEmpty {
         VStack(alignment: .leading) {
@@ -206,6 +212,12 @@ struct ListPage: View {
     }
   }
 
+  /// Why a group has no issues. What the tracker says holds for all of its projects.
+  private func reason(_ group: IssueGroup) -> String? {
+    if !group.tracker.configured { return group.tracker.detail.isEmpty ? "This tracker cannot be read right now." : group.tracker.detail }
+    return group.errors.isEmpty ? nil : group.errors.map { "\($0.error.title): \($0.error.message)" }.joined(separator: "\n")
+  }
+
   private func title(_ group: IssueGroup) -> String {
     let tracker = group.tracker
     let projects = tracker.projectCount == 1 ? "1 project" : "\(tracker.projectCount) projects"
@@ -219,8 +231,8 @@ struct ListPage: View {
         SetUp(kind: group.tracker.kind)
       }.font(.callout).selectionDisabled()
     }
-    ForEach(Array(group.errors.enumerated()), id: \.offset) { _, problem in
-      Text("\(problem.error.title): \(problem.error.message)").font(.callout).textSelection(.enabled).selectionDisabled()
+    ForEach(Array(group.errors.filter { group.tracker.configured || $0.error.message != group.tracker.detail }.enumerated()), id: \.offset) { _, problem in
+      Label { Text(naming: "\(problem.error.title): \(problem.error.message)") } icon: { Image(systemName: "exclamationmark.triangle") }.font(.callout).textSelection(.enabled).selectionDisabled()
     }
     if group.tracker.configured && group.rows.isEmpty && group.errors.isEmpty {
       Text("Nothing matches that.").font(.callout).foregroundStyle(.secondary).selectionDisabled()
@@ -281,7 +293,7 @@ struct ListPage: View {
     ContentUnavailableView {
       Label(title, systemImage: symbol)
     } description: {
-      if !text.isEmpty { Text(text).textSelection(.enabled) }
+      if !text.isEmpty { Text(naming: text).textSelection(.enabled) }
     } actions: {
       actions()
     }

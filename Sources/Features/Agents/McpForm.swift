@@ -96,7 +96,7 @@ struct McpSheet: View {
           }
           .disabled(store.locked("eagerMcpServers", on: server) != nil)
         }
-        Text(mode.project == nil ? "Every agent in this environment gets it." : "Only agents working in this project get it.")
+        Text(mode.project == nil ? "Every agent on this machine gets it." : "Only agents working in this project get it.")
           .foregroundStyle(.secondary)
       }
     }

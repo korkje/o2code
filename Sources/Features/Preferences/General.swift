@@ -27,7 +27,7 @@ struct GeneralPane: View {
           Choice(
             path: "agentFeedback.mode", title: "Agent feedback",
             note: "Whether agents send short reports about T3 Code to the T3 team.", targets: targets,
-            options: [("Off", "off"), ("When I ask", "on-request"), ("Automatic", "auto")])
+            options: [("Off", "off"), ("When I Ask", "on-request"), ("Automatic", "auto")])
         }
         .jumpSection("privacy")
         Section { SidebarRows() } header: { Text("Sidebar") } footer: { Text("Kept on this Mac.") }.jumpSection("sidebar")

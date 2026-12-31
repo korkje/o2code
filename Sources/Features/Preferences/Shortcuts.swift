@@ -83,7 +83,7 @@ private struct ShortcutList: View {
     let used = model.localServer ?? model.servers.first
     Page {
       Section {
-        TextField("Search Shortcuts", text: $store.keyQuery, prompt: Text("Command, keys or condition")).labelsHidden().textFieldStyle(.roundedBorder)
+        SearchField("Command, Keys or Condition", text: $store.keyQuery)
           .id("keybindings")
       } footer: {
         if let used, used.id != server.id { Text("This app uses the shortcuts of \(used.name).") }
@@ -91,7 +91,7 @@ private struct ShortcutList: View {
       if rules == nil {
         ProgressView("Loading shortcuts…").frame(maxWidth: .infinity)
       } else if shown.isEmpty {
-        ContentUnavailableView.search(text: query)
+        ContentUnavailableView.search(text: query).frame(maxWidth: .infinity)
       } else {
         ForEach(Keys.groups.map(\.title) + ["Other"], id: \.self) { group in
           let list = shown.filter { Keys.group($0.command) == group }
@@ -115,7 +115,7 @@ private struct ShortcutList: View {
   private func line(_ row: KeyRow, among rows: [KeyRow], isHere: Bool) -> some View {
     let conflicts = row.chord.map { Keys.conflicts($0, when: row.when, with: rows, except: row.id) } ?? []
     let detail = [
-      row.isUnassigned || row.when.isEmpty ? nil : "When \(row.when)", row.source == .custom ? "Custom" : nil, isHere ? nil : "Not in this app",
+      row.isUnassigned || row.when.isEmpty ? nil : row.when == "!terminalFocus" ? "Except in the terminal" : "When \(row.when)", row.source == .custom ? "Custom" : nil, isHere ? nil : "Not in this app",
     ].compactMap(\.self).joined(separator: " · ")
     return LabeledContent {
       Button(row.shortcutLabel) { store.keyDraft = KeyDraft(row) }

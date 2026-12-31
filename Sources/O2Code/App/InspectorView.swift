@@ -25,11 +25,15 @@ struct InspectorView: View {
       }
       .padding(.horizontal, 10).padding(.vertical, 8)
       Divider()
-      if let panel = model.panels.selected {
-        if let view = Extensions.app.panels[panel.kind] { view(panel).id(panel.id) } else { NotBuiltYet(panel.kind.title, symbol: panel.kind.symbol) }
-      } else {
-        ContentUnavailableView("Nothing Open", systemImage: "sidebar.right").frame(maxHeight: .infinity)
+      Group {
+        if let panel = model.panels.selected {
+          if let view = Extensions.app.panels[panel.kind] { view(panel).id(panel.id) } else { NotBuiltYet(panel.kind.title, symbol: panel.kind.symbol) }
+        } else {
+          ContentUnavailableView("Nothing Open", systemImage: "sidebar.right")
+        }
       }
+      // Whatever a tab has to show, the tabs stay at the top.
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
 

@@ -70,7 +70,7 @@ struct NewThreadRows: View {
     ("Supervised", .askFirst, "Ask before commands and file changes."),
     ("Auto-accept edits", .acceptEdits, "Approve edits by itself, ask before other actions."),
     ("Auto", .auto, "Supported providers approve routine actions; others still ask."),
-    ("Full access", .fullAccess, "Allow commands and edits without asking."),
+    ("Full Access", .fullAccess, "Allow commands and edits without asking."),
   ]
 
   var body: some View {
@@ -109,7 +109,7 @@ struct WorktreeRows: View {
       note: "Use the latest commit of the base branch on the remote. Falls back to the local branch.", targets: targets)
     Choice(
       path: "worktreeSubmodules", title: "Submodules", note: "Which submodules a new worktree checks out.", targets: targets,
-      options: [("Project Default", .null), ("Recursive", "recursive"), ("Top level only", "top-level"), ("Skip", "none")])
+      options: [("Project Default", .null), ("Recursive", "recursive"), ("Top Level Only", "top-level"), ("Skip", "none")])
   }
 }
 
@@ -122,7 +122,7 @@ struct BranchRows: View {
     Choice(
       path: "branchNamingMode", title: "Worktree branch naming", note: "How new worktree branches are named from your first message.",
       targets: targets,
-      options: [("Static prefix", "static"), ("Semantic prefix", "semantic"), ("Custom instructions", "custom")])
+      options: [("Static Prefix", "static"), ("Semantic Prefix", "semantic"), ("Custom Instructions", "custom")])
     if mode != "custom" {
       Line(
         path: "branchNamePrefix", title: "Branch prefix", note: "For example, t3 gives t3/add-search. Leave empty for none.",

@@ -99,9 +99,8 @@ struct ListPage: View {
     VStack(spacing: 0) {
       VStack(spacing: 9) {
         HStack {
-          TextField("Search pull requests", text: $filters.search)
-            .textFieldStyle(.roundedBorder).accessibilityLabel("Search pull requests")
-          Button("Filters", systemImage: filters == Filters() ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill") { options.toggle() }
+          SearchField("Search Pull Requests", text: $filters.search)
+          Button("Filters", systemImage: filters == Filters() ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill") { options.toggle() }
             .popover(isPresented: $options) { filterForm }
           Menu("Sort", systemImage: "arrow.up.arrow.down") {
             Picker("Sort", selection: $sort) { ForEach(Ordering.allCases, id: \.self) { Text($0.rawValue) } }
@@ -109,18 +108,19 @@ struct ListPage: View {
           Button("Refresh", systemImage: "arrow.clockwise") { generation += 1 }.keyboardShortcut("r")
         }
         .labelStyle(.iconOnly).buttonStyle(.borderless)
-        ViewThatFits(in: .horizontal) {
-          involvement.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
-          involvement.pickerStyle(.menu)
-        }
         HStack {
+          // The menu takes over where the list is narrow.
+          ViewThatFits(in: .horizontal) {
+            involvement.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
+            involvement.pickerStyle(.menu).fixedSize()
+          }
           Picker("State", selection: $filters.state) {
             ForEach(["all","open","closed","merged"], id: \.self) { Text($0.capitalized) }
           }.labelsHidden().fixedSize()
-          Spacer()
+          Spacer(minLength: 0)
           if (loading && !entries.isEmpty) || reading != nil { ProgressView().controlSize(.small) }
-          if !loading || !entries.isEmpty {
-            Text("\(entries.count)\(cursors.isEmpty ? "" : "+") shown").foregroundStyle(.secondary).font(.callout)
+          if !entries.isEmpty {
+            Text("\(entries.count)\(cursors.isEmpty ? "" : "+") shown").foregroundStyle(.secondary).font(.callout).lineLimit(1).fixedSize()
           }
         }
       }.padding(12)
@@ -133,7 +133,7 @@ struct ListPage: View {
       }
       if !issues.isEmpty && !entries.isEmpty {
         DisclosureGroup("Some results are unavailable") {
-          ForEach(issues, id: \.self) { Text($0).textSelection(.enabled) }
+          ForEach(issues, id: \.self) { Text(naming: $0).textSelection(.enabled) }
           Button("Retry") { generation += 1 }
         }.font(.callout).padding(10)
       }
@@ -141,9 +141,9 @@ struct ListPage: View {
         if loading { ProgressView("Loading pull requests…").frame(maxHeight: .infinity) }
         else {
           ContentUnavailableView {
-            Label(issues.isEmpty ? "No Pull Requests" : "Couldn’t Load Pull Requests", systemImage: "arrow.triangle.pull")
+            Label { Text(issues.isEmpty ? "No Pull Requests" : "Couldn’t Load Pull Requests") } icon: { PullRequestIcon(size: 40) }
           } description: {
-            if !issues.isEmpty { Text(issues.joined(separator: "\n")).textSelection(.enabled) }
+            if !issues.isEmpty { Text(naming: issues.joined(separator: "\n")).textSelection(.enabled) }
           } actions: {
             if filters != Filters() { Button("Clear Filters") { filters = Filters() } }
             Button("Try Again") { generation += 1 }

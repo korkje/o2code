@@ -43,14 +43,14 @@ struct ThreadsPane: View {
         Section("Replies") {
           Choice(
             path: "responseStreamingMode", title: "Response streaming", note: "When an agent’s text appears.", targets: targets,
-            options: [("Show finished paragraphs", "paragraph"), ("Wait for the full response", "turn")])
+            options: [("Show Finished Paragraphs", "paragraph"), ("Wait for the Full Response", "turn")])
           Flag(
             path: "promptSuggestionsEnabled", title: "Suggest next prompt",
             note: "Claude and Codex suggest what to ask next after a turn.", targets: targets)
           Choice(
             path: "idleCompaction", title: "Compact idle threads", note: "Shortens a long thread’s context while it is quiet.",
             targets: targets,
-            options: [("When you return", "onReturn"), ("Before the cache expires (beta)", "beforeCacheExpires"), ("Never", "off")])
+            options: [("When You Return", "onReturn"), ("Before the Cache Expires (Beta)", "beforeCacheExpires"), ("Never", "off")])
         }
         .jumpSection("replies")
         Section("Thread Details") {
@@ -76,7 +76,7 @@ struct SettleRules: View {
       initial: 7)
     if targets.contains(where: { !Rules.value("sidebarAutoSettleAfterDays", in: Store.shared.settings(of: $0.server), project: $0.project).isNull }) {
       Flag(
-        path: "sidebarAutoSettleKeepPullRequests", title: "Keep threads with a PR",
+        path: "sidebarAutoSettleKeepPullRequests", title: "Keep threads with a pull request",
         note: "Inactivity does not settle threads with a pull request. Merging and closing still do.", targets: targets)
     }
   }

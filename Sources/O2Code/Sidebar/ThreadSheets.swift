@@ -26,7 +26,7 @@ struct MoveToProjectSheet: View {
           Text("Current folder: \(folder)").font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(folder)
         }
       }
-      TextField("Search projects", text: $search).textFieldStyle(.roundedBorder)
+      SearchField("Search Projects", text: $search)
       List(selection: $choice) {
         ForEach(projects) { project in
           row(project.title, project.path) { ProjectBadge(picture: model.picture(of: project)) }.tag(Relocation.Target.project(project.id))

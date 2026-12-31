@@ -18,7 +18,9 @@ private struct SecretsPage: View {
     let secrets = Secrets.saved(settings)
     Form {
       Section {
-        if secrets.isEmpty { Titled("No saved secrets", "Keys and passwords you give your agents show up here by name.") }
+        if secrets.isEmpty {
+          LabeledContent {} label: { Titled("No saved secrets", "Keys and passwords you give your agents show up here by name.") }
+        }
         ForEach(secrets) { secret in
           LabeledContent {
             HStack {

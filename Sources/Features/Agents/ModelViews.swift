@@ -20,7 +20,7 @@ struct ModelsSection: View {
     let bulk = Models.bulkHide(rows)
     Section {
       if Models.canFilter(lists) {
-        TextField("Filter Models", text: $query, prompt: Text("Filter models"))
+        SearchField("Filter Models", text: $query)
       }
       ForEach(shown) { item in
         ModelRow(server: server, row: row, item: item, rows: rows)

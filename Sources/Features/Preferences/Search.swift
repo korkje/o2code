@@ -76,7 +76,7 @@ enum Search {
       ("threadGroupsEnabled", "Thread groups", "sidebar"),
       ("autoResumeLimitedThreads", "Resume after usage limits", "continue"), ("sidebarAutoSettleOnMerge", "Auto-settle merged threads", "pull request"),
       ("sidebarAutoSettleAfterDays", "Auto-settle inactive threads", "days of inactivity"),
-      ("sidebarAutoSettleKeepPullRequests", "Keep threads with a PR", "pull request settle"),
+      ("sidebarAutoSettleKeepPullRequests", "Keep threads with a pull request", "pull request settle"),
       ("textGenerationModelSelection", "Text generation model", "titles"), ("threadTitleInstructions", "Thread title instructions", "prompt"),
       ("responseStreamingMode", "Response streaming", "paragraphs live"), ("promptSuggestionsEnabled", "Suggest next prompt", "suggestion"),
       ("idleCompaction", "Compact idle threads", "context cache"),

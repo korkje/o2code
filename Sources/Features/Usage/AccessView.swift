@@ -36,7 +36,7 @@ struct AccessQuestion: View {
         Spacer()
         Button("Don’t Allow") { answer([]) }
         Button("Allow") { answer(Set(prompts.map(\.id)).subtracting(declined)) }
-          .keyboardShortcut(.defaultAction).disabled(prompts.allSatisfy { declined.contains($0.id) })
+          .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).disabled(prompts.allSatisfy { declined.contains($0.id) })
       }
       .disabled(saving)
     }
@@ -60,7 +60,7 @@ struct AccessQuestion: View {
           get: { !declined.contains(prompt.id) },
           set: { on in if on { declined.remove(prompt.id) } else { declined.insert(prompt.id) } })
       )
-      .toggleStyle(.switch).labelsHidden().disabled(saving)
+      .toggleStyle(.switch).controlSize(.mini).labelsHidden().disabled(saving)
       .accessibilityHint(Access.reads(prompt.driver))
     }
   }

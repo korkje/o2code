@@ -100,7 +100,7 @@ struct WorkflowsPage: View {
 
   private var serverPicker: some View {
     Picker(
-      "Server",
+      "Machine",
       selection: Binding(
         get: { state.section == .schedules && state.allServers ? "" : state.server(model)?.id ?? "" },
         set: { id in
@@ -108,7 +108,7 @@ struct WorkflowsPage: View {
           if !id.isEmpty, id != state.serverId { (state.serverId, state.runId, state.workflow, state.tab) = (id, nil, nil, nil) }
         })
     ) {
-      if state.section == .schedules { Text("All Servers").tag("") }
+      if state.section == .schedules { Text("All Machines").tag("") }
       ForEach(model.servers) { server in
         Text(server.status == .online ? server.name : "\(server.name) (offline)").tag(server.id)
       }
@@ -120,7 +120,7 @@ struct WorkflowsPage: View {
 
   @ViewBuilder private var content: some View {
     if model.servers.isEmpty {
-      ContentUnavailableView("No Servers", systemImage: "desktopcomputer", description: Text("Connect a server to see its workflows and scheduled tasks."))
+      ContentUnavailableView("No Machines", systemImage: "desktopcomputer", description: Text("Connect a machine to see its workflows and scheduled tasks."))
     } else if state.section == .schedules {
       TasksView()
     } else if let server = state.server(model) {

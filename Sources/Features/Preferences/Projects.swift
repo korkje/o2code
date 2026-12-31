@@ -127,7 +127,7 @@ private struct ProjectForm: View {
       Paragraph(path: "threadTitleInstructions", title: "Thread title instructions", targets: targets)
       Choice(
         path: "responseStreamingMode", title: "Response streaming", targets: targets,
-        options: [("Show finished paragraphs", "paragraph"), ("Wait for the full response", "turn")])
+        options: [("Show Finished Paragraphs", "paragraph"), ("Wait for the Full Response", "turn")])
       Flag(path: "continueThreadsAfterServerUpdate", title: "Continue threads after restarts", targets: targets)
       AgentToolRows(targets: targets)
     }
@@ -302,9 +302,9 @@ private struct CleanupRules: View {
     Picker("Keep worktrees with local changes", selection: Binding(
       get: { rules["worktreeKeepWhen"]?.string ?? "uncommitted-changes" }, set: { save("worktreeKeepWhen", .string($0)) })
     ) {
-      Text("Any local files").tag("any-local-files")
-      Text("Uncommitted changes").tag("uncommitted-changes")
-      Text("Edited tracked files").tag("tracked-changes")
+      Text("Any Local Files").tag("any-local-files")
+      Text("Uncommitted Changes").tag("uncommitted-changes")
+      Text("Edited Tracked Files").tag("tracked-changes")
     }
   }
 

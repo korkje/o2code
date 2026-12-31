@@ -144,7 +144,7 @@ private struct TaskRow: View {
         Task { await Automations.shared.setEnabled(task, on, on: server, model: model) }
       }))
       .toggleStyle(.switch).controlSize(.small).labelsHidden().disabled(!isOnline)
-      Menu("Actions for \(task.title)", systemImage: "ellipsis.circle") { actions }
+      Menu("Actions for \(task.title)", systemImage: "ellipsis") { actions }
         .labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
     }
     .padding(.vertical, 5)

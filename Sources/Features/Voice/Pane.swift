@@ -220,7 +220,7 @@ private struct DictionarySection: View {
           if !word.aliases.isEmpty { Text("Also heard as \(word.aliases.joined(separator: ", "))") }
         }
       }
-      TextField("Word or phrase", text: $term).onSubmit(add)
+      TextField("Word or phrase", text: $term, prompt: Text("Required")).onSubmit(add)
       TextField("Misspellings", text: $aliases, prompt: Text("Separated by commas")).onSubmit(add)
       LabeledContent {
         Button("Add Word", action: add).disabled(term.allSatisfy(\.isWhitespace))

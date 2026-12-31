@@ -57,7 +57,7 @@ import T3Kit
     didSet { if !Self.isStudio { save(PanelSet.data(panelSets), "panels") } }
   }
   /// The settings pane in view, by id.
-  package var settingsPane: String?
+  package var settingsPane: String? = AppModel.saved("settingsPane", else: nil) { didSet { if let settingsPane { save(settingsPane, "settingsPane") } } }
   /// The setting a search asked for, until its pane has brought it into view.
   package var foundSetting: String?
   package var search = ""

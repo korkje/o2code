@@ -64,8 +64,7 @@ private struct ArchiveList: View {
     let groups = Archived.groups(all, matching: query)
     Page {
       Section {
-        TextField("Search Archived Threads", text: $query, prompt: Text("Title, project or machine")).labelsHidden()
-          .textFieldStyle(.roundedBorder).id("archive")
+        SearchField("Title, Project or Machine", text: $query).id("archive")
       }
       ForEach(servers.filter { failures[$0.id] != nil }) { server in
         Section {
@@ -81,10 +80,10 @@ private struct ArchiveList: View {
         if servers.contains(where: { threads[$0.id] == nil && $0.status == .online }) {
           ProgressView("Loading archived threads").frame(maxWidth: .infinity)
         } else {
-          ContentUnavailableView("No Archived Threads", systemImage: "archivebox", description: Text("Threads you archive stay here and can be restored at any time."))
+          ContentUnavailableView("No Archived Threads", systemImage: "archivebox", description: Text("Threads you archive stay here and can be restored at any time.")).frame(maxWidth: .infinity)
         }
       } else if groups.isEmpty, !all.isEmpty {
-        ContentUnavailableView("No Matching Archived Threads", systemImage: "magnifyingglass", description: Text("Try another title, project or machine."))
+        ContentUnavailableView("No Matching Archived Threads", systemImage: "magnifyingglass", description: Text("Try another title, project or machine.")).frame(maxWidth: .infinity)
       }
       ForEach(groups, id: \.threads.first?.key) { group in
         Section(servers.count > 1 ? "\(group.title) · \(group.threads[0].serverName)" : group.title) {

@@ -239,7 +239,7 @@ private struct ServerList: View {
     } header: {
       Text("MCP Servers")
     } footer: {
-      Text(project == nil ? "Every agent in this environment gets them." : "Turn one off to keep it out of this project.")
+      Text(project == nil ? "Every agent on this machine gets them." : "Turn one off to keep it out of this project.")
         .foregroundStyle(.secondary)
     }
   }
@@ -298,7 +298,7 @@ private struct ServerRow: View {
             Button("Remove…", role: .destructive) { remove() }
           }
         } label: {
-          Image(systemName: "ellipsis.circle")
+          Image(systemName: "ellipsis")
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More for \(name)")
         Toggle("Use \(name)", isOn: Binding(get: { isOn }, set: { turn($0) }))
@@ -421,7 +421,7 @@ private struct SkillList: View {
     Section {
       if agents.count > 1 {
         Picker("Agent", selection: $tools.agent) {
-          Text("All agents").tag("all")
+          Text("All Agents").tag("all")
           ForEach(agents, id: \.self) { Text(name($0)).tag($0) }
         }
       }
@@ -508,7 +508,7 @@ private struct FoundList: View {
     Section("Found in Your Agents") {
       if drivers.count > 1 {
         Picker("Agent", selection: $agent) {
-          Text("All agents").tag("all")
+          Text("All Agents").tag("all")
           ForEach(drivers, id: \.self) { Text(Driver.named($0)?.label ?? $0).tag($0) }
         }
       }

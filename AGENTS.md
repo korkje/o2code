@@ -44,7 +44,7 @@ Sheets, alerts, popovers and menus are never opened in a test run, because macOS
 
 Read T3's code for a thing before building it: the contract in `packages/contracts/src`, shared logic in `packages/client-runtime/src` and `packages/shared/src`, the web view in `apps/web/src/components`, the mobile app in `apps/mobile/src` for how a leaner client did it, and the guide in `docs/user`. Same order, same wording of facts, same rules and limits, same shortcuts (`packages/shared/src/keybindings.ts`). Port rules as small pure functions with tests, using T3's own test cases.
 
-The look does not come from T3. Use what macOS 26 gives: system controls, `Form`, `Table`, menus, sheets, popovers, SF Symbols, Liquid Glass for floating controls, system fonts and colours, `ContentUnavailableView`. No custom colours for text or background, no borders around everything, no web-style cards or badges. Everything works from the keyboard and with VoiceOver, in light and dark.
+The look does not come from T3. Use what macOS 26 gives: system controls, `Form`, `Table`, menus, sheets, popovers, SF Symbols, Liquid Glass for floating controls, system fonts and colours, `ContentUnavailableView`. Search and filter fields are `SearchField`. A page with nothing to show, or that failed, is one centred `ContentUnavailableView` with a way on. One main button per view. Choices in menus are in title case, and a T3 server is a machine. No custom colours for text or background, no borders around everything, no web-style cards or badges. Everything works from the keyboard and with VoiceOver, in light and dark.
 
 ## Code
 

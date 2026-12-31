@@ -111,10 +111,10 @@ private struct ServerDiagnostics: View {
     if let traces {
       let count = { (key: String) in traces[key]?.int ?? 0 }
       Section("Traces") {
-        LabeledContent("Spans", value: "\(count("recordCount"))")
-        LabeledContent("Failures", value: "\(count("failureCount"))")
-        LabeledContent("Slow spans", value: "\(count("slowSpanCount"))")
-        LabeledContent("Parse errors", value: "\(count("parseErrorCount"))")
+        LabeledContent("Spans", value: count("recordCount").formatted())
+        LabeledContent("Failures", value: count("failureCount").formatted())
+        LabeledContent("Slow spans", value: count("slowSpanCount").formatted())
+        LabeledContent("Parse errors", value: count("parseErrorCount").formatted())
       }
       list("Latest Failures", traces["latestFailures"], title: "name") { item in
         [item["cause"]?.string, item["durationMs"]?.number.map { Report.duration($0, locale: .current) }].compactMap(\.self).joined(separator: " · ")

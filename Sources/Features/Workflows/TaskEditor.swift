@@ -14,7 +14,7 @@ struct TaskEditor: View {
       if let server = model.server(editor.serverId) {
         form(server, Automations.shared.feed(server.id))
       } else {
-        ContentUnavailableView("Server Removed", systemImage: "desktopcomputer").frame(maxHeight: .infinity)
+        ContentUnavailableView("Machine Removed", systemImage: "desktopcomputer").frame(maxHeight: .infinity)
         Button("Close") { dismiss() }.padding()
       }
     }
@@ -117,7 +117,7 @@ private struct DestinationSection: View {
       .disabled(!feed.abilities.threadModes)
       if draft.threadMode != "new_thread" {
         Picker("Thread", selection: $editor.draft.threadId) {
-          Text("Started by the first run").tag("")
+          Text("Started by the First Run").tag("")
           ForEach(
             TaskDraft.destinations(
               Array(server.shell.threads.values), project: draft.projectId, current: draft.threadId, query: ""
@@ -130,7 +130,7 @@ private struct DestinationSection: View {
       if draft.threadMode == "continue", feed.abilities.sendMode {
         Picker("Delivery", selection: $editor.draft.sendMode) {
           Text("Queue").tag("queue")
-          Text("Steer or start").tag("auto")
+          Text("Steer or Start").tag("auto")
         }
         Text(
           draft.sendMode == "queue"
@@ -167,13 +167,13 @@ private struct WorkspaceSection: View {
     let draft = editor.draft
     SwiftUI.Section {
       Picker("Project", selection: Binding(get: { draft.projectId }, set: { editor.draft.move(to: $0, saved: editor.task) })) {
-        if server.project(draft.projectId) == nil { Text("Select a project").tag(draft.projectId) }
+        if server.project(draft.projectId) == nil { Text("Choose a Project").tag(draft.projectId) }
         ForEach(model.projects.filter { $0.serverId == server.id }) { Text($0.title).tag($0.id) }
       }
       Picker("Workspace", selection: $editor.draft.workspaceMode) {
-        Text("Create a new worktree").tag("worktree")
-        Text("Use the project checkout").tag("root")
-        Text("Use a specific checkout").tag("existing_worktree")
+        Text("New Worktree").tag("worktree")
+        Text("Project Checkout").tag("root")
+        Text("Specific Checkout").tag("existing_worktree")
       }
       if draft.workspaceMode == "worktree" {
         LabeledContent("Base branch") {

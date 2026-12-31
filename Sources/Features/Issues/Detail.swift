@@ -74,7 +74,7 @@ struct Detail: View {
       Spacer()
       if (issue.loading && !data.isNull) || issue.saving { ProgressView().controlSize(.small) }
       Button("Refresh", systemImage: "arrow.clockwise") { revision += 1 }.labelStyle(.iconOnly).help("Refresh")
-      Menu("Actions", systemImage: "ellipsis.circle") {
+      Menu("Actions", systemImage: "ellipsis") {
         if !data.isNull, issue.access.edit {
           Button("Edit Title", systemImage: "pencil") { Drafts.shared[edit: issue.draftKey].title = issue.title }
           Button("Edit Description", systemImage: "text.alignleft") { Drafts.shared[edit: issue.draftKey].body = data.text("body") }

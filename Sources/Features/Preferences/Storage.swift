@@ -58,7 +58,7 @@ struct StoragePane: View {
           Flag(path: "storageCleanup.worktreeUnchanged", title: "Delete unchanged worktrees", note: "Those with no commits beyond the default branch.", targets: targets)
           Choice(
             path: "storageCleanup.worktreeKeepWhen", title: "Keep worktrees with local changes", targets: targets,
-            options: [("Any local files", "any-local-files"), ("Uncommitted changes", "uncommitted-changes"), ("Edited tracked files", "tracked-changes")])
+            options: [("Any Local Files", "any-local-files"), ("Uncommitted Changes", "uncommitted-changes"), ("Edited Tracked Files", "tracked-changes")])
         } header: {
           Text("Worktree Cleanup")
         } footer: {

@@ -20,7 +20,7 @@ struct LinkedRequests: View {
     VStack(alignment: .leading, spacing: 2) {
       Button { linking = true } label: {
         HStack {
-          Label("Pull Requests", systemImage: "arrow.triangle.pull")
+          Label { Text("Pull Requests") } icon: { PullRequestIcon(size: 13) }
           Spacer()
           Image(systemName: "plus")
         }
@@ -126,7 +126,7 @@ private struct LinkedRow: View {
               StatusMark(state: detail.isNull ? snapshot.text("checksState") : Permissions(detail: detail).checksState ?? "")
               StatusMark(state: shown.text("reviewDecision"))
             }.font(.caption).foregroundStyle(.secondary)
-          }.frame(maxWidth: .infinity, alignment: .leading)
+          }.padding(.leading, 26).frame(maxWidth: .infinity, alignment: .leading)
         }.buttonStyle(CardButtonStyle())
         if busy { ProgressView().controlSize(.small) } else { action.controlSize(.small) }
         Menu("More", systemImage: "ellipsis") {

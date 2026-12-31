@@ -268,7 +268,7 @@ struct Detail: View {
         if (review.loading && !data.isNull) || review.saving { ProgressView().controlSize(.small) }
         Button("Refresh", systemImage: "arrow.clockwise") { review.revision += 1 }.labelStyle(.iconOnly)
         if !data.isNull {
-          Menu("Actions", systemImage: "ellipsis.circle") { ActionsMenu() }
+          Menu("Actions", systemImage: "ellipsis") { ActionsMenu() }
             .labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
         }
       }.buttonStyle(.borderless).padding(12)

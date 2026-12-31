@@ -139,7 +139,7 @@ struct EditorSheet: View {
 
   private var picker: some View {
     VStack {
-      TextField("Search", text: $search)
+      SearchField("Search", text: $search)
       let rows = candidates.filter { search.isEmpty || $0.text(isLabel ? "name" : "login").localizedStandardContains(search) || $0.text("name").localizedStandardContains(search) }
       List(rows, id: \.self) { item in
         let selected = item.has(isLabel ? "isApplied" : "isRequested")

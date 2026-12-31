@@ -318,7 +318,7 @@ private struct Terminals: View {
         if panel == nil { tabs.add() } else { model.show(Panel(.terminal, UUID().uuidString)) }
       }.help("New Terminal (⌘N)")
         .disabled(!tabs.loaded || connection == nil)
-      Menu("Terminal Options", systemImage: "ellipsis.circle") {
+      Menu("Terminal Options", systemImage: "ellipsis") {
         Button("Split Side by Side", systemImage: "rectangle.split.2x1") { tabs.add(stacked: false) }
           .disabled(!tabs.canSplit)
         Button("Split Stacked", systemImage: "rectangle.split.1x2") { tabs.add(stacked: true) }

@@ -53,7 +53,11 @@ private struct DetailArea: View {
         Group { if let view = Extensions.app.pages[page] { view() } else { NotBuiltYet(page.title, symbol: page.symbol) } }
           .onExitCommand { model.leavePage() }
       case nil:
-        ContentUnavailableView("No Thread Selected", systemImage: "bubble.left.and.bubble.right")
+        ContentUnavailableView {
+          Label("No Thread Selected", systemImage: "bubble.left.and.bubble.right")
+        } actions: {
+          Button("New Thread", action: model.newThread)
+        }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
       if model.showsTerminal, !isPage {
@@ -87,9 +91,9 @@ private struct DetailArea: View {
     switch model.destination {
     case .thread: model.selectedThread?.title ?? "Thread"
     case .newThread: "New Thread"
-    case .settings: "Settings"
+    case .settings: SettingsView.pane(model)?.title ?? "Settings"
     case .page(let page): page.title
-    case nil: "O2 Code"
+    case nil: ""
     }
   }
 
@@ -97,6 +101,7 @@ private struct DetailArea: View {
     switch model.destination {
     case .thread: model.project(model.selectedThread?.projectRef)?.title ?? ""
     case .newThread(let project): model.project(project)?.title ?? ""
+    case .settings: SettingsView.pane(model) == nil ? "" : "Settings"
     default: ""
     }
   }

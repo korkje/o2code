@@ -94,7 +94,7 @@ struct CandidatePicker: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      TextField("Search", text: $search).textFieldStyle(.roundedBorder).accessibilityLabel("Search \(kind.rawValue.lowercased())")
+      SearchField("Search", text: $search).accessibilityLabel("Search \(kind.rawValue.lowercased())")
       let rows = rows
       List(rows, id: \.id) { row in
         let chosen = picks.includes(row.id, held: row.held)

@@ -184,7 +184,7 @@ private struct Toolbar: View {
   }
 
   private var menu: some View {
-    Menu("Page Options", systemImage: "ellipsis.circle") {
+    Menu("Page Options", systemImage: "ellipsis") {
       Button("Find on Page…", systemImage: "text.magnifyingglass") { Actions.find(model) }.disabled(tab.url == nil)
       Button("Reload Ignoring Cache", systemImage: "arrow.clockwise.circle") { tab.reload(fromOrigin: true) }.disabled(tab.url == nil)
       Button("Add Page Picture to Message", systemImage: "camera") { Actions.attachPicture(model) }

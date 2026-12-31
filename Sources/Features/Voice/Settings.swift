@@ -9,7 +9,7 @@ nonisolated struct VoiceSettings: Codable, Equatable, Sendable {
     case auto, hold, toggle
     var title: String {
       switch self {
-      case .auto: "Tap to toggle, hold to talk"
+      case .auto: "Tap to Toggle, Hold to Talk"
       case .hold: "Record while held"
       case .toggle: "Tap to start, tap to stop"
       }

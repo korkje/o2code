@@ -66,7 +66,7 @@ enum Banners {
     }
     if let message = provider.message { return message }
     let hasSetup = provider.driver == "antigravity" || provider.canAuthenticate || provider.canInstall
-    if !provider.installed, hasSetup { return "Open provider setup to install \(label) on this environment." }
+    if !provider.installed, hasSetup { return "Open provider setup to install \(label) on this machine." }
     if provider.authStatus == "unauthenticated" {
       if !hasSetup { return "Sign in via the CLI to authenticate again." }
       return provider.driver == "antigravity" ? "Open provider setup to sign in with Google." : "Open provider setup to sign in."
