@@ -56,6 +56,20 @@ struct Studio {
     case "inspector": model.showsInspector.toggle()
     case "draft": model.draft = value
     case "send": await model.send()
+    case "voiceover":
+      // What VoiceOver does when it starts, then a read of everything in the window.
+      let set = Selector(("accessibilitySetValue:forAttribute:"))
+      if NSApp.responds(to: set) { NSApp.perform(set, with: true, with: "AXEnhancedUserInterface") }
+      var (seen, unnamed) = (0, [String]())
+      func read(_ element: Any, _ depth: Int) {
+        guard depth < 60, let element = element as? NSAccessibilityProtocol else { return }
+        seen += 1
+        let name = [element.accessibilityLabel(), element.accessibilityTitle(), element.accessibilityHelp()].compactMap(\.self).first { !$0.isEmpty }
+        if element.accessibilityRole() == .button, name == nil, element.isAccessibilityElement() { unnamed.append("\(element.accessibilityFrame().size)") }
+        for child in element.accessibilityChildren() ?? [] { read(child, depth + 1) }
+      }
+      read(window, 0)
+      print("voiceover: read", seen, "elements, buttons without a name:", unnamed)
     case "popout-shot":
       if let window = NSApp.windows.first(where: ThreadWindow.isOne) { shoot(window, to: value) } else { print("no thread window") }
     case "popout-close": NSApp.windows.first(where: ThreadWindow.isOne)?.close()

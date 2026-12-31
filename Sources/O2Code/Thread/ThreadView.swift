@@ -70,43 +70,11 @@ struct ThreadView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .rect(cornerRadius: 20))
       }
-      let queued = thread.detail.queued
-      if !queued.isEmpty { WaitingMessages(threadId: thread.id.id, messages: queued, activeRunId: thread.detail.activeRun?.id) }
       MessageBox(isRunning: thread.detail.activeRun != nil)
     }
     .frame(maxWidth: Column.text)
     .padding(.horizontal, Column.margin).padding(.bottom, 16).padding(.top, 8)
     .frame(maxWidth: .infinity)
-  }
-}
-
-/// Messages sent after the running turn, with a way to take them back.
-private struct WaitingMessages: View {
-  @Environment(AppModel.self) private var model
-  let threadId: String
-  let messages: [ThreadDetail.Waiting]
-  let activeRunId: String?
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      ForEach(messages.prefix(3)) { message in
-        HStack(spacing: 10) {
-          Label(message.text, systemImage: "clock").lineLimit(1).foregroundStyle(.secondary)
-          Spacer()
-          if let activeRunId {
-            Button("Send Now", systemImage: "arrow.up") {
-              model.run(.sendQueuedNow(threadId: threadId, runId: message.id, activeRunId: activeRunId))
-            }
-            .labelStyle(.iconOnly).help("Give it to the running turn now")
-          }
-          Button("Remove", systemImage: "xmark") { model.run(.unqueue(threadId: threadId, runId: message.id)) }.labelStyle(.iconOnly).help("Don’t send")
-        }
-      }
-      if messages.count > 3 { Text("\(messages.count - 3) more waiting").font(.callout).foregroundStyle(.secondary) }
-    }
-    .buttonStyle(.borderless)
-    .padding(.horizontal, 16).padding(.vertical, 10)
-    .glassEffect(.regular, in: .rect(cornerRadius: 20))
   }
 }
 

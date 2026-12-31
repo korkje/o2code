@@ -1,0 +1,187 @@
+import AppKit
+import ImageIO
+import O2Core
+import QuickLookThumbnailing
+import T3Kit
+import UniformTypeIdentifiers
+
+struct ComposeError: LocalizedError {
+  let errorDescription: String?
+  init(_ message: String) { errorDescription = message }
+}
+
+nonisolated struct FileInfo {
+  var url: URL
+  var name: String
+  var mime: String
+  var size: Int
+  var image: Bool { ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mime) }
+
+  static func check(size: Int, image: Bool, otherImages: Int, direct: Bool) throws {
+    let mib = 1024 * 1024
+    if image && size > 10 * mib { throw ComposeError("This image is over 10 MB.") }
+    if image && size + otherImages > 80 * mib { throw ComposeError("Images must total 80 MB or less.") }
+    if !image && size > (direct ? 2048 : 50) * mib {
+      throw ComposeError(direct ? "This file is over 2 GB." : "This file is over 50 MB.")
+    }
+  }
+
+  @concurrent static func read(_ url: URL, data: Data?) async throws -> Self {
+    if let data { try data.write(to: url, options: .atomic) }
+    let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey])
+    guard values.isRegularFile == true, let size = values.fileSize else { throw ComposeError("Choose a regular file.") }
+    let mime = values.contentType?.preferredMIMEType ?? "application/octet-stream"
+    let file = Self(url: url, name: url.lastPathComponent, mime: mime, size: size)
+    guard ["image/heic", "image/heif"].contains(mime) || file.image && size > 10 * 1024 * 1024 else { return file }
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw ComposeError("This image couldn’t be opened.") }
+    for pixels in [4096, 3072, 2048, 1024] {
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: pixels,
+      ]
+      guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { break }
+      let bytes = NSMutableData()
+      guard let target = CGImageDestinationCreateWithData(bytes, UTType.jpeg.identifier as CFString, 1, nil) else { break }
+      CGImageDestinationAddImage(target, image, [kCGImageDestinationLossyCompressionQuality: 0.88] as CFDictionary)
+      guard CGImageDestinationFinalize(target), bytes.length <= 10 * 1024 * 1024 else { continue }
+      let output = temporary(url.deletingPathExtension().lastPathComponent + ".jpg")
+      try bytes.write(to: output, options: .atomic)
+      return Self(url: output, name: output.lastPathComponent, mime: "image/jpeg", size: bytes.length)
+    }
+    throw ComposeError("This image couldn’t be converted to JPEG.")
+  }
+
+  static func temporary(_ name: String) -> URL {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    return folder.appending(path: name)
+  }
+}
+
+nonisolated private final class UploadProgress: NSObject, URLSessionTaskDelegate {
+  let update: @Sendable (Double) -> Void
+  init(update: @escaping @Sendable (Double) -> Void) { self.update = update }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+    totalBytesSent: Int64, totalBytesExpectedToSend total: Int64) {
+    if total > 0 { update(Double(totalBytesSent) / Double(total)) }
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+    completionHandler(nil)
+  }
+}
+
+@Observable final class Upload: Identifiable {
+  let id: String
+  let source: URL?
+  let serverId: String
+  var name: String
+  var data: Data?
+  var thumbnail: NSImage?
+  var progress = 0.0
+  var failure: String?
+  var attachment: JSON?
+  var imageBytes = 0
+  var uploaded: Date?
+  private var task: Task<Void, Never>?
+  private var temporary: [URL] = []
+
+  init(url: URL, data: Data?, server: Server) {
+    id = UUID().uuidString.lowercased()
+    source = url
+    self.data = data
+    name = url.lastPathComponent
+    serverId = server.id
+    if data != nil { temporary.append(url) }
+  }
+
+  init?(saved: JSON) {
+    guard let server = saved["server"]?.string, let name = saved["name"]?.string, let id = saved["id"]?.string else { return nil }
+    serverId = server
+    self.name = name
+    self.id = id
+    source = nil
+    attachment = saved["attachment"]
+    uploaded = saved["date"]?.date
+    if attachment == nil || expired { failure = "Attach this file again." }
+    imageBytes = attachment?["type"] == "image" ? attachment?["sizeBytes"]?.int ?? 0 : 0
+  }
+
+  var expired: Bool { uploaded.map { $0.timeIntervalSinceNow < -86400 } ?? false }
+  var saved: JSON {
+    var fields = ["server": JSON(serverId), "name": JSON(name), "id": JSON(id)]
+    fields["attachment"] = attachment
+    fields["date"] = uploaded.map(JSON.date)
+    return .object(fields)
+  }
+
+  var context: DraftContext? {
+    guard var fields = attachment?.object, let kind = fields.removeValue(forKey: "type")?.string else { return nil }
+    fields["attachmentId"] = fields.removeValue(forKey: "id")
+    return DraftContext(id: id, kind: kind, label: name, fields: fields)
+  }
+
+  func start(on server: Server, others: @escaping () -> Int, changed: @escaping () -> Void) {
+    guard let source, server.id == serverId else { return }
+    failure = nil
+    progress = 0
+    task = Task {
+      defer { task = nil; changed() }
+      var pending: JSON?
+      do {
+        guard let connection = server.connection, server.status == .online else { throw ComposeError("Offline. Retry when connected.") }
+        let info = try await FileInfo.read(source, data: data)
+        if info.url != source { temporary.append(info.url) }
+        data = nil
+        try Task.checkCancellation()
+        try FileInfo.check(size: info.size, image: info.image, otherImages: others(), direct: server.isThisMac)
+        imageBytes = info.image ? info.size : 0
+        name = info.name
+        let thumbnailRequest = QLThumbnailGenerator.Request(fileAt: info.url, size: CGSize(width: 42, height: 42), scale: 2, representationTypes: .all)
+        Task { thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: thumbnailRequest).nsImage }
+        var fields: [String: JSON] = ["name": JSON(name), "mimeType": JSON(info.mime), "sizeBytes": .number(Double(info.size))]
+        if !info.image { fields["type"] = "file" }
+        let ticket = try await connection.call("attachments.createUploadUrl", .object(fields))
+        guard let token = ticket["attachmentId"], let path = ticket["relativeUrl"]?.string,
+          path.hasPrefix("/api/attachments/upload/"), let url = URL(string: path, relativeTo: server.session.server.base) else {
+          throw ComposeError("Couldn’t start the upload.")
+        }
+        pending = token
+        try Task.checkCancellation()
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue(info.mime, forHTTPHeaderField: "Content-Type")
+        let delegate = UploadProgress { [self] value in
+          Task { @MainActor in
+            if value - self.progress >= 0.02 { self.progress = value }
+          }
+        }
+        let (_, response) = try await URLSession.shared.upload(for: request, fromFile: info.url, delegate: delegate)
+        try Task.checkCancellation()
+        guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
+          throw ComposeError("The upload failed. Try again.")
+        }
+        fields["type"] = info.image ? "image" : "file"
+        fields["id"] = token
+        attachment = .object(fields)
+        uploaded = .now
+        progress = 1
+      } catch {
+        failure = error.localizedDescription
+        if let pending { Self.discard(pending, on: server) }
+      }
+    }
+  }
+
+  func remove(from server: Server? = nil) {
+    task?.cancel()
+    if let server, server.id == serverId, let token = attachment?["id"] { Self.discard(token, on: server) }
+    for url in temporary { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+  }
+
+  private static func discard(_ id: JSON, on server: Server) {
+    Task { _ = try? await server.connection?.call("attachments.delete", ["attachmentId": id]) }
+  }
+}

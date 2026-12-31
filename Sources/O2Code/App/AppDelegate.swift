@@ -10,7 +10,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private lazy var router = KeyRouter(model: model, window: window)
 
   func applicationWillFinishLaunching(_ notification: Notification) {
-    if studio != nil { Unseen.start() }
+    if studio != nil {
+      Unseen.start()
+      // AppKit catches exceptions and goes on with things half done. A test run should end instead.
+      UserDefaults.standard.register(defaults: ["NSApplicationCrashOnExceptions": true])
+    }
     // Under test the app has no Dock icon and never comes to the front.
     NSApp.setActivationPolicy(studio == nil ? .regular : .accessory)
     Features.start()

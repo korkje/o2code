@@ -12,9 +12,9 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Richer messages | ✅ Pictures, copy buttons, find in thread. Left: syntax colours, video, file links that open here, Mermaid, math, minimap | 🔨 |
 | Turn details | Plan card with Implement, task list, subagents and their timelines, file reads and searches, errors and limits with Resume | ✅ |
 | Rewind and fork | Edit an earlier message, revert files, fork from a response, side chats | ✅ |
-| Message box | Files and images, `/` commands, `$` skills, `@` files, threads, projects and models, `#` pull requests, quotes, prompt history, stash, edit what is queued, follow-up setting | 🔨 |
-| Models | Picker with search, favourites, options, limits; several models at once | 🔨 |
-| Start of a thread | Machine, base branch, earlier worktree, no project, in the background | 🔨 |
+| Message box | Files and images, `/` commands, `$` skills, `@` files, threads, projects and models, `#` pull requests, quotes, prompt history, stash, edit what is queued, follow-up setting | ✅ |
+| Models | Picker with search, favourites, options, limits; several models at once | ✅ |
+| Start of a thread | Machine, base branch, earlier worktree, no project, in the background | ✅ |
 
 ## 2. The work around it
 

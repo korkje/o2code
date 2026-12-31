@@ -1,10 +1,13 @@
 import O2Core
 import SwiftUI
 import T3Kit
+import UniformTypeIdentifiers
 
 /// The message box below a thread and on the New Thread page.
 package enum ComposerFeature: FeatureModule {
   package static func add(to app: inout Extensions) {
+    register(&app)
+    studio(&app)
     app.composer = { AnyView(ComposerView(isRunning: $0)) }
     app.studioSteps["type"] = { value, window, _ in
       window.contentView?.first(PromptTextView.self)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -20,59 +23,208 @@ struct ComposerView: View {
   let isRunning: Bool
 
   var body: some View {
+    ComposerBox(isRunning: isRunning, draft: Draft.current(model)).id(model.composerKey)
+  }
+}
+
+private struct ComposerBox: View {
+  @Environment(AppModel.self) private var model
+  let isRunning: Bool
+  @Bindable var draft: Draft
+  @State private var isTargeted = false
+  private static let threadType = UTType(exportedAs: "no.okal.o2code.thread")
+
+  var body: some View {
     @Bindable var model = model
     VStack(alignment: .leading, spacing: 8) {
-      PromptField(text: $model.draft, prompt: prompt) { Task { await model.send() } }
-        .padding(.horizontal, 14).padding(.top, 12)
-      HStack(spacing: 2) {
-        Button("Attach a File", systemImage: "paperclip") {}.labelStyle(.iconOnly).disabled(true).help("Attachments aren’t in o2code yet")
-        modeMenu
-        Toggle("Plan", systemImage: "list.clipboard", isOn: $model.isPlanning).help("Plan first, without changing files")
-        if case .newThread = model.destination {
-          Toggle("Worktree", systemImage: "folder.badge.gearshape", isOn: $model.inNewWorktree).help("Work in a separate copy of the project")
-        }
-        Spacer()
-        ModelMenu()
-        sendButton
+      QueueView(draft: draft)
+      if draft.editing != nil {
+        HStack {
+          Label("Editing Queued Message", systemImage: "pencil").foregroundStyle(.secondary)
+          Spacer()
+          Button("Cancel") { draft.cancelEdit(model) }.help("Keep the message as it was (Esc)")
+        }.font(.callout).padding(.leading, 14).padding(.trailing, 8).padding(.top, 8)
       }
-      .toggleStyle(ComposerToggleStyle()).buttonStyle(ComposerButtonStyle()).menuStyle(.button).menuIndicator(.hidden)
-      .padding(.horizontal, 8).padding(.bottom, 8)
+      Shelf(draft: draft).disabled(draft.sending)
+      PromptField(text: $model.draft, prompt: prompt) { Task { await draft.send(model) } }
+        .padding(.horizontal, 14).padding(.top, draft.files.isEmpty && model.contexts.isEmpty ? 12 : 2)
+        .popover(isPresented: $draft.stashOpen) { StashList(draft: draft) }
+      if model.composingNew { StartOptions(draft: draft) }
+      HStack(spacing: 0) {
+        Button("Attach Files", systemImage: "paperclip") { attach() }.labelStyle(.iconOnly).help("Attach files")
+          .disabled(model.server == nil || draft.sending)
+        Button(model.mode.title, systemImage: model.mode.symbol) { draft.popup = "composer.mode" }
+          .labelStyle(.titleAndIcon).fixedSize().help("What the agent may do without asking")
+          .accessibilityLabel("Access, \(model.mode.title)")
+          .popover(isPresented: draft.popover("composer.mode")) {
+            VStack(alignment: .leading) {
+              Picker("Access", selection: $model.mode) {
+                ForEach(RuntimeMode.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
+              }.pickerStyle(.radioGroup)
+              Divider()
+              Picker("Follow-up", selection: $draft.queue) { Text("Steer").tag(false); Text("Queue").tag(true) }
+                .pickerStyle(.segmented)
+            }.frame(width: 220).padding()
+          }
+        Toggle("Plan", systemImage: "list.clipboard", isOn: $model.isPlanning)
+          .help("Plan first, without changing files").fixedSize()
+        Spacer(minLength: 0)
+        ModelButton(draft: draft)
+        sendButton
+      }.padding(.horizontal, 8).padding(.bottom, 8)
     }
-    .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    .toggleStyle(ComposerToggleStyle()).buttonStyle(ComposerButtonStyle())
+    .glassEffect(isTargeted ? .regular.tint(.accentColor.opacity(0.15)) : .regular, in: .rect(cornerRadius: 20))
+    .onDrop(of: [.fileURL, .png, .tiff, Self.threadType], isTargeted: $isTargeted, perform: drop)
+    .popover(isPresented: draft.popover("composer.effort")) {
+      VStack(alignment: .leading) { Options(draft: draft) }.toggleStyle(.switch).padding().frame(width: 260)
+    }
+    .onChange(of: model.destination, initial: true) { _, _ in draft.appear(model) }
+    .onChange(of: model.contexts) { _, _ in draft.anchor(model) }
+    .onChange(of: model.draft) { _, _ in draft.save(model) }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in draft.save(model, immediate: true) }
+    .task(id: model.server?.connection.map(ObjectIdentifier.init)) { await follow() }
+    .task(id: model.folder) { await findBranch() }
+    .background { SentMessages(draft: draft) }
+  }
+
+  private func follow() async {
+    guard let connection = model.server?.connection else { return }
+    do {
+      let config = try await connection.call("server.getConfig")
+      try Task.checkCancellation()
+      draft.config = config
+      guard let thread = model.openThread else { return }
+      try await connection.stream("orchestration.subscribePromptSuggestion", ["threadId": JSON(thread.id.id)]) { items in
+        guard let last = items.last else { return }
+        draft.suggestion = last["text"]?.string
+      }
+    } catch { draft.suggestion = nil }
+  }
+
+  /// The branch a new worktree starts from when none is chosen.
+  private func findBranch() async {
+    guard model.composingNew, let folder = model.folder, let connection = model.server?.connection else { return }
+    let reply = try? await connection.call("vcs.listRefs", ["cwd": JSON(folder)])
+    guard model.folder == folder else { return }
+    draft.refs = reply?["refs"]?.array ?? []
+    draft.currentBranch = draft.refs.first { $0["current"] == true }?["name"]?.string
+  }
+
+  private func attach() {
+    guard !AppModel.isStudio, let window = NSApp.keyWindow else { return }
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = true
+    panel.canChooseDirectories = model.server?.isThisMac == true
+    panel.beginSheetModal(for: window) { result in
+      guard result == .OK, model.composerKey == draft.key else { return }
+      for url in panel.urls { draft.attach(url, model: model) }
+    }
+  }
+
+  /// Files and pictures dropped beside the text, or a thread dragged from the sidebar.
+  private func drop(_ providers: [NSItemProvider]) -> Bool {
+    guard model.server != nil, !draft.sending else { return false }
+    if providers.contains(where: { $0.hasItemConformingToTypeIdentifier(Self.threadType.identifier) }) {
+      guard let ref = model.dragged, ref != model.selectedThread?.ref,
+        let environment = model.server(ref.server)?.environmentId,
+        let thread = model.server(ref.server)?.shell.threads[ref.id] else { return false }
+      let context = DraftContext.thread(ref.id, title: thread.title, environment: environment)
+      draft.offsets[context.id] = draft.cursor
+      model.attach(context)
+      return true
+    }
+    for provider in providers {
+      if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+          Task { @MainActor in
+            if let url, model.composerKey == draft.key { draft.attach(url, model: model) }
+          }
+        }
+      } else if let type = [UTType.png, .tiff].first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) {
+        _ = provider.loadDataRepresentation(for: type) { data, _ in
+          Task { @MainActor in
+            guard let data, model.composerKey == draft.key else { return }
+            draft.attach(FileInfo.temporary("Dropped image.\(type.preferredFilenameExtension ?? "png")"), data: data, model: model)
+          }
+        }
+      }
+    }
+    return true
   }
 
   private var prompt: String {
-    if case .newThread = model.destination { return "Describe a task" }
+    if draft.editing != nil { return "Change the queued message" }
+    if model.server?.status != .online { return model.server == nil ? "Choose a machine or project" : "Offline — your draft stays here" }
+    if model.composingNew { return "Describe a task" }
+    if !isRunning, model.contexts.isEmpty, draft.files.isEmpty, let suggestion = draft.suggestion { return suggestion }
     return isRunning ? "Add to what it’s doing" : "Ask for follow-up changes"
   }
 
-  private var modeMenu: some View {
-    Menu {
-      Picker("Permissions", selection: Binding(get: { model.mode }, set: { model.mode = $0 })) {
-        ForEach(RuntimeMode.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
+  private var sendButton: some View {
+    let saves = draft.editing != nil
+    let stops = !saves && isRunning && draft.isBlank(model)
+    let label = stops ? "Stop" : saves ? "Save" : isRunning ? (draft.queue ? "Queue" : "Steer") : "Send"
+    return Button {
+      if stops { model.stop() } else { Task { await draft.send(model) } }
+    } label: {
+      if draft.sending { ProgressView().controlSize(.mini).frame(width: 18, height: 18) }
+      else {
+        Image(systemName: stops ? "stop.fill" : saves ? "checkmark" : isRunning && draft.queue ? "clock" : "arrow.up")
+          .font(.system(size: 13, weight: .bold)).frame(width: 18, height: 18)
       }
-      .pickerStyle(.inline)
-    } label: {
-      Label(model.mode.title, systemImage: model.mode.symbol).labelStyle(.titleAndIcon)
-    }
-    .fixedSize().help("What the agent may do without asking")
-  }
-
-  @ViewBuilder private var sendButton: some View {
-    let stops = isRunning && !model.canSend
-    Button {
-      if stops { model.stop() } else { Task { await model.send() } }
-    } label: {
-      Image(systemName: stops ? "stop.fill" : "arrow.up").font(.system(size: 13, weight: .bold)).frame(width: 18, height: 18)
     }
     .buttonStyle(.glassProminent).buttonBorderShape(.circle)
-    .disabled(!stops && !model.canSend)
-    .help(stops ? "Stop" : "Send")
-    .accessibilityLabel(stops ? "Stop" : "Send")
+    .disabled(!stops && !draft.canSend(model)).help(label).accessibilityLabel(label)
     .contextMenu {
-      if isRunning, model.canSend { Button("Send When Done") { Task { await model.send(.queue) } } }
-    }
-    .padding(.leading, 6)
+      if (model.composingNew || isRunning) && !saves {
+        Button(model.composingNew ? "Start in Background" : draft.queue ? "Steer" : "Queue") {
+          Task { await draft.send(model, alternate: true) }
+        }.disabled(!draft.canSend(model))
+      }
+      if isRunning { Button("Stop") { model.stop() } }
+    }.padding(.leading, 6)
+  }
+}
+
+/// Apart from the box, so a streaming answer does not draw the box again.
+private struct SentMessages: View {
+  @Environment(AppModel.self) private var model
+  let draft: Draft
+
+  var body: some View {
+    Color.clear.task(id: model.openThread?.detail.entries.last(where: Draft.isLinked)?.id) { await draft.remember(model) }
+  }
+}
+
+/// The prompts that were put away, newest first.
+private struct StashList: View {
+  @Environment(AppModel.self) private var model
+  let draft: Draft
+
+  var body: some View {
+    // Reading the count makes a removal draw the list again.
+    let _ = draft.stashChanges
+    ScrollView {
+      VStack(alignment: .leading, spacing: 4) {
+        ForEach(Array(draft.stashes.enumerated()), id: \.offset) { index, value in
+          let title = title(value)
+          HStack {
+            Button { draft.stash(model, index: index) } label: {
+              Text(title).lineLimit(2).multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+            }
+            Button("Delete \(title)", systemImage: "trash") { draft.discardStash(index) }.labelStyle(.iconOnly).help("Delete")
+          }
+        }
+      }.padding(12).buttonStyle(.borderless)
+    }.frame(width: 320, height: min(CGFloat(draft.stashes.count) * 38 + 24, 260))
+  }
+
+  private func title(_ value: JSON) -> String {
+    let text = Message.readable(value["text"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if !text.isEmpty { return String(text.prefix(200)) }
+    return value["files"]?.array?.first?["name"]?.string ?? value["contexts"]?.array?.first?["label"]?.string ?? "Empty prompt"
   }
 }
 
@@ -120,53 +272,3 @@ extension RuntimeMode {
   }
 }
 
-private struct ModelMenu: View {
-  @Environment(AppModel.self) private var model
-
-  var body: some View {
-    let choice = model.choice
-    let current = model.server?.agent(choice?.agentId)?.models.first { $0.id == choice?.model }
-    Menu {
-      ForEach((model.server?.agents ?? []).filter { $0.isReady && !$0.models.isEmpty }) { agent in
-        Section(agent.name) {
-          Picker(agent.name, selection: Binding(get: { choice.map { [$0.agentId, $0.model] } }, set: select)) {
-            ForEach(agent.models) { Text($0.name).tag(Optional([agent.id, $0.id])) }
-          }
-          .pickerStyle(.inline).labelsHidden()
-        }
-      }
-    } label: {
-      Text(current?.name ?? choice?.model ?? "Model")
-    }
-    .fixedSize().help("Model")
-    if let choice, let options = current?.options.filter({ !$0.choices.isEmpty }), !options.isEmpty {
-      Menu {
-        ForEach(options) { option in
-          Picker(option.label, selection: Binding(get: { value(option, choice) }, set: { set(option, $0, choice) })) {
-            ForEach(option.choices) { Text($0.label).tag($0.id) }
-          }
-          .pickerStyle(.inline)
-        }
-      } label: {
-        let shown = options.first(where: \.isReasoning) ?? options[0]
-        Text(shown.choices.first { $0.id == value(shown, choice) }?.label ?? shown.label).foregroundStyle(.secondary)
-      }
-      .fixedSize().help("Model options")
-    }
-  }
-
-  private func select(_ pair: [String]?) {
-    guard let pair, [model.choice?.agentId, model.choice?.model] != pair else { return }
-    model.choice = ModelChoice(agentId: pair[0], model: pair[1])
-  }
-
-  private func value(_ option: Agent.Option, _ choice: ModelChoice) -> String {
-    choice.options[option.id]?.string ?? option.choices.first(where: \.isDefault)?.id ?? ""
-  }
-
-  private func set(_ option: Agent.Option, _ value: String, _ choice: ModelChoice) {
-    var next = choice
-    next.options[option.id] = .string(value)
-    model.choice = next
-  }
-}
