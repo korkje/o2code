@@ -117,7 +117,7 @@ struct ScriptEditor: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 3) {
-        Text(isEditing ? "Edit Project Script" : "Add Project Script").font(.title3.weight(.semibold))
+        Text(isEditing ? "Edit Project Script" : "Add Project Script").font(.headline)
         Text("Scripts are commands of this project that run in the thread’s terminal.").foregroundStyle(.secondary)
       }
       .padding([.horizontal, .top], 20).padding(.bottom, 4)

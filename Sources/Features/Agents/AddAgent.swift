@@ -79,7 +79,7 @@ struct AddAgentSheet: View {
     let managed = store.locked("providerInstances", on: server)
     SheetForm(
       title: "Add Agent", action: "Add", canSave: draft.instance() != nil && problem == nil && managed == nil,
-      problem: managed.map { "Managed by \($0)." } ?? problem, save: save
+      problem: managed.map { "Managed by \($0)." } ?? problem, height: draft.choice == .registry ? 420 : 320, save: save
     ) {
       Section {
         Picker("Agent", selection: Binding(get: { draft.choice }, set: { if let new = $0 { draft.choose(new, taken: taken) } })) {

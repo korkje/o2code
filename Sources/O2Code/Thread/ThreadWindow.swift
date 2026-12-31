@@ -20,7 +20,7 @@ final class ThreadWindow: NSObject, NSWindowDelegate {
 
   private init(_ ref: Ref, _ model: AppModel) {
     self.ref = ref
-    window = AppModel.isStudio ? OffscreenWindow() : NSWindow()
+    window = AppModel.isStudio && !Studio.isSeen ? OffscreenWindow() : NSWindow()
     super.init()
     let host = NSHostingController(rootView: ThreadWindowView(ref: ref).environment(model))
     host.sceneBridgingOptions = [.toolbars, .title]
@@ -29,7 +29,7 @@ final class ThreadWindow: NSObject, NSWindowDelegate {
     window.contentViewController = host
     window.toolbarStyle = .unified
     window.isReleasedWhenClosed = false
-    window.collectionBehavior = AppModel.isStudio ? [.transient, .ignoresCycle, .fullScreenNone] : .fullScreenPrimary
+    window.collectionBehavior = AppModel.isStudio && !Studio.isSeen ? [.transient, .ignoresCycle, .fullScreenNone] : .fullScreenPrimary
     window.setContentSize(NSSize(width: 560, height: 720))
     window.delegate = self
     // Beside the ones that are open already, not on top of them.

@@ -152,6 +152,8 @@ struct Pending: Identifiable {
   let title: String
   let change: Change
   var note: String?
+  /// Closing throws work away. Merging is what a pull request is for.
+  var isLoss: Bool { if case .action("close", _) = change { true } else { false } }
 }
 
 /// Work handed to an agent.

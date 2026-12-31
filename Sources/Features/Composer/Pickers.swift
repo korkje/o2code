@@ -67,15 +67,17 @@ struct StartOptions: View {
     HStack(spacing: 2) {
       Button(model.server?.name ?? "Machine", systemImage: "desktopcomputer") { draft.popup = "composer.host" }
         .popover(isPresented: draft.popover("composer.host")) {
-          VStack(alignment: .leading) {
+          let isScratch = model.project(model.composerProject)?.title == "No project"
+          VStack(alignment: .leading, spacing: 8) {
             ForEach(model.servers) { server in
-              Button(server.name) { draft.chooseMachine(server, scratch: false, model: model) }.disabled(server.status != .online)
+              choice(server.name, isChosen: server.id == model.server?.id) { draft.chooseMachine(server, scratch: isScratch, model: model) }
+                .disabled(server.status != .online)
             }
             Divider()
-            Button("No Project") {
+            choice("No Project", isChosen: isScratch) {
               if let server = model.server ?? model.servers.first { draft.chooseMachine(server, scratch: true, model: model) }
             }
-          }.buttonStyle(.link).padding().frame(width: 200)
+          }.buttonStyle(.borderless).padding().frame(width: 220)
         }
       if model.project(model.composerProject)?.title != "No project" {
         Button(draft.worktree == nil ? model.inNewWorktree ? "New Worktree" : "Local" : "Worktree",
@@ -88,6 +90,14 @@ struct StartOptions: View {
       }
       Spacer(minLength: 0)
     }.lineLimit(1).font(.callout).padding(.horizontal, 8)
+  }
+
+  private func choice(_ title: String, isChosen: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Label { Text(title) } icon: { Image(systemName: "checkmark").opacity(isChosen ? 1 : 0) }
+        .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+    }
+    .foregroundStyle(.primary).accessibilityAddTraits(isChosen ? .isSelected : [])
   }
 }
 
@@ -190,22 +200,29 @@ struct ModelButton: View {
 struct Options: View {
   @Environment(AppModel.self) private var model
   let draft: Draft
+  /// Every choice at once, where there is room, instead of a menu to open first.
+  var isOpen = false
 
   var body: some View {
     let options = model.picked?.options ?? []
     if options.isEmpty { Text("This model has no options.").foregroundStyle(.secondary) }
     ForEach(options) { option in
-      if option.choices.isEmpty {
+      if isOpen, !option.choices.isEmpty { picker(option).pickerStyle(.radioGroup) }
+      else if option.choices.isEmpty {
         Toggle(option.label, isOn: Binding(get: { model.choice?.options[option.id]?.bool ?? false },
           set: { model.setOption(option.id, .bool($0)) }))
       } else {
-        Picker(option.label, selection: Binding(get: { model.value(option) }, set: { value in
-          model.setOption(option.id, value.isEmpty ? nil : JSON(value))
-        })) {
-          if !option.choices.contains(where: \.isDefault) { Text("Default").tag("") }
-          ForEach(draft.choices(option, model)) { Text($0.label).tag($0.id) }
-        }
+        picker(option)
       }
+    }
+  }
+
+  private func picker(_ option: Agent.Option) -> some View {
+    Picker(option.label, selection: Binding(get: { model.value(option) }, set: { value in
+      model.setOption(option.id, value.isEmpty ? nil : JSON(value))
+    })) {
+      if !option.choices.contains(where: \.isDefault) { Text("Default").tag("") }
+      ForEach(draft.choices(option, model)) { Text($0.label).tag($0.id) }
     }
   }
 }

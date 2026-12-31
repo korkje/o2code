@@ -20,6 +20,17 @@ package enum Column {
   }
 }
 
+/// A colour that says something, such as green for passed. On a selected row, which is a strong colour
+/// itself, it gives way to the colour of the text there.
+package struct SignalColor: ShapeStyle {
+  let color: Color
+  package init(_ color: Color) { self.color = color }
+
+  package func resolve(in environment: EnvironmentValues) -> AnyShapeStyle {
+    environment.backgroundProminence == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(color)
+  }
+}
+
 /// Added and removed lines.
 package struct Counts: View {
   let added: Int
@@ -32,8 +43,8 @@ package struct Counts: View {
 
   package var body: some View {
     HStack(spacing: 5) {
-      Text("+\(added)").foregroundStyle(.green)
-      Text("−\(removed)").foregroundStyle(.red)
+      Text("+\(added)").foregroundStyle(SignalColor(.green))
+      Text("−\(removed)").foregroundStyle(SignalColor(.red))
     }
     .font(.callout).monospacedDigit()
   }

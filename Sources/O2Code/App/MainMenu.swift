@@ -110,7 +110,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         find("Find Next", .nextMatch, "g"),
         find("Find Previous", .previousMatch, "g", [.command, .shift]),
       ] + separated(own(.edit))),
-      menu("View", [item("Toggle Sidebar", #selector(NSSplitViewController.toggleSidebar), "b")] + own(.view) + [
+      menu("View", own(.view) + [
         .separator(),
         item("Enter Full Screen", #selector(NSWindow.toggleFullScreen), "f", [.command, .control]),
       ]),

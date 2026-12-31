@@ -38,6 +38,8 @@ struct TabLayout: Codable, Equatable {
     didSet { if let key { UserDefaults.standard.set(try? JSONEncoder().encode(panels), forKey: key) } }
   }
   var closing: [String: Set<String>] = [:]
+  /// When the thread in the window came forward.
+  @ObservationIgnored var arrived = ContinuousClock.now - .seconds(60)
   @ObservationIgnored private let key: String?
 
   init(key: String? = nil) {
@@ -88,7 +90,9 @@ struct TabLayout: Codable, Equatable {
   var loaded = false
   var problem: String?
   var retry = 0
+  /// Goes up when the keyboard should go to the terminal in front.
   var focus = 0
+  @ObservationIgnored private let made = ContinuousClock.now
   /// Which thread this is, across servers.
   @ObservationIgnored var thread = ""
   /// The tab on the right this is, or nil for the drawer.
@@ -184,6 +188,8 @@ struct TabLayout: Codable, Equatable {
     }
     if groups.isEmpty { add() }
     if listed[preferred] != nil && all.contains(where: { $0.id == preferred }) { select(preferred) }
+    // A terminal that was open already when the thread came forward leaves the keyboard to the message box, as in T3.
+    if abs((made - placement.arrived) / .milliseconds(1)) < 300 { focus = 0 }
     loaded = true
     hold()
   }

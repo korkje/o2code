@@ -12,7 +12,7 @@ struct ThreadView: View {
     GeometryReader { outer in
       let reserve = Column.reserve(for: outer.size.width, showsDetails: model.showsDetails)
       GeometryReader { inner in
-        TranscriptView(thread: thread, insets: inner.safeAreaInsets, reserve: reserve, find: find, map: map)
+        TranscriptView(thread: thread, insets: insets(inner.safeAreaInsets, belowFind: find.isShown && reserve == 0), reserve: reserve, find: find, map: map)
           .ignoresSafeArea(edges: .vertical)
       }
       .safeAreaInset(edge: .bottom, spacing: 0) { bottom.padding(.trailing, reserve).background { fade } }
@@ -44,6 +44,13 @@ struct ThreadView: View {
         "The conversation goes back to before this message, and its text returns to the message box."
           + (model.canRestoreFiles(thread, to: entry) ? " Restoring the files also undoes edits you made yourself." : " Files stay as they are."))
     }
+  }
+
+  /// Where the find bar lies over the text, there is room above the first message to scroll it clear.
+  private func insets(_ safe: EdgeInsets, belowFind: Bool) -> EdgeInsets {
+    var insets = safe
+    if belowFind { insets.top += 50 }
+    return insets
   }
 
   /// Text fades out behind the composer instead of showing below it.

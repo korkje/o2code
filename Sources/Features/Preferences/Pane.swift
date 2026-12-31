@@ -82,7 +82,7 @@ struct Pane<Content: View>: View {
       VStack(alignment: .leading, spacing: 0) {
         if !offline.isEmpty {
           Label("Offline: \(offline.map(\.name).joined(separator: ", ")). Its settings stay as they are until it’s back.", systemImage: "wifi.slash")
-            .foregroundStyle(.secondary).padding(.horizontal, 20)
+            .foregroundStyle(.secondary).padding(.horizontal, 20).padding(.top, 8).frame(maxWidth: .infinity)
         }
         content(servers)
       }

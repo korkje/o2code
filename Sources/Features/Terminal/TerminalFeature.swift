@@ -143,6 +143,7 @@ private struct DrawerMemory: View {
           // A request belongs to the thread it was made in.
           if seen != nil { model.requestedTerminal = nil }
           seen = thread
+          Placement.shared.arrived = .now
           model.showsTerminal = open.contains(thread)
         } else {
           if shown.open { open.insert(thread) } else { open.remove(thread) }

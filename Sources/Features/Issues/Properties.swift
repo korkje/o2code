@@ -37,7 +37,7 @@ struct ChooseSheet: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text(kind.rawValue).font(.title2.bold())
+      Text(kind.rawValue).font(.headline)
       Text(Keys.display(issue.displayKey, scope: issue.ref.scope)).foregroundStyle(.secondary)
       CandidatePicker(
         kind: kind, ref: issue.ref, server: issue.server,

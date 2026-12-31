@@ -387,6 +387,8 @@ struct ListPage: View {
         Button("Done") { options = false }.keyboardShortcut(.defaultAction)
       }
     }.padding(20).frame(width: 340)
+    // Otherwise it opens with the caret in the name of a view to save.
+    .onAppear { DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) } }
   }
 
   /// The labels and people there are to choose from, read per repository and team.
@@ -491,7 +493,7 @@ struct StateLabel: View {
   let state: IssueState
   var body: some View {
     HStack(spacing: 4) {
-      Image(systemName: state.symbol).foregroundStyle(state.isOpen ? .green : state.isDropped ? .gray : .purple)
+      Image(systemName: state.symbol).foregroundStyle(SignalColor(state.isOpen ? .green : state.isDropped ? .gray : .purple))
       Text(state.title)
     }
     .accessibilityElement(children: .combine)

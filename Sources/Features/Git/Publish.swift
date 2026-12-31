@@ -99,7 +99,7 @@ struct PublishSheet: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 3) {
-        Text("Publish Repository").font(.title3.weight(.semibold))
+        Text("Publish Repository").font(.headline)
         Text("Pick where to host it, then point us at a repo to push to.").foregroundStyle(.secondary)
       }
       .padding([.horizontal, .top], 20).padding(.bottom, 4)

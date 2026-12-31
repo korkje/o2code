@@ -39,7 +39,7 @@ struct EditorSheet: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Text(editor.id).font(.title2.bold())
+      Text(editor.id).font(.headline)
       Text("\(review.ref.repository) \(review.ref.label)").foregroundStyle(.secondary)
       if choosing { picker }
       else {

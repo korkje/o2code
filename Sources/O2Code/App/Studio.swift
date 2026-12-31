@@ -9,6 +9,9 @@ import T3Kit
 struct Studio {
   let steps: [String]
   let store: SessionStore
+  /// With `O2_SEEN=1` the run is a real one: in front, on the screen, with its menus, sheets and
+  /// keyboard. Only for when the person has said that they are away from the Mac.
+  static let isSeen = ProcessInfo.processInfo.environment["O2_SEEN"] == "1"
 
   static func fromEnvironment() -> Studio? {
     let environment = ProcessInfo.processInfo.environment
@@ -18,8 +21,14 @@ struct Studio {
   }
 
   func run(window: NSWindow, model: AppModel) {
-    window.setFrameOrigin(OffscreenWindow.place)
-    window.orderBack(nil)
+    if Self.isSeen {
+      window.center()
+      window.makeKeyAndOrderFront(nil)
+      NSApp.activate(ignoringOtherApps: true)
+    } else {
+      window.setFrameOrigin(OffscreenWindow.place)
+      window.orderBack(nil)
+    }
     // An exception while the menu is made leaves the app running without one.
     if NSApp.mainMenu?.items.isEmpty != false { print("THE MENU BAR IS EMPTY") }
     Task {
@@ -113,6 +122,8 @@ struct Studio {
       print("find", ThreadFind.front.map { "\($0.index + 1) of \($0.matches.count)" } ?? "no thread")
     case "find-step": ThreadFind.front?.step(Int(value) ?? 1)
     case "transcript": window.contentView?.first(TranscriptTextView.self)?.studio(value)
+    // In a seen run, through the app's queue as from a real mouse and keyboard, to whatever is on top.
+    case "press", "right-press", "press-key", "drag-to", "point", "screen", "windows": await Seen.perform(name, value, window)
     case "click", "cmd-click", "shift-click", "double-click", "hover":
       let numbers = value.split(separator: "x").compactMap { Double($0) }
       let point = NSPoint(x: numbers[0], y: window.frame.height - numbers[1])
@@ -307,7 +318,8 @@ struct Studio {
     case "remove": if let server = model.servers.last { model.remove(server) }
     case "add-project": await model.addProject(at: URL(filePath: value))
     case "stream": await Self.measureStream(model, seconds: Double(value) ?? 5)
-    case "quit": NSApp.terminate(nil)
+    // AppKit won't quit while a sheet is open.
+    case "quit": if Self.isSeen { exit(0) } else { NSApp.terminate(nil) }
     default:
       if let step = Extensions.app.studioSteps[name] { await step(value, window, model) } else { print("unknown step \(name)") }
     }

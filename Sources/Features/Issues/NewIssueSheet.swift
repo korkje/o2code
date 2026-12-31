@@ -64,7 +64,7 @@ struct NewIssueSheet: View {
   }
 
   @ViewBuilder private var compose: some View {
-    Text("New Issue").font(.title2.bold())
+    Text("New Issue").font(.headline)
     if list.loading && places.isEmpty {
       ProgressView("Loading repositories…").frame(maxWidth: .infinity, minHeight: 120)
     } else if let place {
@@ -83,7 +83,7 @@ struct NewIssueSheet: View {
   }
 
   @ViewBuilder private func picker(_ kind: IssueModel.Choosing, _ place: Place) -> some View {
-    Text(kind.rawValue).font(.title2.bold())
+    Text(kind.rawValue).font(.headline)
     Text(place.title).foregroundStyle(.secondary)
     // Nothing is on a new issue yet, so what the draft holds counts as picked.
     CandidatePicker(

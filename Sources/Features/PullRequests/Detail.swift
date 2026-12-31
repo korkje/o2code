@@ -342,7 +342,7 @@ struct Detail: View {
     }
     .confirmationDialog(review.pending?.title ?? "", isPresented: Binding(get: { review.pending != nil }, set: { if !$0 { review.pending = nil } }),
                         titleVisibility: .visible, presenting: review.pending) { item in
-      Button(item.title, role: .destructive) { review.perform(item.change) }
+      Button(item.title, role: item.isLoss ? .destructive : nil) { review.perform(item.change) }
     } message: { item in
       Text("\(review.ref.repository) \(review.ref.label) · \(data.text("headBranch")) → \(data.text("baseBranch"))"
         + (item.note.map { "\n" + $0 } ?? ""))

@@ -455,12 +455,12 @@ struct StatusMark: View {
   var body: some View {
     Group {
       switch state {
-      case "approved": Image(systemName: "person.crop.circle.badge.checkmark").foregroundStyle(.green)
+      case "approved": Image(systemName: "person.crop.circle.badge.checkmark").foregroundStyle(SignalColor(.green))
       case "review-required": Image(systemName: "person.crop.circle.badge.clock")
-      case "changes-requested": Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(.orange)
-      case "pending", "action-required": Image(systemName: "clock").foregroundStyle(.orange)
-      case "passing", "success": Image(systemName: "checkmark.circle").foregroundStyle(.green)
-      case "failure", "failing": Image(systemName: "xmark.circle").foregroundStyle(.red)
+      case "changes-requested": Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(SignalColor(.orange))
+      case "pending", "action-required": Image(systemName: "clock").foregroundStyle(SignalColor(.orange))
+      case "passing", "success": Image(systemName: "checkmark.circle").foregroundStyle(SignalColor(.green))
+      case "failure", "failing": Image(systemName: "xmark.circle").foregroundStyle(SignalColor(.red))
       case "": EmptyView()
       default: Image(systemName: "minus.circle").foregroundStyle(.secondary)
       }

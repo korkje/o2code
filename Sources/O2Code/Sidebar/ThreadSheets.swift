@@ -23,13 +23,13 @@ struct MoveToProjectSheet: View {
         Text("Move Thread to Project").font(.headline)
         Text("The conversation stays with the thread. Files stay in their current folder.").font(.callout).foregroundStyle(.secondary)
         if let folder = thread?.worktree ?? current?.path {
-          Text("Current folder: \(folder)").font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(folder)
+          Text("Current folder: \((folder as NSString).abbreviatingWithTildeInPath)").font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(folder)
         }
       }
       SearchField("Search Projects", text: $search)
       List(selection: $choice) {
         ForEach(projects) { project in
-          row(project.title, project.path) { ProjectBadge(picture: model.picture(of: project)) }.tag(Relocation.Target.project(project.id))
+          row(project.title, (project.path as NSString).abbreviatingWithTildeInPath) { ProjectBadge(picture: model.picture(of: project)) }.tag(Relocation.Target.project(project.id))
         }
         if search.isEmpty, current?.isScratch != true {
           row("No project", "An empty folder") { ProjectBadge(picture: .icon(.noProject)) }.tag(Relocation.Target.scratch)

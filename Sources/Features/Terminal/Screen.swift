@@ -18,7 +18,7 @@ struct Surface: NSViewRepresentable {
   func updateNSView(_ host: Viewport, context: Context) {
     let view = screen
     view.theme(dark: scheme == .dark)
-    if let focus, view.focus != focus {
+    if let focus, focus > 0, view.focus != focus {
       view.focus = focus
       DispatchQueue.main.async { [weak view] in
         guard let view, view.session?.tabs?.selected == view.session?.id else { return }
@@ -108,7 +108,7 @@ final class Screen: TerminalView {
     super.viewDidMoveToWindow()
     guard window != nil else { return }
     Task { [weak self] in
-      guard let self, let session, session.tabs?.selected == session.id else { return }
+      guard let self, let session, let tabs = session.tabs, tabs.selected == session.id, tabs.focus > 0 else { return }
       window?.makeFirstResponder(self)
     }
   }

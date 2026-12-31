@@ -42,6 +42,7 @@ enum BuiltIn: FeatureModule {
   ]
 
   private static let view = [
+    AppCommand("sidebar.toggle", "Toggle Sidebar", symbol: "sidebar.leading", menu: .view, shortcut: .init("b")) { _ in NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar), to: nil, from: nil) },
     AppCommand("threadPanel.toggle", title: { $0.detailsAreOpen ? "Hide Details" : "Show Details" }, symbol: "list.bullet.rectangle", menu: .view, shortcut: .init("b", [.command, .shift])) { $0.detailsAreOpen.toggle() },
     AppCommand("terminal.toggle", title: { $0.showsTerminal ? "Hide Terminal" : "Show Terminal" }, symbol: "terminal", menu: .view, shortcut: .init("j")) { $0.showsTerminal.toggle() },
     AppCommand("rightPanel.toggle", title: { $0.showsInspector ? "Hide Inspector" : "Show Inspector" }, symbol: "sidebar.right", menu: .view, shortcut: .init("b", [.command, .option])) { $0.showsInspector.toggle() },

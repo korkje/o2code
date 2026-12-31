@@ -32,6 +32,8 @@ Others' unfinished code never breaks your build this way. A plain `swift build` 
 
 Sheets, alerts, popovers and menus are never opened in a test run, because macOS would put them on the person's screen (`Sources/O2Code/App/Unseen.swift`). `shot-top:<file>` draws the sheet or popover on top; AppKit menus print their items. Never get around this, and never order in a window, panel or completion list of your own in a test: to look at one, draw its content view.
 
+Only when the person has said that they are away from the Mac: `O2_SEEN=1` makes the same run a real one, in front and with its menus, sheets and full screen. `press:200x300`, `right-press:`, `press-key:cmd+40`, `drag-to:` and `point:` are its mouse and keyboard, `screen:<file>` takes a picture of all of the app's windows, and `windows:<label>` prints them and where the keyboard is. See `Sources/O2Code/App/Seen.swift`.
+
 ## Never
 
 - Bring an app to the front, switch Spaces, move the pointer, or use `open`, `osascript`, `screencapture` or Simulator. The person is working on this Mac. `studio` is the way to look.

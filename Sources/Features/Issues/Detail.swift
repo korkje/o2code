@@ -234,6 +234,9 @@ struct Writing: View {
 
   var body: some View {
     TextEditor(text: $text).font(.body).scrollContentBackground(.hidden).padding(6)
+      .overlay(alignment: .topLeading) {
+        if text.isEmpty { Text(label).foregroundStyle(.placeholder).padding(.horizontal, 11).padding(.vertical, 6).allowsHitTesting(false).accessibilityHidden(true) }
+      }
       .background(.background, in: .rect(cornerRadius: 6))
       .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
       .frame(minHeight: height, maxHeight: max(height, 260))

@@ -47,7 +47,7 @@ struct PricesSheet: View {
     let pending = changes.filter { $0.patch != nil }
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 6) {
-        Text("Custom model prices").font(.title2.weight(.semibold))
+        Text("Custom Model Prices").font(.headline)
         Text("Prices and mappings apply to all past and future usage on the machines you select.").foregroundStyle(.secondary)
         HStack {
           if model.servers.count > 1 { applyMenu }
@@ -63,13 +63,13 @@ struct PricesSheet: View {
             Text(all.compactMap { t in t.unavailable.map { "\(t.label): \($0)" } }.joined(separator: "\n")).foregroundStyle(.secondary)
           }
           Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 6) {
-            GridRow {
+            if !rows.isEmpty { GridRow {
               Text("Model ID")
               Text("Map to")
               ForEach(PriceField.allCases, id: \.self) { Text($0.label).frame(width: 82, alignment: .leading) }
               Color.clear.frame(width: 20, height: 1)
             }
-            .font(.callout).foregroundStyle(.secondary)
+            .font(.callout).foregroundStyle(.secondary) }
             ForEach(rows) { draft in
               row(draft, targets)
               if let error = errors[draft.id], !error.incomplete || !draft.isNew {

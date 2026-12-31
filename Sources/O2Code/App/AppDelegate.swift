@@ -11,12 +11,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationWillFinishLaunching(_ notification: Notification) {
     if studio != nil {
-      Unseen.start()
+      if !Studio.isSeen { Unseen.start() }
       // AppKit catches exceptions and goes on with things half done. A test run should end instead.
       UserDefaults.standard.register(defaults: ["NSApplicationCrashOnExceptions": true])
     }
     // Under test the app has no Dock icon and never comes to the front.
-    NSApp.setActivationPolicy(studio == nil ? .regular : .accessory)
+    NSApp.setActivationPolicy(studio == nil || Studio.isSeen ? .regular : .accessory)
     Features.start()
     menu.make()
     NSApp.mainMenu = menu.bar
@@ -27,12 +27,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     host.sceneBridgingOptions = [.toolbars, .title]
     host.sizingOptions = .minSize
 
-    window = studio == nil ? NSWindow() : OffscreenWindow()
+    window = studio == nil || Studio.isSeen ? NSWindow() : OffscreenWindow()
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
     window.contentViewController = host
     window.toolbarStyle = .unified
     // Mission Control would bring a test window into view, so it leaves that kind out.
-    window.collectionBehavior = studio == nil ? .fullScreenPrimary : [.transient, .ignoresCycle, .fullScreenNone]
+    window.collectionBehavior = studio == nil || Studio.isSeen ? .fullScreenPrimary : [.transient, .ignoresCycle, .fullScreenNone]
     window.isReleasedWhenClosed = false
     window.title = "O2 Code"
     window.setContentSize(NSSize(width: 1280, height: 820))

@@ -22,7 +22,7 @@ struct CommitSheet: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 3) {
-        Text("Commit Changes").font(.title3.weight(.semibold))
+        Text("Commit Changes").font(.headline)
         Text("Review and confirm your commit. Leave the message blank to auto-generate one.")
           .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
@@ -82,7 +82,7 @@ struct CommitSheet: View {
                 Spacer()
                 if excluded.contains(file.path) {
                   Text("Excluded").foregroundStyle(.secondary)
-                } else {
+                } else if file.added + file.removed > 0 {
                   Counts(added: file.added, removed: file.removed)
                 }
               }
@@ -97,7 +97,8 @@ struct CommitSheet: View {
           }
           .toggleStyle(.checkbox).disabled(repo.files.isEmpty)
           Spacer()
-          Counts(added: chosen.reduce(0) { $0 + $1.added }, removed: chosen.reduce(0) { $0 + $1.removed })
+          let (added, removed) = (chosen.reduce(0) { $0 + $1.added }, chosen.reduce(0) { $0 + $1.removed })
+          if added + removed > 0 { Counts(added: added, removed: removed) }
         }
       }
       Section("Commit message (optional)") {
@@ -198,7 +199,7 @@ struct OutputSheet: View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         if activity.progress != nil { ProgressView().controlSize(.small) }
-        Text(title).font(.title3.weight(.semibold))
+        Text(title).font(.headline)
       }
       .padding(16)
       Divider()
