@@ -135,6 +135,9 @@ import T3Kit
     }
   }
 
+  /// The shortcuts of the commands now, by id. The menu bar decides them, from T3's own settings.
+  package var shortcuts: [String: AppCommand.Shortcut] = [:]
+
   // MARK: Navigation
 
   private func destinationChanged() {
@@ -198,10 +201,19 @@ import T3Kit
   }
 
   package func close(_ panel: Panel) {
-    guard let index = panels.open.firstIndex(where: { $0.id == panel.id }) else { return }
+    guard let destination, let index = panels.open.firstIndex(where: { $0.id == panel.id }) else { return }
     panels.open.remove(at: index)
+    closedPanels = closedPanels.suffix(19) + [(destination, panel)]
     if panels.selectedId == panel.id { panels.selectedId = panels.open[safe: max(index - 1, 0)]?.id }
     if panels.open.isEmpty { showsInspector = false }
+  }
+
+  /// Tabs closed on the right, last closed last, to open again.
+  private var closedPanels: [(place: Destination, panel: Panel)] = []
+  package var canReopenPanel: Bool { closedPanels.contains { $0.place == destination } }
+  package func reopenPanel() {
+    guard let index = closedPanels.lastIndex(where: { $0.place == destination }) else { return }
+    show(closedPanels.remove(at: index).panel)
   }
 
   // MARK: The open thread's folder

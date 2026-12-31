@@ -43,6 +43,8 @@ extension Project {
   package private(set) var editors: [String] = []
   /// The settings the server keeps, by T3's names. Values it leaves out are the defaults.
   package private(set) var settings: JSON = [:]
+  /// The shortcuts set in T3 Code. Empty until they arrive.
+  package private(set) var keyRules = KeyRules()
   package private(set) var connection: Connection?
   /// Images found in projects without a chosen icon, by project.
   package private(set) var images: [String: NSImage] = [:]
@@ -108,7 +110,7 @@ extension Project {
   }
 
   private func followConfig(_ connection: Connection) async throws {
-    try await connection.stream("subscribeServerConfig", ["omitKeybindings": true]) { events in
+    try await connection.stream("subscribeServerConfig", [:]) { events in
       for event in events {
         if let config = event["config"] {
           agents = Agent.list(config["providers"])
@@ -116,11 +118,13 @@ extension Project {
           name = config["environment"]?["label"]?.string ?? name
           environmentId = config["environment"]?["environmentId"]?.string
           settings = config["settings"] ?? [:]
+          keyRules = KeyRules(config["keybindings"])
           onIdentity(self)
           continue
         }
         guard let payload = event["payload"] else { continue }
         if let providers = payload["providers"] { agents = Agent.list(providers) }
+        if let rules = payload["keybindings"] { keyRules = KeyRules(rules) }
         if let settings = payload["settings"] { self.settings = settings }
         if event["type"]?.string == "settingsPatched" { settings = settings.patched(set: payload["set"], reset: payload["reset"]) }
       }

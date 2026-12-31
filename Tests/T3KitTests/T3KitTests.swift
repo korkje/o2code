@@ -587,3 +587,43 @@ func thread(_ name: String) throws -> ThreadDetail {
     #expect(plan["sourcePlanRef"]?["planId"] == "p" && plan["text"] == "PLEASE IMPLEMENT THIS PLAN:\nDo it")
   }
 }
+
+@Suite struct Shortcuts {
+  static func rule(_ command: String, _ key: String, when: JSON? = nil) -> JSON {
+    var fields: [String: JSON] = ["command": .string(command), "shortcut": ["key": .string(key), "modKey": true, "metaKey": false, "ctrlKey": false, "shiftKey": false, "altKey": false]]
+    fields["whenAst"] = when
+    return .object(fields)
+  }
+  static let inTerminal: JSON = ["type": "identifier", "name": "terminalFocus"]
+  static let notInTerminal: JSON = ["type": "not", "node": inTerminal]
+  let rules = KeyRules([
+    rule("terminal.new", "n", when: inTerminal), rule("chat.new", "n", when: notInTerminal),
+    rule("off.mac", "m", when: ["type": "not", "node": ["type": "identifier", "name": "isMac"]]),
+    rule("old", "u"), rule("new", "u"), rule("broken", "x", when: ["type": "later"]),
+    rule("either", "e", when: ["type": "or", "left": inTerminal, "right": ["type": "identifier", "name": "isDesktop"]]),
+  ])
+
+  @Test func dependsOnWhereTheKeyboardIs() {
+    let press = [KeyRules.Keys("n", command: true)]
+    #expect(rules.command(for: press) { $0 == "terminalFocus" } == "terminal.new")
+    #expect(rules.command(for: press) { _ in false } == "chat.new")
+    #expect(rules.command(for: [.init("n")]) { _ in false } == nil)
+    #expect(rules.command(for: [.init("e", command: true)]) { _ in false } == "either")
+  }
+
+  @Test func theLastRuleWins() {
+    #expect(rules.command(for: [.init("u", command: true)]) { _ in false } == "new")
+    #expect(rules.keys(for: "old").isEmpty && rules.keys(for: "new") == [.init("u", command: true)])
+  }
+
+  @Test func leavesOutWhatIsNotForAMacOrNotUnderstood() {
+    #expect(rules.keys(for: "off.mac").isEmpty && rules.keys(for: "broken").isEmpty)
+    #expect(rules.keys(for: "terminal.new") == [.init("n", command: true)])
+  }
+
+  @Test func triesTheOtherNamesOfAKey() {
+    // ⌘Ø on a Norwegian keyboard is where ; is on an American one.
+    let rules = KeyRules([Self.rule("a", ";")])
+    #expect(rules.command(for: [.init("ø", command: true), .init(";", command: true)]) { _ in false } == "a")
+  }
+}

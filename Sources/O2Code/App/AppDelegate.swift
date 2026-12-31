@@ -7,13 +7,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private lazy var model = AppModel(store: studio?.store ?? .standard)
   private lazy var menu = MainMenu(model: model)
   private var window: NSWindow!
+  private lazy var router = KeyRouter(model: model, window: window)
 
   func applicationWillFinishLaunching(_ notification: Notification) {
     if studio != nil { Unseen.start() }
     // Under test the app has no Dock icon and never comes to the front.
     NSApp.setActivationPolicy(studio == nil ? .regular : .accessory)
     Features.start()
-    NSApp.mainMenu = menu.make()
+    menu.make()
+    NSApp.mainMenu = menu.bar
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -31,7 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     window.title = "o2code"
     window.setContentSize(NSSize(width: 1280, height: 820))
     model.start()
-    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model] event in Self.undoes(event, model) ? nil : event }
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model, router] event in Self.undoes(event, model) || router.handles(event) ? nil : event }
+    menu.followShortcuts()
 
     if let studio {
       studio.run(window: window, model: model)

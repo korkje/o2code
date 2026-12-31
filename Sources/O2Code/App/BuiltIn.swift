@@ -24,6 +24,8 @@ enum BuiltIn: FeatureModule {
   private static let file = [
     AppCommand("chat.new", "New Thread", symbol: "square.and.pencil", menu: .file, shortcut: .init("n"), isAvailable: { !$0.servers.isEmpty }) { $0.newThread() },
     AppCommand("settings.open", "Settings…", symbol: "gearshape", menu: .app, shortcut: .init(","), isAvailable: { !$0.servers.isEmpty }) { $0.destination = .settings },
+    AppCommand("rightPanel.close", "Close Tab", symbol: "xmark", menu: .file, group: 1, shortcut: .init("w"), isAvailable: { $0.showsInspector && $0.panels.selected != nil }) { model in if let panel = model.panels.selected { model.close(panel) } },
+    AppCommand("view.reopenClosed", "Reopen Closed Tab", symbol: "arrow.uturn.backward", menu: .file, group: 1, shortcut: .init("t", [.command, .shift]), isAvailable: \.canReopenPanel) { $0.reopenPanel() },
   ]
 
   private static let edit = [
@@ -34,9 +36,15 @@ enum BuiltIn: FeatureModule {
     AppCommand("threadPanel.toggle", title: { $0.showsDetails ? "Hide Details" : "Show Details" }, symbol: "list.bullet.rectangle", menu: .view, shortcut: .init("b", [.command, .shift])) { $0.showsDetails.toggle() },
     AppCommand("terminal.toggle", title: { $0.showsTerminal ? "Hide Terminal" : "Show Terminal" }, symbol: "terminal", menu: .view, shortcut: .init("j")) { $0.showsTerminal.toggle() },
     AppCommand("rightPanel.toggle", title: { $0.showsInspector ? "Hide Inspector" : "Show Inspector" }, symbol: "sidebar.right", menu: .view, shortcut: .init("b", [.command, .option])) { $0.showsInspector.toggle() },
+    AppCommand("diff.toggle", "Changes", symbol: "plus.forwardslash.minus", menu: .view, group: 1, shortcut: .init("d"), isAvailable: hasThread) { model in
+      if model.showsInspector, model.panels.selected?.kind == .changes { model.showsInspector = false } else { model.show(.branchChanges) }
+    },
   ]
 
   private static let thread = [
+    AppCommand("editor.openFavorite", "Open in Editor", symbol: "arrow.up.forward.app", menu: .thread, shortcut: .init("o"), isAvailable: { $0.server?.isThisMac == true && $0.folder != nil && $0.server?.editors.isEmpty == false }) { model in
+      if let folder = model.folder, let editor = model.server?.editors.first { model.open(folder, in: editor) }
+    },
     AppCommand("thread.stop", "Stop", symbol: "stop.fill", menu: .thread, shortcut: .init("."), isAvailable: { $0.openThread?.detail.activeRun != nil }) { $0.stop() },
     AppCommand("thread.sideChat", "New Side Chat", symbol: "plus.bubble", menu: .thread, isAvailable: { $0.selectedThread?.isChild == false }) { $0.startSideChat() },
     AppCommand("thread.pin", title: { $0.chosenThreads.contains { $0.pinnedAt == nil } ? "Pin" : "Unpin" }, symbol: "pin", menu: .thread, group: 1, shortcut: .init("p", [.command, .shift]), isAvailable: hasThread) { $0.togglePin($0.chosen) },
@@ -54,6 +62,7 @@ enum BuiltIn: FeatureModule {
     AppCommand("navigation.forward", "Forward", symbol: "chevron.right", menu: .go, shortcut: .init("]"), isAvailable: { $0.canGoForward }) { $0.goForward() },
     AppCommand("thread.next", "Next Thread", symbol: "arrow.down", menu: .go, group: 1, shortcut: .init("]", [.command, .shift])) { $0.step(1) },
     AppCommand("thread.previous", "Previous Thread", symbol: "arrow.up", menu: .go, group: 1, shortcut: .init("[", [.command, .shift])) { $0.step(-1) },
+    AppCommand("usage.open", "Usage", symbol: Page.usage.symbol, menu: .go, group: 2, shortcut: .init("u")) { $0.destination = .page(.usage) },
   ] + (1...9).map { number in
     AppCommand("thread.jump.\(number)", "Thread \(number)", shortcut: .init("\(number)")) { $0.jump(to: number) }
   }

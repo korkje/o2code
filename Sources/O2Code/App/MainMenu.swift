@@ -1,10 +1,13 @@
 import AppKit
 import O2Core
+import T3Kit
 
 /// The menu bar: the usual Mac items, with the app's commands in their places.
 final class MainMenu: NSObject, NSMenuItemValidation {
   private let model: AppModel
   private var commands: [String: AppCommand] = [:]
+
+  private(set) var bar = NSMenu()
 
   init(model: AppModel) { self.model = model }
 
@@ -18,7 +21,56 @@ final class MainMenu: NSObject, NSMenuItemValidation {
     return command.isAvailable(model)
   }
 
-  func make() -> NSMenu {
+  /// Shows the shortcuts set in T3 Code, now and whenever they change.
+  func followShortcuts() {
+    withObservationTracking {
+      show(KeyRouter.rules(model))
+    } onChange: { [weak self] in
+      Task { @MainActor in self?.followShortcuts() }
+    }
+  }
+
+  private func show(_ rules: KeyRules) {
+    var shortcuts: [String: AppCommand.Shortcut] = [:]
+    for command in Extensions.app.commands {
+      // Several can do the same; the menu keeps the usual one. Keys alone, such as Escape, would
+      // act while something is written, so only the router has those.
+      let set = rules.keys(for: command.id).compactMap(\.menuKey).map { AppCommand.Shortcut($0.key, $0.modifiers) }
+      if let shown = set.first(where: { $0 == command.shortcut }) ?? set.first(where: { !$0.modifiers.isDisjoint(with: [.command, .control]) }) {
+        shortcuts[command.id] = shown
+      } else if !set.isEmpty || rules.isEmpty || !Self.setInT3.contains(command.id) {
+        // A command T3 has keys for but no rule was cleared by the person.
+        shortcuts[command.id] = command.shortcut
+      }
+    }
+    func visit(_ menu: NSMenu) {
+      for item in menu.items {
+        if let submenu = item.submenu { visit(submenu) }
+        guard let command = command(of: item) else { continue }
+        (item.keyEquivalent, item.keyEquivalentModifierMask) = shortcuts[command.id].map { ($0.key, $0.modifiers) } ?? ("", [])
+      }
+    }
+    visit(bar)
+    model.shortcuts = shortcuts
+  }
+
+  /// The commands that have a shortcut in T3 Code out of the box.
+  private static let setInT3: Set<String> = Set("""
+    appearance.cycle chat.find chat.new chat.newLocal chat.newWithoutProject commandPalette.toggle
+    composer.branch composer.decreaseEffort composer.dictation composer.effort composer.host composer.increaseEffort
+    composer.mode composer.previousWorktree composer.sendAlternate composer.sendAndNewThread composer.sendAndNextThread composer.sendBackground
+    composer.stash composer.workspace diff.toggle editor.openFavorite filePicker.toggle modelPicker.nextProvider
+    modelPicker.previousProvider modelPicker.toggle navigation.back navigation.forward preview.find preview.focusUrl
+    preview.refresh preview.resetZoom preview.toggle preview.zoomIn preview.zoomOut projectSearch.toggle
+    pullRequest.copyNumber rightPanel.close rightPanel.new rightPanel.toggle rightPanel.toggleMaximized sidebar.toggle
+    terminal.close terminal.new terminal.next terminal.previous terminal.split terminal.splitVertical
+    terminal.toggle theme.select themeEditor.toggle thread.copyReference thread.editQueuedMessage thread.next
+    thread.pin thread.previous thread.settle thread.steerQueuedMessage thread.stop thread.undo
+    threadPanel.toggle usage.cost usage.limits usage.open usage.period.day usage.period.month
+    usage.period.quarter usage.period.week usage.tokens view.reopenClosed workspace.focusNext workspace.focusPrevious
+    """.split(whereSeparator: \.isWhitespace).map(String.init) + (1...9).map { "thread.jump.\($0)" })
+
+  func make() {
     commands = Dictionary(Extensions.app.commands.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
     let services = menu("Services", [])
     let window = menu("Window", [
@@ -27,7 +79,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
       .separator(),
       item("Bring All to Front", #selector(NSApplication.arrangeInFront)),
     ])
-    let main = NSMenu()
+    let main = NSMenu(title: "Main")
     main.items = [
       menu("o2code", [
         item("About o2code", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
@@ -70,13 +122,14 @@ final class MainMenu: NSObject, NSMenuItemValidation {
     main.addItem(window)
     NSApp.servicesMenu = services.submenu
     NSApp.windowsMenu = window.submenu
-    return main
+    bar = main
   }
 
   /// The app's commands for one menu, with a line between groups.
   private func own(_ place: AppCommand.Menu) -> [NSMenuItem] {
     let groups = Dictionary(grouping: Extensions.app.commands.filter { $0.menu == place }, by: \.group).sorted { $0.key < $1.key }
-    return Array(groups.map { $0.value.map(item) }.joined(separator: [.separator()]))
+    // Every line has to be an item of its own: AppKit refuses one that is in a menu already.
+    return Array(groups.enumerated().map { ($0.offset == 0 ? [] : [.separator()]) + $0.element.value.map(item) }.joined())
   }
 
   private func separated(_ items: [NSMenuItem]) -> [NSMenuItem] { items.isEmpty ? [] : [.separator()] + items }

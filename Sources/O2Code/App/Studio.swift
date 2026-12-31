@@ -20,6 +20,8 @@ struct Studio {
   func run(window: NSWindow, model: AppModel) {
     window.setFrameOrigin(OffscreenWindow.place)
     window.orderBack(nil)
+    // An exception while the menu is made leaves the app running without one.
+    if NSApp.mainMenu?.items.isEmpty != false { print("THE MENU BAR IS EMPTY") }
     Task {
       for step in steps {
         let parts = step.split(separator: ":", maxSplits: 1).map(String.init)
@@ -88,6 +90,22 @@ struct Studio {
       } else {
         await model.perform(.decide(threadId: thread.id.id, requestId: request.id, decision: value))
       }
+    // A key by its code, such as cmd+shift+40, through the shortcuts and then the menu.
+    case "key":
+      let parts = value.split(separator: "+").map(String.init)
+      var flags: NSEvent.ModifierFlags = []
+      for (name, flag) in [("cmd", NSEvent.ModifierFlags.command), ("shift", .shift), ("alt", .option), ("ctrl", .control)] where parts.contains(name) { flags.insert(flag) }
+      guard let code = parts.last.flatMap(UInt16.init), let plain = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+        characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code), let text = plain.characters(byApplyingModifiers: flags.subtracting([.command, .control])),
+        let event = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: flags, timestamp: plain.timestamp, windowNumber: window.windowNumber, context: nil,
+          characters: text, charactersIgnoringModifiers: plain.characters(byApplyingModifiers: flags.intersection(.shift)) ?? text, isARepeat: false, keyCode: code)
+      else { return print("no such key") }
+      print("key \(value):", KeyRouter(model: model, window: window).handles(event) ? "shortcut" : NSApp.mainMenu?.performKeyEquivalent(with: event) == true ? "menu" : "nobody")
+    case "shortcuts":
+      print("shortcuts:", model.shortcuts.map { "\($0.key) \($0.value.modifiers.rawValue >> 17) \($0.value.key)" }.sorted().joined(separator: ", "))
+      print("menu bar:", NSApp.mainMenu?.items.map { "\($0.title) \($0.submenu?.items.count ?? 0)" } ?? ["none"])
     case "side-transcript":
       func all(_ view: NSView) -> [TranscriptTextView] { (view as? TranscriptTextView).map { [$0] } ?? view.subviews.flatMap(all) }
       if let view = window.contentView { all(view).last?.studio(value) }
