@@ -120,6 +120,15 @@ struct NewThreadView: View {
         if model.servers.count > 1, let name = model.server?.name { Text("\(title) on \(name)") } else { Text(title) }
       }
       .fixedSize().controlSize(.large)
+      if let group = model.startingGroup {
+        HStack(spacing: 6) {
+          if let icon = group.icon { ProjectBadge(picture: .icon(icon)) } else { Image(systemName: "square.stack").foregroundStyle(.secondary) }
+          Text("In \(group.name)")
+          Button("Start Outside the Group", systemImage: "xmark") { model.startingGroup = nil }
+            .labelStyle(.iconOnly).buttonStyle(.plain).imageScale(.small).foregroundStyle(.secondary).help("Start outside the group")
+        }
+        .font(.callout)
+      }
       Spacer()
       MessageBox(isRunning: false)
     }

@@ -34,6 +34,13 @@ public struct ThreadGroup: Identifiable, Hashable, Sendable {
     return group
   }
 
+  /// An icon that stays the same is sent on as it came.
+  public func edited(name raw: String, icon: ProjectIcon?) -> ThreadGroup? {
+    guard var group = renamed(raw) else { return nil }
+    if icon != self.icon { group.iconFields = icon?.json }
+    return group
+  }
+
   /// One line of at most 80 UTF-16 units, as T3 accepts it.
   static func name(_ raw: String) -> String? {
     var name = raw.split(whereSeparator: { $0.unicodeScalars.contains { $0.properties.generalCategory == .control } }).joined(separator: " ")

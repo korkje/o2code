@@ -9,6 +9,8 @@ public struct Project: Identifiable, Hashable, Sendable {
   /// Where new threads start, "local" or "worktree", from before T3 kept it among the settings.
   var defaultWorkspace: String?
   public var isArchived: Bool
+  /// The home of threads without a project.
+  public private(set) var isScratch: Bool
   public var createdAt: Date
   /// Chosen in T3 Code. Without one, T3 shows an image from the project, else letters from its name.
   public var icon: ProjectIcon?
@@ -35,8 +37,8 @@ public struct Project: Identifiable, Hashable, Sendable {
     repository = identity?["canonicalKey"]?.string
     remote = identity?["origin"]?["remoteUrl"]?.string ?? identity?["locator"]?["remoteUrl"]?.string
     repositoryRoot = identity?["rootPath"]?.string
-    // The home of threads without a project.
-    if json["isScratch"]?.bool == true {
+    isScratch = json["isScratch"]?.bool == true
+    if isScratch {
       if json["hasCustomTitle"]?.bool != true { title = "No project" }
       if icon == nil, imagePath == nil { icon = .noProject }
     }

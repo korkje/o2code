@@ -122,18 +122,18 @@ public enum Command: Sendable {
 
   /// Creates a thread with its first message; the answer holds `threadId`. The server writes the title.
   public static func launch(
-    projectId: String, text: String, model: ModelChoice, mode: RuntimeMode, isPlanning: Bool, inNewWorktree: Bool
+    projectId: String, text: String, model: ModelChoice, mode: RuntimeMode, isPlanning: Bool, inNewWorktree: Bool, group: ThreadGroup? = nil
   ) -> Request {
     let firstLine = text.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isNewline).first
-    return Request(
-      method: "orchestration.launchThread",
-      payload: [
+    var fields: [String: JSON] = [
         "commandId": newId(), "creationSource": "web", "projectId": .string(projectId),
         "title": .string(firstLine.map { String($0.prefix(80)) } ?? "New thread"), "generateTitle": true,
         "modelSelection": model.json, "runtimeMode": .string(mode.rawValue), "interactionMode": isPlanning ? "plan" : "default",
         "workspaceStrategy": ["type": inNewWorktree ? "worktree" : "root"],
         "initialMessage": ["text": .string(text), "attachments": []],
-      ])
+      ]
+    fields["group"] = group?.json
+    return Request(method: "orchestration.launchThread", payload: .object(fields))
   }
 
   /// Adds an existing folder on the server's machine as a project.

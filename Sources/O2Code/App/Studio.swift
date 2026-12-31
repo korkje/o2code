@@ -120,8 +120,32 @@ struct Studio {
     case "group":
       let parts = value.split(separator: "=", maxSplits: 1).map(String.init)
       let refs = model.visibleOrder.prefix(Int(parts[0]) ?? 1).map(\.ref)
-      if let name = parts[safe: 1] { model.named(GroupNaming(refs: refs, group: nil), name) } else { model.setGroup(refs, to: nil) }
+      if let name = parts[safe: 1] { model.named(GroupNaming(refs: refs), name) } else { model.setGroup(refs, to: nil) }
       try? await Task.sleep(for: .seconds(1))
+    // The first group's sheet, a new thread in it, or its new name and symbol: edit, new, Name=rocket.
+    case "group-do":
+      guard let group = model.openGroups.first else { return print("no group") }
+      switch value {
+      case "edit": model.editingGroup = group
+      case "new": model.newThread(in: model.projects(of: group).first?.ref, group: group)
+      default:
+        let parts = value.split(separator: "=", maxSplits: 1).map(String.init)
+        model.edit(group, name: parts[0], icon: parts[safe: 1].map { .lucide($0, .orange) })
+        try? await Task.sleep(for: .seconds(1))
+      }
+    // Asks about moving the open thread to a project, and with a ! moves it.
+    case "to-project":
+      guard let ref = model.selectedThread?.ref else { return print("no thread") }
+      let name = value.replacing("!", with: "")
+      let target = model.projectsToMove(ref).first { $0.title == name }.map { Relocation.Target.project($0.id) }
+      print("can move", model.canRelocate(ref), "to", model.projectsToMove(ref).map(\.title), "found", target != nil)
+      if value.contains("!"), let target {
+        print("moved:", await model.relocate(ref, to: target) ?? "yes")
+        try? await Task.sleep(for: .seconds(1))
+        print("now in", model.project(model.thread(ref)?.projectRef)?.title ?? "none")
+      } else {
+        model.relocation = Relocation(ref, to: target)
+      }
     // Plays the last sound or film attached in the open thread, without a sound.
     case "play":
       let files = model.openThread?.detail.entries.flatMap { if case .user(_, let files) = $0.content { files } else { [Entry.Attachment]() } } ?? []

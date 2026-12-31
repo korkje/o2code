@@ -162,11 +162,6 @@ private struct IconRow: View {
   /// Set while an image file is being named, before there is one to save.
   @State private var namesFile = false
 
-  private static let symbols = [
-    "folder", "code", "terminal", "globe", "database", "server", "box", "book-open", "rocket", "flask-conical", "wrench", "hammer",
-    "bug", "palette", "smartphone", "shield", "bot", "zap", "star", "heart", "music", "camera", "shopping-cart", "cloud", "cpu",
-  ]
-
   private var icon: JSON? { raw["projectIcon"].flatMap { $0.isNull ? nil : $0 } }
   private var file: String? { raw["faviconPath"]?.string }
   private var kind: String { namesFile ? "file" : icon?["kind"]?.string ?? (file == nil ? "automatic" : "file") }
@@ -197,7 +192,7 @@ private struct IconRow: View {
       HStack {
         let name = icon?["name"]?.string ?? "folder"
         Picker("Symbol", selection: Binding(get: { name }, set: { save(["kind": "lucide", "name": .string($0), "color": .string(color)]) })) {
-          ForEach(Self.symbols.contains(name) ? Self.symbols : [name] + Self.symbols, id: \.self) { Text($0).tag($0) }
+          ForEach(IconSet.projectSymbols.contains(name) ? IconSet.projectSymbols : [name] + IconSet.projectSymbols, id: \.self) { Text($0).tag($0) }
         }
         .fixedSize()
         colors

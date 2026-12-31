@@ -461,6 +461,7 @@ private struct FoldHeader<Icon: View, Actions: View>: View {
 
 private struct FolderHeader: View {
   @Environment(AppModel.self) private var model
+  @State private var isTargeted = false
   let folder: ProjectFolder
 
   var body: some View {
@@ -472,6 +473,8 @@ private struct FolderHeader: View {
     } actions: {
       if let project = folder.project { newThread(project).help("New thread in \(project.title)") }
     }
+    .background(.tint.opacity(isTargeted ? 0.25 : 0), in: .rect(cornerRadius: 6))
+    .background(DropArea(type: .init(UTType.sidebarThread.identifier), isTargeted: $isTargeted) { _ in take(model.dragged) })
     .contextMenu {
       if let project = folder.project {
         newThread(project)
@@ -487,8 +490,18 @@ private struct FolderHeader: View {
     return server.name
   }
 
+  /// A thread dropped here is asked about before it changes project. A folder can hold clones on several machines.
+  private func take(_ ref: Ref?) {
+    guard let ref, model.canRelocate(ref), let thread = model.thread(ref), let project = folder.project,
+      let there = model.projectsToMove(ref).first(where: {
+        $0.id != thread.projectId && ($0.ref == project.ref || $0.repository != nil && $0.repository == project.repository)
+      })
+    else { return }
+    model.relocation = Relocation(ref, to: .project(there.id))
+  }
+
   private func newThread(_ project: Project) -> some View {
-    Button("New Thread", systemImage: "square.and.pencil") { model.destination = .newThread(project.ref) }
+    Button("New Thread", systemImage: "square.and.pencil") { model.newThread(in: project.ref) }
   }
 }
 
@@ -504,13 +517,16 @@ private struct GroupHeader: View {
       title: group.name, threads: members, shown: model.rows(of: group, members), isOpen: model.isOpen(group), toggle: { model.toggle(group) }
     ) {
       if let icon = group.icon { ProjectBadge(picture: .icon(icon)) } else { Image(systemName: "square.stack").imageScale(.small).foregroundStyle(.secondary).frame(width: 16) }
-    } actions: {}
+    } actions: {
+      newThread.help("New thread in \(group.name)")
+    }
     .background(.tint.opacity(isTargeted ? 0.25 : 0), in: .rect(cornerRadius: 6))
     .background(DropArea(type: .init(UTType.sidebarThread.identifier), isTargeted: $isTargeted) { _ in
       if let dragged = model.dragged { model.setGroup([dragged], to: group) }
     })
     .contextMenu {
-      Button("Rename Group…", systemImage: "pencil") { model.naming = GroupNaming(refs: [], group: group) }
+      newThread
+      Button("Edit Group…", systemImage: "pencil") { model.editingGroup = group }
       Divider()
       let pinned = refs.filter { model.threads([$0]).first?.pinnedAt != nil }
       if pinned.isEmpty {
@@ -522,6 +538,26 @@ private struct GroupHeader: View {
       Button("Settle Group", systemImage: "checkmark.circle") { model.settle(refs) }
       Divider()
       Button("Ungroup", systemImage: "square.stack.3d.up.slash") { model.ungroup(group) }
+    }
+  }
+}
+
+extension GroupHeader {
+  /// A group in several projects asks which one.
+  @ViewBuilder fileprivate var newThread: some View {
+    let projects = model.projects(of: group)
+    if projects.count > 1 {
+      let spansMachines = Set(projects.map(\.serverId)).count > 1
+      Menu("New Thread", systemImage: "square.and.pencil") {
+        ForEach(projects, id: \.ref) { project in
+          Button(spansMachines ? "\(project.title) on \(model.server(project.serverId)?.name ?? "")" : project.title) {
+            model.newThread(in: project.ref, group: group)
+          }
+        }
+      }
+      .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+    } else if let project = projects.first {
+      Button("New Thread", systemImage: "square.and.pencil") { model.newThread(in: project.ref, group: group) }
     }
   }
 }

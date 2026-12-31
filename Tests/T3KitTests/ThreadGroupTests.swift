@@ -51,3 +51,23 @@ struct ThreadGroupTests {
     #expect(group.icon == nil && group.renamed("H")?.json == ["id": "g", "name": "H", "icon": ["kind": "hologram"]])
   }
 }
+
+@Suite struct GroupEditingTests {
+  @Test func anIconStaysAsItCameUnlessItIsChanged() throws {
+    let json = try JSON.parse(Data(#"{"id":"g","name":"Old","icon":{"kind":"lucide","name":"rocket","color":"red","later":1}}"#.utf8))
+    let group = try #require(ThreadGroup(json))
+    #expect(group.edited(name: "New", icon: group.icon)?.json["icon"]?["later"]?.int == 1)
+    #expect(group.edited(name: "New", icon: nil)?.json["icon"] == nil)
+    #expect(group.edited(name: "New", icon: .emoji("🚀"))?.json["icon"]?["emoji"]?.string == "🚀")
+    #expect(group.edited(name: " ", icon: nil) == nil)
+  }
+
+  @Test func aNewThreadCanStartInAGroup() throws {
+    let group = try #require(ThreadGroup(named: "Launch"))
+    func launch(_ group: ThreadGroup?) -> JSON {
+      Command.launch(projectId: "p", text: "Hi", model: ModelChoice(agentId: "a", model: "m"), mode: .askFirst, isPlanning: false, inNewWorktree: false, group: group).payload
+    }
+    #expect(launch(group)["group"]?["name"]?.string == "Launch")
+    #expect(launch(nil)["group"] == nil)
+  }
+}

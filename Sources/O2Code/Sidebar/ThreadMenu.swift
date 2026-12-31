@@ -30,6 +30,9 @@ struct ThreadMenu: View {
     if let ref = refs.first, refs.count == 1 { Button("Open in New Window", systemImage: "macwindow.badge.plus") { ThreadWindow.show(ref, model) } }
     Button("Regenerate Title", systemImage: "sparkles") { model.regenerateTitle(refs) }.disabled(threads.contains(where: \.isRetitling))
     if model.canGroup(refs) { groupItems(threads) }
+    if let ref = refs.first, refs.count == 1, model.canRelocate(ref) {
+      Button("Move to Project…", systemImage: "folder") { model.relocation = Relocation(ref) }.disabled(threads[0].status == .working)
+    }
     Divider()
     Button("Copy Link", systemImage: "link") { model.copyLink(refs) }
     if let thread = threads.first, threads.count == 1 {
@@ -50,7 +53,7 @@ struct ThreadMenu: View {
     Menu(isGrouped ? "Move to Group" : "Add to Group", systemImage: "square.stack") {
       ForEach(model.openGroups.filter { $0.id != shared?.id }) { group in Button(group.name) { model.setGroup(refs, to: group) } }
       Divider()
-      Button("New Group…") { model.naming = GroupNaming(refs: refs, group: nil) }
+      Button("New Group…") { model.naming = GroupNaming(refs: refs) }
     }
     if isGrouped { Button("Remove from Group", systemImage: "square.stack.3d.up.slash") { model.setGroup(refs, to: nil) } }
   }
@@ -84,15 +87,17 @@ struct ThreadQuestions: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .onChange(of: model.naming != nil) { name = model.naming?.group?.name ?? "" }
+      .onChange(of: model.naming != nil) { name = "" }
       .alert(
-        model.naming?.group == nil ? "New Group" : "Rename Group",
+        "New Group",
         isPresented: .init(get: { model.naming != nil }, set: { if !$0 { model.naming = nil } }), presenting: model.naming
       ) { naming in
         TextField("Name", text: $name)
-        Button(naming.group == nil ? "Create" : "Rename") { model.named(naming, name) }
+        Button("Create") { model.named(naming, name) }
         Button("Cancel", role: .cancel) {}
       }
+      .sheet(item: .init(get: { model.editingGroup }, set: { model.editingGroup = $0 })) { GroupSheet(group: $0) }
+      .sheet(item: .init(get: { model.relocation }, set: { model.relocation = $0 })) { MoveToProjectSheet(relocation: $0) }
       .sheet(isPresented: .init(get: { !model.snoozing.isEmpty }, set: { if !$0 { model.snoozing = [] } })) { SnoozeSheet(refs: model.snoozing) }
       .alert(title, isPresented: .init(get: { model.asking != nil }, set: { if !$0 { model.asking = nil } }), presenting: model.asking) { question in
         Button(verb(question), role: question.kind == .delete ? .destructive : nil) { model.confirmed(question) }

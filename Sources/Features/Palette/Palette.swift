@@ -120,7 +120,7 @@ struct Group: Identifiable {
 
   private func project(_ project: Project, _ model: AppModel) -> Choice {
     let machine = model.servers.count > 1 ? model.server(project.serverId)?.name : nil
-    return Choice(id: "project \(project.serverId) \(project.id)", title: project.title, detail: machine ?? "", mark: .project(project)) { $0.destination = .newThread(project.ref) }
+    return Choice(id: "project \(project.serverId) \(project.id)", title: project.title, detail: machine ?? "", mark: .project(project)) { $0.newThread(in: project.ref) }
   }
 
   private func command(_ command: AppCommand, _ title: String, _ model: AppModel) -> Choice {

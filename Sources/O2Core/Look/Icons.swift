@@ -3,6 +3,12 @@ import T3Kit
 
 /// Shapes and logos that come with the app.
 package enum IconSet {
+  /// The Lucide shapes offered for a project or a group.
+  package static let projectSymbols = [
+    "folder", "code", "terminal", "globe", "database", "server", "box", "book-open", "rocket", "flask-conical", "wrench", "hammer",
+    "bug", "palette", "smartphone", "shield", "bot", "zap", "star", "heart", "music", "camera", "shopping-cart", "cloud", "cpu",
+  ]
+
   private struct Lucide: Decodable {
     var icons: [String: String]
     /// Older names, such as code-2 for code-xml.

@@ -18,7 +18,10 @@ import T3Kit
       }
       if case .newThread(let project) = destination {
         // What was picked for an earlier thread says nothing about this one.
-        if case .newThread = oldValue {} else if draft.isEmpty, contexts.isEmpty { setup = Setup() }
+        if case .newThread = oldValue {} else {
+          if draft.isEmpty, contexts.isEmpty { setup = Setup() }
+          setup.group = nil
+        }
         if let project { Task { await readProjectFile(project) } }
       }
       destinationChanged()
@@ -68,8 +71,11 @@ import T3Kit
   package private(set) var closedFolders = Set(isStudio ? [] : UserDefaults.standard.stringArray(forKey: "closedFolders") ?? [])
   package private(set) var fullFolders: Set<String> = []
   package private(set) var closedGroups = Set(isStudio ? [] : UserDefaults.standard.stringArray(forKey: "closedGroups") ?? [])
-  /// The group being named, for the threads that will join it.
+  /// The group being made, for the threads that will join it.
   package var naming: GroupNaming?
+  package var editingGroup: ThreadGroup?
+  /// The thread that is being taken to another project.
+  package var relocation: Relocation?
   /// The thread being dragged in the sidebar.
   package private(set) var dragged: Ref?
   private var move: ThreadMove?
@@ -228,8 +234,11 @@ import T3Kit
   /// Opens a page, or leads back to the thread when it is open already.
   package func toggle(page: Destination) { if destination == page { leavePage() } else { destination = page } }
 
-  package func newThread() {
-    destination = .newThread(selectedThread?.projectRef ?? projectFilter ?? projects.first?.ref)
+  package func newThread() { newThread(in: selectedThread?.projectRef ?? projectFilter ?? projects.first?.ref) }
+
+  package func newThread(in project: Ref?, group: ThreadGroup? = nil) {
+    destination = .newThread(project)
+    setup.group = group
   }
 
   private static func saved<Value>(_ key: String, else value: Value) -> Value {
@@ -560,9 +569,19 @@ import T3Kit
     package var mode: RuntimeMode?
     package var isPlanning = false
     package var inNewWorktree: Bool?
+    package var group: ThreadGroup?
   }
   private var setup = Setup()
   private var startingProject: Ref? { if case .newThread(let project) = destination { project } else { nil } }
+
+  /// The group a new thread joins, as it is named now.
+  package var startingGroup: ThreadGroup? {
+    get {
+      guard let group = setup.group, let startingProject, server(startingProject.server)?.hasGroups == true else { return nil }
+      return openGroups.first { $0.id == group.id } ?? group
+    }
+    set { setup.group = newValue }
+  }
 
   /// The projects whose t3.json starts threads in a new worktree. The settings go before it.
   private var worktreeProjects: Set<Ref> = []
@@ -666,7 +685,7 @@ import T3Kit
 
   private func launch(in project: Ref, text: String, model: ModelChoice, mode: RuntimeMode, isPlanning: Bool, inNewWorktree: Bool) async -> Bool {
     let request = Command.launch(
-      projectId: project.id, text: text, model: model, mode: mode, isPlanning: isPlanning, inNewWorktree: inNewWorktree)
+      projectId: project.id, text: text, model: model, mode: mode, isPlanning: isPlanning, inNewWorktree: inNewWorktree, group: startingGroup)
     guard let id = await deliver(request, to: server(project.server))?["threadId"]?.string else { return false }
     destination = .thread(Ref(server: project.server, id: id))
     return true

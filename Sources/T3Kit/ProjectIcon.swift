@@ -38,6 +38,14 @@ public enum ProjectIcon: Hashable, Sendable {
     }
   }
 
+  var json: JSON {
+    switch self {
+    case .monogram(let text, let tint): ["kind": "monogram", "text": .string(text), "color": .string(tint.rawValue)]
+    case .lucide(let name, let tint): ["kind": "lucide", "name": .string(name), "color": .string(tint.rawValue)]
+    case .emoji(let emoji): ["kind": "emoji", "emoji": .string(emoji)]
+    }
+  }
+
   /// The letters and colour T3 makes up from a name.
   public static func automatic(for name: String) -> ProjectIcon { .monogram(letters(for: name), tint(for: name)) }
 

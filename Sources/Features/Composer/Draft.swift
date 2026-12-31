@@ -617,7 +617,7 @@ extension AppModel {
     return ([first] + additional.filter { $0.agentId != first.agentId || $0.model != first.model }).map { choice in
       var request = Command.launch(
         projectId: project.id, text: text, model: choice, mode: model.mode, isPlanning: model.isPlanning,
-        inNewWorktree: model.inNewWorktree)
+        inNewWorktree: model.inNewWorktree, group: model.startingGroup)
       var fields = request.payload.object ?? [:]
       var initial: [String: JSON] = ["text": JSON(text), "attachments": attachments]
       initial["context"] = records

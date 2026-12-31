@@ -21,11 +21,19 @@ package struct ThreadQuestion {
   package let refs: [Ref]
 }
 
-/// A group that is getting a name: a new one for these threads, or one that exists.
+/// A new group for these threads that is getting a name.
 package struct GroupNaming {
   package let refs: [Ref]
-  package let group: ThreadGroup?
-  package init(refs: [Ref], group: ThreadGroup?) { (self.refs, self.group) = (refs, group) }
+  package init(refs: [Ref]) { self.refs = refs }
+}
+
+/// A thread on its way to another project of its machine.
+package struct Relocation: Identifiable {
+  package enum Target: Hashable { case project(String), scratch }
+  package let thread: Ref
+  package var target: Target?
+  package var id: Ref { thread }
+  package init(_ thread: Ref, to target: Target? = nil) { (self.thread, self.target) = (thread, target) }
 }
 
 /// What a person does to threads from the sidebar, the menus and the palette. All of it works on
@@ -105,12 +113,49 @@ extension AppModel {
 
   /// A name that is taken means the group that has it.
   package func named(_ naming: GroupNaming, _ name: String) {
-    if let group = naming.group {
-      guard let next = group.renamed(name), next != group else { return }
-      change(members(of: group)) { .setGroup(threadId: $0.id, next, from: $0.group) }
-    } else if let group = ThreadGroup(named: name) {
-      let existing = openGroups.first { $0.name.localizedCaseInsensitiveCompare(group.name) == .orderedSame }
-      setGroup(naming.refs, to: existing ?? group)
+    guard let group = ThreadGroup(named: name) else { return }
+    let existing = openGroups.first { $0.name.localizedCaseInsensitiveCompare(group.name) == .orderedSame }
+    setGroup(naming.refs, to: existing ?? group)
+  }
+
+  package func edit(_ group: ThreadGroup, name: String, icon: ProjectIcon?) {
+    guard let next = group.edited(name: name, icon: icon), next != group else { return }
+    change(members(of: group)) { .setGroup(threadId: $0.id, next, from: $0.group) }
+  }
+
+  /// Where a new thread of the group can start: the projects its threads are in.
+  package func projects(of group: ThreadGroup) -> [Project] {
+    var seen: Set<Ref> = []
+    return members(of: group).filter { seen.insert($0.projectRef).inserted }.compactMap { project($0.projectRef) }
+      .filter { !$0.isArchived && server($0.serverId)?.status == .online }
+  }
+
+  // MARK: Another project
+
+  package func canRelocate(_ ref: Ref) -> Bool {
+    guard let thread = thread(ref), let server = server(ref.server) else { return false }
+    return server.status == .online && server.capabilities["threadWorkspaceMoves"]?.bool == true && !thread.isChild
+      && (thread.departure == nil || thread.departure?.state == .failed)
+  }
+
+  /// A thread in a worktree can also go back to its own project's folder.
+  package func projectsToMove(_ ref: Ref) -> [Project] {
+    guard let thread = thread(ref) else { return [] }
+    return projects.filter { $0.serverId == ref.server && !$0.isScratch && ($0.id != thread.projectId || thread.worktree != nil) }
+  }
+
+  /// Says why when it does not work.
+  package func relocate(_ ref: Ref, to target: Relocation.Target) async -> String? {
+    guard let connection = server(ref.server)?.connection else { return "Not connected right now." }
+    let place: JSON = switch target {
+    case .project(let id): ["type": "project", "projectId": .string(id)]
+    case .scratch: ["type": "scratch"]
+    }
+    do {
+      _ = try await connection.call("threads.moveWorkspace", ["threadId": .string(ref.id), "target": place])
+      return nil
+    } catch {
+      return error.localizedDescription
     }
   }
 
