@@ -289,6 +289,7 @@ func thread(_ name: String) throws -> ThreadDetail {
       case .user: "user"
       case .work: "work"
       case .answer: "answer"
+      case .visual: "visual"
       case .plan: "plan"
       case .changes: "changes"
       case .error: "error"

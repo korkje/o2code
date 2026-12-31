@@ -59,6 +59,8 @@ public struct Entry: Identifiable, Equatable, Sendable {
   public var content: Content
   /// Names the plan of a `plan` entry, for the turn that carries it out.
   public var planId: String?
+  /// What a tool made to be looked at in the thread: T3's `htmlRender` or `t3McpApp`, by that name.
+  public var visual: JSON?
   /// Set on an error that a waiting period cures.
   public var isLimit = false
   /// The message a person started or queued a turn with, rather than one given to a running turn.
@@ -103,7 +105,9 @@ public struct Entry: Identifiable, Equatable, Sendable {
       })
     case "file_search": content = .search(json["pattern"]?.string ?? "files")
     case "web_search": content = .search((json["patterns"]?.array ?? []).compactMap(\.string).joined(separator: ", "))
-    case "dynamic_tool": content = .tool(json["toolName"]?.string ?? "Tool", detail: Self.toolDetail(json["input"]))
+    case "dynamic_tool":
+      content = .tool(json["toolName"]?.string ?? "Tool", detail: Self.toolDetail(json["input"]))
+      if let output = json["output"], output["isError"]?.bool != true, output["htmlRender"] != nil || output["t3McpApp"] != nil { visual = output }
     case "todo_list":
       content = .steps((json["steps"]?.array ?? []).map {
         Step(text: $0["text"]?.string ?? "", state: $0["status"]?.string.flatMap(Step.State.init) ?? .pending)

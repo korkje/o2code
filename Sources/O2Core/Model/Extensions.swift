@@ -28,6 +28,14 @@ package struct Extensions {
   package var overlays: [() -> AnyView] = []
   /// What an agent needs from the person, above the message box.
   package var threadBanners: [(ThreadModel) -> AnyView] = []
+  /// Draws what a tool made (`Entry.visual`) inside the thread. The first that has something for it wins.
+  package var visuals: [(Entry, ThreadModel) -> InlineItem?] = []
+  /// Draws finished code blocks of a language, such as `mermaid`, or `math` between `$$`: gets the code, an id and the thread. Nil leaves the code as it is.
+  package var codeViews: [String: (String, String, ThreadModel) -> InlineItem?] = [:]
+  /// Buttons under an agent's message, after Copy and Fork.
+  package var messageActions: [MessageAction] = []
+  /// Buttons in the message box, before the one that sends.
+  package var composerButtons: [() -> AnyView] = []
   /// The link of what is open in front of the thread, for Copy Link.
   package var openLinks: [(AppModel) -> String?] = []
   /// Opens a link from a message when it returns true. The first one that does wins.
@@ -41,6 +49,21 @@ package struct Extensions {
   package mutating func panel(_ kind: Panel.Kind, _ view: @escaping (Panel) -> some View) { panels[kind] = { AnyView(view($0)) } }
   package mutating func threadBanner(_ view: @escaping (ThreadModel) -> some View) { threadBanners.append { AnyView(view($0)) } }
   package mutating func overlay(_ view: @escaping () -> some View) { overlays.append { AnyView(view()) } }
+}
+
+/// A small button under an agent's message.
+package struct MessageAction {
+  package let id: String
+  package let help: String
+  package let symbol: String
+  package let act: (Entry, ThreadModel) -> Void
+
+  package init(_ id: String, help: String, symbol: String, act: @escaping (Entry, ThreadModel) -> Void) {
+    self.id = id
+    self.help = help
+    self.symbol = symbol
+    self.act = act
+  }
 }
 
 /// What closing a tab on the right takes with it.

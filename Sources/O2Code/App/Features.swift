@@ -35,6 +35,15 @@ import Workflows
 #if HAS_AGENTS
 import Agents
 #endif
+#if HAS_VOICE
+import Voice
+#endif
+#if HAS_VISUALS
+import Visuals
+#endif
+#if HAS_HANDOFF
+import Handoff
+#endif
 
 /// Adds the features this build has: every one in Package.swift, or those named in O2_ONLY.
 enum Features {
@@ -75,6 +84,15 @@ enum Features {
     #endif
     #if HAS_AGENTS
     AgentsFeature.add(to: &Extensions.app)
+    #endif
+    #if HAS_VOICE
+    VoiceFeature.add(to: &Extensions.app)
+    #endif
+    #if HAS_VISUALS
+    VisualsFeature.add(to: &Extensions.app)
+    #endif
+    #if HAS_HANDOFF
+    HandoffFeature.add(to: &Extensions.app)
     #endif
   }
 }

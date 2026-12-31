@@ -14,6 +14,8 @@ struct TranscriptAction: Equatable {
     case fork, resume
     /// Opens a subagent's conversation.
     case thread
+    /// A button another part put under a message: its id, a space, and the entry's id.
+    case custom
     /// Shows a picture in full.
     case picture
   }

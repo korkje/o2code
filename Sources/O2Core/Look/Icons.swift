@@ -27,7 +27,7 @@ package enum IconSet {
   /// The logo of an agent in its own colours, or nil for agents without one.
   package static func agent(_ driver: String, dark: Bool) -> NSImage? {
     cached("agent/\(driver)/\(dark)") {
-      if driver == "antigravity" { return url("antigravity.png").flatMap { try? Data(contentsOf: $0) } }
+      if driver == "antigravity" { return Resource.url("antigravity.png").flatMap { try? Data(contentsOf: $0) } }
       return agents[driver]?[dark ? "dark" : "light"].map { Data($0.utf8) }
     }
   }
@@ -39,14 +39,17 @@ package enum IconSet {
     return image
   }
 
-  /// In the app the files are ordinary resources; a plain build keeps them in a bundle beside it.
-  private static func url(_ name: String) -> URL? {
+  private static func read<Value: Decodable>(_ name: String) -> Value? {
+    Resource.url(name).flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+  }
+}
+
+/// Files that come with the app, from Sources/O2Core/Resources.
+package enum Resource {
+  /// In the app they are ordinary resources; a plain build keeps them in a bundle beside it.
+  package static func url(_ name: String) -> URL? {
     Bundle.main.url(forResource: name, withExtension: nil)
       ?? Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Resources")
-  }
-
-  private static func read<Value: Decodable>(_ name: String) -> Value? {
-    url(name).flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
   }
 }
 

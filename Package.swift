@@ -6,7 +6,7 @@ import PackageDescription
 /// app with just those, so work on one part never waits for another. See AGENTS.md.
 let features = [
   "Composer", "Files", "Terminal", "Git", "PullRequests", "Usage", "Preferences", "Palette",
-  "Issues", "Browser", "Workflows", "Agents",
+  "Issues", "Browser", "Workflows", "Agents", "Voice", "Visuals", "Handoff",
 ]
 let chosen = ProcessInfo.processInfo.environment["O2_ONLY"].map { $0.split(separator: ",").map(String.init) } ?? features
 let outside: [String: [Target.Dependency]] = ["Terminal": [.product(name: "SwiftTerm", package: "SwiftTerm")]]

@@ -72,6 +72,7 @@ private struct ComposerBox: View {
           .help("Plan first, without changing files").fixedSize()
         Spacer(minLength: 0)
         ModelButton(draft: draft)
+        ForEach(Extensions.app.composerButtons.indices, id: \.self) { Extensions.app.composerButtons[$0]() }
         sendButton
       }.padding(.horizontal, 8).padding(.bottom, 8)
     }

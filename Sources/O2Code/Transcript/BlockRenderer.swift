@@ -8,6 +8,8 @@ struct Piece: Equatable {
   enum Content: Equatable {
     case block(Block)
     case answer(String, isLast: Bool)
+    /// Room for a view: its id and name.
+    case inline(String, name: String)
   }
 
   /// The small line under a message, seen while the pointer is on the message.
@@ -17,6 +19,7 @@ struct Piece: Equatable {
     var canEdit = false
     var forkRunId: String?
     var isAlwaysShown = false
+    var isAnswer = false
   }
 
   var id: String
@@ -28,6 +31,8 @@ struct Piece: Equatable {
   var opened: [String: String] = [:]
   /// Set for blocks whose layout depends on the column.
   var width: Double?
+  /// How tall an inline view is.
+  var height: Double?
 }
 
 struct BlockRenderer {
@@ -41,6 +46,12 @@ struct BlockRenderer {
       if isLast { out.append(gap) }
       return out
     }
+    if case .inline(let id, let name) = piece.content {
+      let out = NSMutableAttributedString(attributedString: room(id, name, NSSize(width: piece.width ?? 400, height: piece.height ?? 100)))
+      if let footer = piece.footer { out.append(self.footer(footer, alignment: .left)) }
+      out.append(gap)
+      return out
+    }
     guard case .block(let block) = piece.content else { return NSAttributedString() }
     let out: NSMutableAttributedString
     switch block {
@@ -51,6 +62,7 @@ struct BlockRenderer {
     case .answer(let entry): out = Markdown(size: size).render(entry.content.text)
     case .plan(let entry): out = plan(entry)
     case .changes(_, let files, let turn): out = changes(files, turn)
+    case .visual(let entry): out = line(entry.visual?["htmlRender"]?["title"]?.string ?? "Something to look at in T3 Code", symbol: "photo", color: .secondaryLabelColor)
     case .error(let entry): out = line(entry.content.text, symbol: "exclamationmark.triangle", color: .systemRed)
     case .notice(let entry): out = line(entry.content.text, symbol: "info.circle", color: .secondaryLabelColor)
     case .resume(let runId):
@@ -58,6 +70,20 @@ struct BlockRenderer {
       out.insert(button("Resume", .init(.resume, runId)), at: out.length - 1)
     }
     out.append(gap)
+    return out
+  }
+
+  /// Empty room in the text, for the view that lies over it.
+  private func room(_ id: String, _ name: String, _ size: NSSize) -> NSAttributedString {
+    let attachment = NSTextAttachment()
+    attachment.image = NSImage(size: size, flipped: false) { _ in true }
+    attachment.image?.accessibilityDescription = name
+    attachment.bounds = NSRect(origin: .zero, size: size)
+    let out = NSMutableAttributedString(attachment: attachment)
+    out.append(NSAttributedString(string: "\n"))
+    let style = NSMutableParagraphStyle()
+    style.paragraphSpacing = 8
+    out.addAttributes([.inlineView: id, .paragraphStyle: style, .font: NSFont.systemFont(ofSize: self.size)], range: NSRange(location: 0, length: out.length))
     return out
   }
 
@@ -80,6 +106,9 @@ struct BlockRenderer {
     icon("doc.on.doc", "Copy", .init(.copy, footer.entryId))
     if footer.canEdit { icon("pencil", "Edit from here", .init(.edit, footer.entryId)) }
     if let run = footer.forkRunId { icon("arrow.triangle.branch", "Fork from here", .init(.fork, run)) }
+    if footer.isAnswer {
+      for action in Extensions.app.messageActions { icon(action.symbol, action.help, .init(.custom, "\(action.id) \(footer.entryId)")) }
+    }
     if let date = footer.date {
       let isToday = Calendar.current.isDateInToday(date)
       out.append(NSAttributedString(string: date.formatted(date: isToday ? .omitted : .abbreviated, time: .shortened)))

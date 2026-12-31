@@ -1,10 +1,13 @@
 import AppKit
 import O2Core
+import SwiftUI
 import T3Kit
 
 extension NSAttributedString.Key {
   /// On a code block: its text, for the copy button.
   nonisolated static let codeToCopy = NSAttributedString.Key("o2.codeToCopy")
+  /// On room kept for a view: the view's id.
+  nonisolated static let inlineView = NSAttributedString.Key("o2.inlineView")
 }
 
 /// Holds the text, which has a view just as wide as itself. Moving that view sideways moves what is
@@ -92,6 +95,36 @@ final class TranscriptTextView: NSTextView {
     if frame.size != size { setFrameSize(size) }
     if let page = superview, page.frame.height != height { page.setFrameSize(NSSize(width: page.superview?.bounds.width ?? page.frame.width, height: height)) }
     hideCopyButton()
+  }
+
+  private var inline: [String: NSView] = [:]
+
+  /// Lays the views over the room the text keeps for them. Those that have none any more go away.
+  func place(_ items: [String: InlineItem]) {
+    guard let textStorage, let layoutManager, let textContainer else { return }
+    var frames: [String: NSRect] = [:]
+    textStorage.enumerateAttribute(.inlineView, in: NSRange(location: 0, length: textStorage.length)) { value, range, _ in
+      guard let id = value as? String else { return }
+      let glyphs = layoutManager.glyphRange(forCharacterRange: NSRange(location: range.location, length: 1), actualCharacterRange: nil)
+      let rect = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
+      frames[id] = NSRect(x: textContainerOrigin.x, y: textContainerOrigin.y + rect.minY, width: textContainer.size.width, height: items[id]?.height ?? 0)
+    }
+    for (id, view) in inline where frames[id] == nil || items[id] == nil {
+      view.removeFromSuperview()
+      inline[id] = nil
+    }
+    for (id, frame) in frames {
+      guard let item = items[id] else { continue }
+      let view = inline[id] ?? {
+        let view = NSHostingView(rootView: item.view.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
+        view.sizingOptions = []
+        view.setAccessibilityLabel(item.name)
+        addSubview(view)
+        return view
+      }()
+      inline[id] = view
+      if view.frame != frame { view.frame = frame }
+    }
   }
 
   func top(ofCharacter index: Int) -> Double {

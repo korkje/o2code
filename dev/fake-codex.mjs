@@ -171,7 +171,10 @@ async function runTurn(id, threadId, input) {
     start(item);
     complete({ ...item, text });
   }
-  if (!has("fail")) {
+  // `[answer=visuals]` says what is in dev/fake-answers/visuals.md.
+  const written = prompt.match(/\[answer=([\w-]+)\]/)?.[1];
+  if (written) await say(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "fake-answers", `${written}.md`), "utf8"), amount("rate", 200));
+  else if (!has("fail")) {
     const words = PROSE.match(/\s*\S+/g);
     const count = amount("long", 120);
     let text = "";

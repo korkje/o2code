@@ -7,6 +7,8 @@ public enum Block: Identifiable, Equatable, Sendable {
   case work(id: String, entries: [Entry], duration: TimeInterval?, isRunning: Bool)
   case answer(Entry)
   case plan(Entry)
+  /// Something an agent made to be looked at, such as a chart.
+  case visual(Entry)
   /// `turn` counts from 1 and names the diff to open.
   case changes(id: String, files: [Entry.File], turn: Int?)
   case error(Entry)
@@ -16,7 +18,7 @@ public enum Block: Identifiable, Equatable, Sendable {
 
   public var id: String {
     switch self {
-    case .user(let entry), .answer(let entry), .plan(let entry), .error(let entry), .notice(let entry): entry.id
+    case .user(let entry), .answer(let entry), .plan(let entry), .visual(let entry), .error(let entry), .notice(let entry): entry.id
     case .work(let id, _, _, _), .changes(let id, _, _): id
     case .resume(let run): "resume:\(run)"
     }
@@ -78,6 +80,9 @@ public enum Transcript {
         blocks.append(.notice(entry))
       case .checkpoint(let files): changed = files
       case .approval, .question, .secret: continue  // Shown above the composer while they wait.
+      case .tool where entry.visual != nil:
+        flush()
+        blocks.append(.visual(entry))
       case .reasoning(let text) where text.isEmpty: continue
       case .command where entry.title == "Workspace ready": continue
       default: work.append(entry)

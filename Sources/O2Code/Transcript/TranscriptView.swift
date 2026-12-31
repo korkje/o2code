@@ -30,6 +30,8 @@ struct TranscriptView: NSViewRepresentable {
     private let renderer = BlockRenderer()
 
     private var pieces: [Piece] = []
+    /// The views inside the text, by id. Nil for those no part wants to draw.
+    private var items: [String: InlineItem?] = [:]
     private var lengths: [Int] = []
     private var opened: Set<String> = []
     private var outputs: [String: String] = [:]
@@ -157,12 +159,14 @@ struct TranscriptView: NSViewRepresentable {
           return chunks.enumerated().map { index, text in
             let isLast = index == chunks.count - 1
             var piece = Piece(id: "\(entry.id)#\(index)", content: .answer(text, isLast: isLast))
+            // While an answer still comes in, its last chunk may be half a diagram.
+            if !isLast || !entry.isStreaming, let item = codeView(text, piece.id) { fill(&piece, with: item) }
             piece.pictures = arrived(Markdown.files(in: text))
             let isDone = entry.runId.flatMap { thread.detail.runs[$0] }.map { !$0.isActive } ?? true
             if isLast, isDone {
               piece.footer = .init(
                 entryId: entry.id, date: entry.completedAt ?? entry.startedAt, forkRunId: entry.isLocal ? entry.runId : nil,
-                isAlwaysShown: entry.id == lastAnswer && !isRunning)
+                isAlwaysShown: entry.id == lastAnswer && !isRunning, isAnswer: true)
             }
             return piece
           }
@@ -176,6 +180,10 @@ struct TranscriptView: NSViewRepresentable {
         case .work(let id, let entries, _, _):
           if opened.contains(id) { piece.opened[id] = "" }
           for entry in entries where opened.contains(entry.id) { piece.opened[entry.id] = outputs[entry.id] ?? "" }
+        case .visual(let entry):
+          let id = "visual:\(entry.id)"
+          if items[id] == nil { items[id] = .some(Extensions.app.visuals.lazy.compactMap { $0(entry, self.thread) }.first) }
+          if let item = items[id] ?? nil { fill(&piece, with: item) }
         default: break
         }
         return [piece]
@@ -183,6 +191,30 @@ struct TranscriptView: NSViewRepresentable {
       for key in wanted where pictures[key] == nil { Task { await thread.loadPicture(key) } }
       guard next != pieces else { return }
       apply(next)
+    }
+
+    private func fill(_ piece: inout Piece, with item: InlineItem) {
+      // Later, since a view may measure itself in the middle of being laid out.
+      item.resized = { [weak self] in Task { self?.refresh() } }
+      piece.content = .inline(item.id, name: item.name)
+      piece.width = column
+      piece.height = item.height
+    }
+
+    /// The view for a chunk that is one code block in a language some part draws.
+    private func codeView(_ text: String, _ id: String) -> InlineItem? {
+      guard !Extensions.app.codeViews.isEmpty else { return nil }
+      var (language, code) = ("", "")
+      if let match = text.wholeMatch(of: /\s*(`{3,}|~{3,})[ \t]*(\w+)[^\n]*\n(.*?)\n?\1[ \t]*\s*/.dotMatchesNewlines()) {
+        (language, code) = (match.2.lowercased(), String(match.3))
+      } else if let match = text.wholeMatch(of: /\s*(?:\$\$(.+?)\$\$|\\\[(.+?)\\\])\s*/.dotMatchesNewlines()) {
+        (language, code) = ("math", String(match.1 ?? match.2 ?? ""))
+      }
+      guard let make = Extensions.app.codeViews[language] else { return nil }
+      // The code is part of the name, so a changed diagram is a new one.
+      let id = "code:\(id):\(code.hashValue)"
+      if items[id] == nil { items[id] = .some(make(code, id, thread)) }
+      return items[id] ?? nil
     }
 
     /// Replaces only the pieces that changed, so a streaming answer leaves the rest of the text,
@@ -222,6 +254,7 @@ struct TranscriptView: NSViewRepresentable {
       storage.endEditing()
       pieces = next
       text.fit()
+      placeItems()
       Task { [find] in find?.refresh() }
 
       if follow {
@@ -230,6 +263,11 @@ struct TranscriptView: NSViewRepresentable {
         // The change was above what is on screen: keep what the reader sees in place.
         move(to: oldTop + text.frame.height - oldHeight)
       }
+    }
+
+    private func placeItems() {
+      let shown = items.values.compactMap(\.self)
+      if !shown.isEmpty { text.place(Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { $1 })) }
     }
 
     // MARK: Scrolling
@@ -304,6 +342,11 @@ struct TranscriptView: NSViewRepresentable {
       case .implement: if let entry { model.implement(entry, in: thread) }
       case .implementElsewhere: if let entry { model.implementElsewhere(entry, from: thread) }
       case .fork: model.fork(thread, after: action.value)
+      case .custom:
+        let parts = action.value.split(separator: " ", maxSplits: 1).map(String.init)
+        if parts.count == 2, let entry = thread.detail.entries.last(where: { $0.id == parts[1] }) {
+          Extensions.app.messageActions.first { $0.id == parts[0] }?.act(entry, thread)
+        }
       case .resume: model.run(.resume(threadId: thread.id.id, runId: action.value), on: model.server(thread.id.server))
       case .thread: model.show(.thread(action.value, title: model.server(thread.id.server)?.shell.threads[action.value]?.title))
       case .picture: if let image = pictures[action.value] { PictureWindow.show(image, name: self.name(of: action.value)) }
