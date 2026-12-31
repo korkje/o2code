@@ -413,6 +413,11 @@ struct TranscriptView: NSViewRepresentable {
         }
       case .resume: model.run(.resume(threadId: thread.id.id, runId: action.value), on: model.server(thread.id.server))
       case .thread: model.show(.thread(action.value, title: model.server(thread.id.server)?.shell.threads[action.value]?.title))
+      case .play:
+        let files = blocks.flatMap { block -> [Entry.Attachment] in
+          if case .user(let entry) = block, case .user(_, let files) = entry.content { files } else { [] }
+        }
+        if let file = files.first(where: { $0.id == action.value }) { Extensions.app.playAttachment?(file, model) }
       case .picture: if let image = pictures[action.value] { PictureWindow.show(image, name: self.name(of: action.value)) }
       }
       return true

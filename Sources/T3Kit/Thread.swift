@@ -19,6 +19,8 @@ public struct Entry: Identifiable, Equatable, Sendable {
     public var name: String
     public var mimeType: String
     public var isImage: Bool
+    /// Film or sound.
+    public var isPlayable: Bool { mimeType.hasPrefix("video/") || mimeType.hasPrefix("audio/") }
   }
 
   public enum Content: Equatable, Sendable {
@@ -45,6 +47,8 @@ public struct Entry: Identifiable, Equatable, Sendable {
   }
 
   public let id: String
+  /// The thread it was made in. A fork shows entries of the thread it came from.
+  public var threadId: String?
   public var runId: String?
   /// The message this entry shows, for quoting it.
   public var messageId: String?
@@ -73,6 +77,7 @@ public struct Entry: Identifiable, Equatable, Sendable {
     guard let id = json["id"]?.string, let type = json["type"]?.string else { return nil }
     self.id = id
     self.isLocal = isLocal
+    threadId = json["threadId"]?.string
     runId = json["runId"]?.string
     messageId = json["messageId"]?.string
     ordinal = json["ordinal"]?.number ?? 0

@@ -18,6 +18,8 @@ struct TranscriptAction: Equatable {
     case custom
     /// Shows a picture in full.
     case picture
+    /// Plays the attachment with this id.
+    case play
   }
 
   let kind: Kind

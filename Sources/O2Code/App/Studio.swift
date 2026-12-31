@@ -122,6 +122,13 @@ struct Studio {
       let refs = model.visibleOrder.prefix(Int(parts[0]) ?? 1).map(\.ref)
       if let name = parts[safe: 1] { model.named(GroupNaming(refs: refs, group: nil), name) } else { model.setGroup(refs, to: nil) }
       try? await Task.sleep(for: .seconds(1))
+    // Plays the last sound or film attached in the open thread, without a sound.
+    case "play":
+      let files = model.openThread?.detail.entries.flatMap { if case .user(_, let files) = $0.content { files } else { [Entry.Attachment]() } } ?? []
+      print("attached:", files.map { "\($0.name) \($0.mimeType)" })
+      if let file = files.last(where: \.isPlayable) {
+        window.contentView?.first(TranscriptTextView.self)?.studio(TranscriptAction(.play, file.id).url.absoluteString)
+      }
     case "point-turn": ThreadMap.front?.pointed = Int(value)
     // Lets go of a file over the nth thread.
     case "drop-file":

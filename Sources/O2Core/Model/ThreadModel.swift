@@ -92,7 +92,9 @@ import T3Kit
   @ObservationIgnored private var picturesAsked: Set<String> = []
 
   package func loadPicture(_ key: String) async {
-    guard let connection, picturesAsked.insert(key).inserted else { return }
+    // A film written as a picture would be fetched whole, only to turn out not to be one.
+    let isFilm = ["mp4", "m4v", "mov", "webm", "mkv"].contains((key as NSString).pathExtension.lowercased())
+    guard let connection, !isFilm, picturesAsked.insert(key).inserted else { return }
     let value = String(key[key.index(after: key.firstIndex(of: ":")!)...])
     let resource: JSON = key.hasPrefix("attachment:")
       ? ["_tag": "attachment", "attachmentId": .string(value)] : ["_tag": "media-file", "threadId": .string(id.id), "path": .string(value)]

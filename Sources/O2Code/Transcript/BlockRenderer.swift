@@ -179,6 +179,10 @@ struct BlockRenderer {
     let padding = 14.0
     let widest = width * 0.82 - 2 * padding
     let message = MessageText.render(shown, attributes)
+    for file in unseen where file.isPlayable {
+      let range = (message.string as NSString).range(of: "📎 \(file.name)", options: .backwards)
+      if range.location != NSNotFound { message.addAttributes([.link: TranscriptAction(.play, file.id).url, .foregroundColor: NSColor.linkColor], range: range) }
+    }
     let measured = message.boundingRect(with: NSSize(width: widest, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin)
     // Text views break lines a hair earlier than measuring does.
     let bubble = min(ceil(measured.width) + 4, widest) + 2 * padding

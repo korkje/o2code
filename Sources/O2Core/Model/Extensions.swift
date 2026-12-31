@@ -36,6 +36,8 @@ package struct Extensions {
   package var messageActions: [MessageAction] = []
   /// Adds a file to the message box of what is open.
   package var attachFile: ((URL, AppModel) -> Void)?
+  /// Plays film or sound attached to a message.
+  package var playAttachment: ((Entry.Attachment, AppModel) -> Void)?
   /// Buttons in the message box, before the one that sends.
   package var composerButtons: [() -> AnyView] = []
   /// Runs before a message goes, for parts that still have something to add to it.
