@@ -237,6 +237,9 @@ struct Detail: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .environment(review)
+    .environment(\.textHost, TextHost(
+      page: review.data.webURL?.deletingLastPathComponent().deletingLastPathComponent(), server: review.server,
+      folder: review.data.text("workspaceRoot"), repository: review.ref.repository))
     .environment(\.openURL, OpenURLAction { url in
       guard ["http", "https", "mailto"].contains(url.scheme) else { return .discarded }
       model.open(link: url)

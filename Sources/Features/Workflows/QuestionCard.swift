@@ -24,7 +24,7 @@ struct QuestionCard: View {
         }
         .font(.callout)
         Text(view.title).font(.headline).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        if let body = view.body { Prose(text: body) }
+        if let body = view.body { RunText(text: body) }
         if !view.links.isEmpty {
           Flow {
             ForEach(view.links, id: \.url) { link in

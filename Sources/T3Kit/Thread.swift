@@ -33,6 +33,8 @@ public struct Entry: Identifiable, Equatable, Sendable {
     case plan(String)
     case approval(requestId: String)
     case question(requestId: String)
+    /// An agent waits for a password or key.
+    case secret
     case checkpoint([File])
     /// `threadId` leads to its own conversation, when it has one.
     case subagent(String, threadId: String?)
@@ -109,6 +111,14 @@ public struct Entry: Identifiable, Equatable, Sendable {
     case "proposed_plan": content = .plan(json["markdown"]?.string ?? "")
     case "approval_request": content = .approval(requestId: json["requestId"]?.string ?? "")
     case "user_input_request": content = .question(requestId: json["requestId"]?.string ?? "")
+    case "secret_request":
+      let label = json["label"]?.string ?? "a secret"
+      content = switch json["secretStatus"]?.string {
+      case "saved": .notice("You gave the agent \(label)")
+      case "declined": .notice("You declined to give \(label)")
+      case "cancelled": .notice("The request for \(label) was cancelled")
+      default: .secret
+      }
     case "checkpoint":
       content = .checkpoint((json["files"]?.array ?? []).map {
         File(path: $0["path"]?.string ?? "", added: $0["additions"]?.int ?? 0, removed: $0["deletions"]?.int ?? 0)

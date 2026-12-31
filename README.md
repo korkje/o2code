@@ -12,25 +12,20 @@ You need macOS 26 or later and Xcode 26 or later.
 dev/bundle.sh install   # builds O2 Code.app and copies it to /Applications
 ```
 
-Click Connect This Mac to use the T3 Code on the same Mac. For another machine, create a link there, in T3 Code under Settings → Sharing & access or with `t3 pair` in a terminal, and paste it into o2code. A link works once. Add more machines under Settings.
+Click Connect This Mac to use the T3 Code on the same Mac. For another machine, create a link there, in T3 Code under Settings → Sharing & access or with `t3 pair` in a terminal, and paste it into O2 Code. A link works once. Add more machines under Settings.
 
 O2 Code can’t take over the connections T3 Code already has: T3 Code encrypts them for itself.
 
 ## What works
 
-- Several machines at once, with all their threads in one list
-- The thread list, live and in T3’s order, with Working, Snoozed and Settled folded at the bottom, search, and filters by machine and project
-- Reading threads of any length, live, with Markdown, tables, commands and their output
-- Sending, queueing and stopping, and starting threads, also in a new worktree
-- Approvals and questions, including those of subagents
-- Choice of agent, model, options, permissions and plan mode
-- What a turn or a branch changed, as a diff
-- Dragging threads into another order, or to Pinned, Threads and Settled
-- Pin, settle, archive, mark as unread, add a project, open in an editor
+- **Threads:** several machines at once in one list, live and in T3's order, with pins, snoozing, settling, dragging and search. Conversations of any length, with approvals and questions, side chats, forks and edits of earlier messages.
+- **Message box:** files and pictures, commands, skills, mentions, queueing, and the choice of agent, model, permissions and plan mode.
+- **Code:** changes, files, a terminal, commits and branches, worktrees, project scripts, pull requests and issues.
+- **Around it:** a browser panel, workflows and scheduled tasks, usage and limits, T3's shortcuts, a command palette, and most settings.
 
-Most settings, pull requests, usage, the terminal, the browser, the file tree, commit and push, project scripts and attachments are placeholders. They lead to T3 Code.
+It is young, and has been used by one person. What is still missing is in [ROADMAP.md](ROADMAP.md), and shows as a placeholder in the app.
 
-The whole plan is in [ROADMAP.md](ROADMAP.md).
+O2 Code is made to match one version of T3 Code at a time, now 0.1.18. It is not made by or connected with T3 Tools.
 
 ## How it is built
 
@@ -67,3 +62,7 @@ dev/studio.sh 'thread:Sync offline;wait:2;shot:.dev/shots/thread.png'
 ## Thanks
 
 The protocol follows [T3 Code](https://github.com/pingdotgg/t3code) (MIT). The terminal is [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT). The Swift client in [passingBySol's fork](https://github.com/passingBySol/t3code) (MIT) was a useful reference. Project icons use shapes from [Lucide](https://lucide.dev) (ISC). The licenses are in `Sources/O2Core/Resources/licenses.txt`.
+
+## License
+
+[MIT](LICENSE). Agent logos belong to their owners.

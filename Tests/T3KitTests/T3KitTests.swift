@@ -103,6 +103,14 @@ func thread(_ name: String) throws -> ThreadDetail {
     return threads
   }
 
+  @Test func answeredSecretRequestsReadAsNotices() throws {
+    func content(_ status: String) throws -> Entry.Content {
+      try #require(Entry(["id": "s", "type": "secret_request", "label": "npm token", "secretStatus": .string(status)])).content
+    }
+    #expect(try content("pending") == .secret)
+    #expect(try content("saved") == .notice("You gave the agent npm token"))
+  }
+
   @Test func subagentApprovalReachesTheTopThread() {
     let rows = threads([
       "top": [:], "middle": ["lineage": ["relationshipToParent": "subagent", "parentThreadId": "top"]],

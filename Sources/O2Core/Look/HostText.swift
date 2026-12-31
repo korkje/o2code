@@ -1,20 +1,36 @@
 import AppKit
-import O2Core
 import SwiftUI
 import T3Kit
 
+/// Where a text comes from: what `#12` in it means, and who can read its pictures.
+package struct TextHost {
+  let page: URL?
+  let server: Server?
+  let folder: String
+  let repository: String
+
+  /// `page` is the repository's web page, `folder` its place on the server.
+  package init(page: URL?, server: Server?, folder: String, repository: String) {
+    (self.page, self.server, self.folder, self.repository) = (page, server, folder, repository)
+  }
+}
+
+extension EnvironmentValues {
+  @Entry package var textHost: TextHost?
+}
+
 /// A description or comment as GitHub would lay it out.
-struct Markdown: View {
+package struct HostText: View {
   let source: String
-  init(_ source: String) { self.source = source }
-  @Environment(Review.self) private var review: Review?
+  package init(_ source: String) { self.source = source }
+  @Environment(\.textHost) private var host
   @State private var blocks: [Prose.Block] = []
 
-  var body: some View {
+  package var body: some View {
     Blocks(blocks: blocks)
       .textSelection(.enabled)
       .task(id: source) {
-        let result = await Self.render(source, base: review?.data.webURL?.deletingLastPathComponent().deletingLastPathComponent())
+        let result = await Self.render(source, base: host?.page)
         if !Task.isCancelled { blocks = result }
       }
   }
@@ -150,7 +166,7 @@ nonisolated struct TableLayout: Layout {
 private struct HostPicture: View {
   let url: URL
   let name: String
-  @Environment(Review.self) private var review: Review?
+  @Environment(\.textHost) private var host
   @State private var image: NSImage?
   @State private var failed = false
   private static let cache = NSCache<NSURL, NSImage>()
@@ -178,10 +194,10 @@ private struct HostPicture: View {
   }
 
   private func load() async -> NSImage? {
-    guard let review, let server = review.server, let connection = server.connection else { return nil }
+    guard let host, let server = host.server, let connection = server.connection else { return nil }
     let resource: JSON = [
-      "_tag": "github-media", "cwd": JSON(review.data.text("workspaceRoot")),
-      "url": JSON(url.absoluteString), "repository": JSON(review.ref.repository),
+      "_tag": "github-media", "cwd": .string(host.folder),
+      "url": .string(url.absoluteString), "repository": .string(host.repository),
     ]
     guard let result = try? await connection.call("assets.createUrl", ["resource": resource]),
       let path = result["relativeUrl"]?.string, let target = URL(string: path, relativeTo: server.session.server.base) else { return nil }

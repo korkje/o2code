@@ -22,6 +22,10 @@ package struct Extensions {
   package var commands: [AppCommand] = []
   /// Views that are always there without taking room, for sheets, overlays and background work.
   package var overlays: [() -> AnyView] = []
+  /// What an agent needs from the person, above the message box.
+  package var threadBanners: [(ThreadModel) -> AnyView] = []
+  /// The link of what is open in front of the thread, for Copy Link.
+  package var openLinks: [(AppModel) -> String?] = []
   /// Opens a link from a message when it returns true. The first one that does wins.
   package var linkHandlers: [(URL, AppModel) -> Bool] = []
   /// Tabs on the right that hold something which ends with them.
@@ -31,6 +35,7 @@ package struct Extensions {
 
   package mutating func page(_ page: Page, _ view: @escaping () -> some View) { pages[page] = { AnyView(view()) } }
   package mutating func panel(_ kind: Panel.Kind, _ view: @escaping (Panel) -> some View) { panels[kind] = { AnyView(view($0)) } }
+  package mutating func threadBanner(_ view: @escaping (ThreadModel) -> some View) { threadBanners.append { AnyView(view($0)) } }
   package mutating func overlay(_ view: @escaping () -> some View) { overlays.append { AnyView(view()) } }
 }
 

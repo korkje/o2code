@@ -26,7 +26,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Project scripts | Run, add, edit | ✅ |
 | Terminal | Drawer and tabs, split, links, search, send a selection to the message box | ✅ |
 | Pull requests | ✅ List with filters, summary, timeline, checks, files, review, merge, stacks, linked ones on threads. Left: comment threads inside the diff, merge from a row, a Fix button on each finding | 🔨 |
-| Issues | List, detail, comment, start a thread | 🔨 |
+| Issues | List, detail, create, edit, comment, link to threads, start a thread. Connecting Linear or Jira is left to T3 Code | ✅ |
 | Browser | Local servers and pages, point at elements, zoom. Agents cannot drive it: T3 only lets its own app do that | ✅ |
 
 ## 3. Finding and organising
@@ -45,14 +45,15 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 
 | Part | What it takes | State |
 | --- | --- | --- |
-| Settings | ✅ General, threads, chat, changes, projects, source control, shortcuts, archive, storage, diagnostics. Left: agents, and what T3 keeps per device (sidebar layout and sorting, send key, confirmations, time format) | 🔨 |
+| Settings | ✅ General, threads, chat, changes, projects, source control, shortcuts, archive, storage, diagnostics. Left: what T3 keeps per device (sidebar layout and sorting, send key, confirmations, time format) | 🔨 |
 | Usage | Tokens and cost by day and model, limits | ✅ |
 | Workflows and schedules | Runs, questions, stop and resume, schedules, webhooks. T3 has no way for a client to start a run, so that gives a command to copy or asks an agent | ✅ |
-| Agents | Sign-in, install and update, accounts, custom models | 🔨 |
-| MCP servers, skills, secrets | Lists, sign-in, requests in a thread | 🔨 |
+| Agents | Sign-in, install and update, accounts, custom models | ✅ |
+| MCP servers, skills, secrets | Lists, sign-in, requests in a thread | ✅ |
 | Handoff | Move a thread to another machine | ⬜ |
 | Voice | Dictation, read aloud, with Apple's own speech first | ⬜ |
 | Visual replies and MCP apps | Pages an agent shows inside a thread | ⬜ |
+| Keeping up with T3 | A report of what changed between two T3 versions, our calls run against the new server, a notice when the server is newer than what is tested | ⬜ |
 | A signed app that updates itself | Developer ID, notarised, sign-in kept in the Keychain | ⬜ |
 
 ## Left out

@@ -1,8 +1,8 @@
 import Foundation
 
 /// GitHub's Markdown, with the HTML that people and bots put in it, as blocks to draw.
-nonisolated enum Prose {
-  indirect enum Block: Hashable, Sendable {
+package nonisolated enum Prose {
+  package indirect enum Block: Hashable, Sendable {
     case paragraph(AttributedString)
     case heading(Int, AttributedString)
     case code(String)
@@ -17,7 +17,7 @@ nonisolated enum Prose {
   }
 
   /// `base` is the repository's web page, so that `#12` can be followed.
-  static func blocks(_ source: String, base: URL? = nil) -> [Block] {
+  package static func blocks(_ source: String, base: URL? = nil) -> [Block] {
     var code = [String]()
     let text = protect(source.replacingOccurrences(of: "\r\n", with: "\n"), into: &code)
       .replacing(/<!--[\s\S]*?(?:-->|$)/, with: "")
@@ -25,7 +25,7 @@ nonisolated enum Prose {
   }
 
   /// Only the host's own attachments are loaded. Any other picture stays a link, since loading it
-  /// would tell its owner that the pull request was read.
+  /// would tell its owner that it was read.
   static func isHostMedia(_ url: URL) -> Bool {
     guard url.scheme == "https" else { return false }
     switch url.host() {

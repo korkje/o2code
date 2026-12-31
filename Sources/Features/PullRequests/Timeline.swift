@@ -1,3 +1,4 @@
+import O2Core
 import SwiftUI
 import T3Kit
 
@@ -258,7 +259,7 @@ private struct Comment: View {
         }
       }
       if let path = item["path"]?.string { Text(path).font(.caption.monospaced()) }
-      if Activity.hasBody(item) { Markdown(item.text("body")) }
+      if Activity.hasBody(item) { HostText(item.text("body")) }
       HStack {
         Reactions(item: item)
         if standalone && review.permissions.allows("comment") && Activity.hasBody(item) {

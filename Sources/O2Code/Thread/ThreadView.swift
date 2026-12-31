@@ -70,6 +70,7 @@ struct ThreadView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .rect(cornerRadius: 20))
       }
+      ForEach(Extensions.app.threadBanners.indices, id: \.self) { Extensions.app.threadBanners[$0](thread) }
       MessageBox(isRunning: thread.detail.activeRun != nil)
     }
     .frame(maxWidth: Column.text)

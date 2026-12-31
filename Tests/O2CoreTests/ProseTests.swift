@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import PullRequests
+@testable import O2Core
 
 @Suite struct ProseTests {
   private func text(_ block: Prose.Block) -> String {

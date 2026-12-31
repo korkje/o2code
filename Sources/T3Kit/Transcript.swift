@@ -77,7 +77,7 @@ public enum Transcript {
         flush()
         blocks.append(.notice(entry))
       case .checkpoint(let files): changed = files
-      case .approval, .question: continue  // Shown above the composer while they wait.
+      case .approval, .question, .secret: continue  // Shown above the composer while they wait.
       case .reasoning(let text) where text.isEmpty: continue
       case .command where entry.title == "Workspace ready": continue
       default: work.append(entry)

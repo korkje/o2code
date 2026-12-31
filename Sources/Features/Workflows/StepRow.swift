@@ -218,7 +218,7 @@ struct Said: View {
   var body: some View {
     let start = Wording.saidStart(text, limit: 320)
     VStack(alignment: .leading, spacing: 4) {
-      Prose(text: showsAll ? text : start ?? text)
+      RunText(text: showsAll ? text : start ?? text)
       if start != nil {
         Button(showsAll ? "Show Less" : "Show More") { showsAll.toggle() }.buttonStyle(.link)
       }
@@ -226,20 +226,12 @@ struct Said: View {
   }
 }
 
-/// Markdown as far as running text goes: emphasis, code and links, with headings set in bold.
-struct Prose: View {
+/// What an agent wrote. Links lead to threads and runs in the app.
+struct RunText: View {
   @Environment(AppModel.self) private var model
   let text: String
 
   var body: some View {
-    // Headings and list marks are the two block shapes agents write that would otherwise show as typed.
-    let plain = text.replacing(/(?m)^ {0,3}#{1,6}[ \t]+(.+)$/) { "**\($0.output.1)**" }
-      .replacing(/(?m)^([ \t]*)[-*+][ \t]+/) { "\($0.output.1)• " }
-    let styled = try? AttributedString(
-      markdown: plain, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible))
-    Text(styled ?? AttributedString(text))
-      .textSelection(.enabled)
-      .fixedSize(horizontal: false, vertical: true)
-      .environment(\.openURL, OpenURLAction { model.open(link: $0); return .handled })
+    HostText(text).environment(\.openURL, OpenURLAction { model.open(link: $0); return .handled })
   }
 }

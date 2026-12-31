@@ -19,6 +19,7 @@ enum BuiltIn: FeatureModule {
     ]
   }
 
+  private static func openLink(_ model: AppModel) -> String? { Extensions.app.openLinks.lazy.compactMap { $0(model) }.first }
   private static let hasThread: (AppModel) -> Bool = { $0.selectedThread != nil }
 
   private static let file = [
@@ -53,7 +54,11 @@ enum BuiltIn: FeatureModule {
     AppCommand("thread.snooze", "Snooze…", symbol: "clock", menu: .thread, group: 1, isAvailable: hasThread) { $0.snoozing = $0.chosen },
     AppCommand("thread.rename", "Rename…", symbol: "pencil", menu: .thread, group: 2, isAvailable: hasThread) { $0.renaming = $0.selectedThread?.ref },
     AppCommand("thread.regenerateTitle", "Regenerate Title", symbol: "sparkles", menu: .thread, group: 2, isAvailable: { $0.selectedThread?.isRetitling == false }) { $0.regenerateTitle($0.chosen) },
-    AppCommand("thread.copyReference", "Copy Link", symbol: "link", menu: .thread, group: 2, shortcut: .init("c", [.command, .shift]), isAvailable: hasThread) { $0.copyLink($0.chosen) },
+    AppCommand("thread.copyReference", "Copy Link", symbol: "link", menu: .thread, group: 2, shortcut: .init("c", [.command, .shift]),
+      isAvailable: { openLink($0) != nil || hasThread($0) }
+    ) { model in
+      if let link = openLink(model) { model.copy(link) } else { model.copyLink(model.chosen) }
+    },
     AppCommand("thread.archive", "Archive", symbol: "archivebox", menu: .thread, group: 3, isAvailable: hasThread) { $0.archive($0.chosen) },
     AppCommand("thread.delete", "Delete…", symbol: "trash", menu: .thread, group: 3, isAvailable: hasThread) { $0.deleting = $0.chosen },
   ]

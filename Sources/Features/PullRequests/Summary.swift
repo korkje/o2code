@@ -37,7 +37,7 @@ struct Summary: View {
         Divider()
         Fold("Description") {
           if data.text("body").isEmpty { Text("No description.").foregroundStyle(.secondary) }
-          else { Markdown(data.text("body")) }
+          else { HostText(data.text("body")) }
           Reactions(item: review.activity)
         }
         Divider()
@@ -163,10 +163,10 @@ struct Guide: View {
           if guide["headSha"] != review.data["headSha"] { Text("This guide covers an earlier commit.").foregroundStyle(.secondary) }
           ForEach(guide.items("stops"), id: \.self) { stop in
             Text(stop.text("title")).font(.title3.bold())
-            Markdown(stop.text("summary"))
+            HostText(stop.text("summary"))
             if let attention = stop["attention"], !attention.isNull {
               Label("Look closely · \(attention.text("kind").human)", systemImage: "eye").bold()
-              Markdown(attention.text("note"))
+              HostText(attention.text("note"))
             }
             ForEach(stop.items("excerpts") + stop.items("files") + stop.items("notes"), id: \.self) { item in
               Button(item.text("path") + ((item["start"]?.int ?? item["line"]?.int).map { " · \($0)" } ?? "")) {
@@ -184,7 +184,7 @@ struct Guide: View {
 
   @ViewBuilder private func forNote(_ item: JSON) -> some View {
     ForEach(["caption","note","title","body"], id: \.self) { key in
-      if let text = item[key]?.string, !text.isEmpty { Markdown(text) }
+      if let text = item[key]?.string, !text.isEmpty { HostText(text) }
     }
   }
 }
