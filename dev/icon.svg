@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="512" y1="100" x2="512" y2="924">
+      <stop offset="0" stop-color="#7A7D86"/>
+      <stop offset=".25" stop-color="#383A40"/>
+      <stop offset=".74" stop-color="#1C1D20"/>
+      <stop offset="1" stop-color="#060608"/>
+    </linearGradient>
+    <linearGradient id="surface" gradientUnits="userSpaceOnUse" x1="442" y1="105" x2="582" y2="919">
+      <stop offset="0" stop-color="#2C3038"/>
+      <stop offset=".4" stop-color="#14171C"/>
+      <stop offset=".9" stop-color="#040507"/>
+      <stop offset="1" stop-color="#020203"/>
+    </linearGradient>
+    <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="512" y1="103" x2="512" y2="922">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.27"/>
+      <stop offset=".16" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset=".54" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset=".89" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.17"/>
+    </linearGradient>
+    <linearGradient id="silver" gradientUnits="userSpaceOnUse" x1="484" y1="220" x2="540" y2="809">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset=".38" stop-color="#F6F9FF"/>
+      <stop offset=".7" stop-color="#E1E7F1"/>
+      <stop offset="1" stop-color="#A1ADBC"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#edge)" d="M380 100 H644 C758 100 820 104 870 154 C920 204 924 266 924 380 V644 C924 758 920 820 870 870 C820 920 758 924 644 924 H380 C266 924 204 920 154 870 C104 820 100 758 100 644 V380 C100 266 104 204 154 154 C204 104 266 100 380 100Z"/>
+  <path fill="url(#surface)" d="M380 103 H644 C758 103 817.8 107 867.8 156.2 C917 206.2 921 266 921 380 V644 C921 758 917 817.8 867.8 867.8 C817.8 917 758 921 644 921 H380 C266 921 206.2 917 156.2 867.8 C107 817.8 103 758 103 644 V380 C103 266 107 206.2 156.2 156.2 C206.2 107 266 103 380 103Z"/>
+  <path fill="url(#lip)" d="M380 103 H644 C758 103 817.8 107 867.8 156.2 C917 206.2 921 266 921 380 V644 C921 758 917 817.8 867.8 867.8 C817.8 917 758 921 644 921 H380 C266 921 206.2 917 156.2 867.8 C107 817.8 103 758 103 644 V380 C103 266 107 206.2 156.2 156.2 C206.2 107 266 103 380 103Z"/>
+  <path fill="url(#surface)" d="M380 108 H644 C758 108 814.2 112 864.2 159.8 C912 209.8 916 266 916 380 V644 C916 758 912 814.2 864.2 864.2 C814.2 912 758 916 644 916 H380 C266 916 209.8 912 159.8 864.2 C112 814.2 108 758 108 644 V380 C108 266 112 209.8 159.8 159.8 C209.8 112 266 108 380 108Z"/>
+  <path fill="#85909E" d="M737.38 710 V715 A300 300 0 1 1 797.5 609 H568 V604 L623 562 C760 461 698 314 518 314 C416 314 347 362 326 447 L445 466 C455 432 477 414 510 414 C566 414 579 468 535 502 L343 650 V710Z"/>
+  <path fill="url(#silver)" d="M737.38 710 A300 300 0 1 1 797.5 604 H568 L623 562 C760 456 698 309 518 309 C416 309 347 357 326 442 L445 461 C455 427 477 409 510 409 C566 409 579 463 535 497 L343 644 V710Z"/>
+</svg>
