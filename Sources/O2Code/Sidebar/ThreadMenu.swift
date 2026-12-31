@@ -29,6 +29,7 @@ struct ThreadMenu: View {
     if let ref = refs.first, refs.count == 1 { Button("Rename…", systemImage: "pencil") { model.renaming = ref } }
     if let ref = refs.first, refs.count == 1 { Button("Open in New Window", systemImage: "macwindow.badge.plus") { ThreadWindow.show(ref, model) } }
     Button("Regenerate Title", systemImage: "sparkles") { model.regenerateTitle(refs) }.disabled(threads.contains(where: \.isRetitling))
+    if model.canGroup(refs) { groupItems(threads) }
     Divider()
     Button("Copy Link", systemImage: "link") { model.copyLink(refs) }
     if let thread = threads.first, threads.count == 1 {
@@ -41,6 +42,17 @@ struct ThreadMenu: View {
     Divider()
     Button("Archive", systemImage: "archivebox") { model.archive(refs) }.disabled(threads.contains { $0.status == .working })
     Button("Delete…", systemImage: "trash", role: .destructive) { model.delete(refs) }
+  }
+
+  @ViewBuilder private func groupItems(_ threads: [ThreadSummary]) -> some View {
+    let isGrouped = threads.contains { $0.group != nil }
+    let shared = threads.first?.group.flatMap { first in threads.allSatisfy { $0.group?.id == first.id } ? first : nil }
+    Menu(isGrouped ? "Move to Group" : "Add to Group", systemImage: "square.stack") {
+      ForEach(model.openGroups.filter { $0.id != shared?.id }) { group in Button(group.name) { model.setGroup(refs, to: group) } }
+      Divider()
+      Button("New Group…") { model.naming = GroupNaming(refs: refs, group: nil) }
+    }
+    if isGrouped { Button("Remove from Group", systemImage: "square.stack.3d.up.slash") { model.setGroup(refs, to: nil) } }
   }
 }
 
@@ -68,8 +80,19 @@ struct SnoozeItems: View {
 struct ThreadQuestions: ViewModifier {
   @Environment(AppModel.self) private var model
 
+  @State private var name = ""
+
   func body(content: Content) -> some View {
     content
+      .onChange(of: model.naming != nil) { name = model.naming?.group?.name ?? "" }
+      .alert(
+        model.naming?.group == nil ? "New Group" : "Rename Group",
+        isPresented: .init(get: { model.naming != nil }, set: { if !$0 { model.naming = nil } }), presenting: model.naming
+      ) { naming in
+        TextField("Name", text: $name)
+        Button(naming.group == nil ? "Create" : "Rename") { model.named(naming, name) }
+        Button("Cancel", role: .cancel) {}
+      }
       .sheet(isPresented: .init(get: { !model.snoozing.isEmpty }, set: { if !$0 { model.snoozing = [] } })) { SnoozeSheet(refs: model.snoozing) }
       .alert(title, isPresented: .init(get: { model.asking != nil }, set: { if !$0 { model.asking = nil } }), presenting: model.asking) { question in
         Button(verb(question), role: question.kind == .delete ? .destructive : nil) { model.confirmed(question) }

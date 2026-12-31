@@ -22,6 +22,15 @@ struct ThreadsPane: View {
           SettleRules(targets: targets)
         }
         .jumpSection("settle")
+        if !targets.filter({ Store.shared.supports("threadGroups", $0.server) }).isEmpty {
+          Section("Groups") {
+            Flag(
+              path: "threadGroupsEnabled", title: "Thread groups (beta)",
+              note: "Keep threads with a shared goal together in the sidebar, also across projects and machines.",
+              targets: targets.filter { Store.shared.supports("threadGroups", $0.server) })
+          }
+          .jumpSection("groups")
+        }
         Section("Titles") {
           ModelSetting(
             path: "textGenerationModelSelection", title: "Text generation model",

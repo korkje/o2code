@@ -65,6 +65,9 @@ import T3Kit
   /// Project folders of the sidebar that are closed, and those that show all of their threads.
   package private(set) var closedFolders = Set(isStudio ? [] : UserDefaults.standard.stringArray(forKey: "closedFolders") ?? [])
   package private(set) var fullFolders: Set<String> = []
+  package private(set) var closedGroups = Set(isStudio ? [] : UserDefaults.standard.stringArray(forKey: "closedGroups") ?? [])
+  /// The group being named, for the threads that will join it.
+  package var naming: GroupNaming?
   /// The thread being dragged in the sidebar.
   package private(set) var dragged: Ref?
   private var move: ThreadMove?
@@ -353,7 +356,7 @@ import T3Kit
   }
 
   private func shelvesOnServer(now: Date) -> ThreadShelves {
-    let threads = servers.filter { serverFilter == nil || $0.id == serverFilter }.flatMap(\.shell.listed)
+    let threads = servers.filter { serverFilter == nil || $0.id == serverFilter }.flatMap(\.listed)
       .filter { projectFilter == nil || $0.projectRef == projectFilter }
     let separates = Choices.shared.showsWorkingSection
     guard !search.isEmpty else { return ThreadShelves(threads, now: now, separatesWorking: separates) }
@@ -367,8 +370,8 @@ import T3Kit
   /// The threads in the order the sidebar shows them.
   package var visibleOrder: [ThreadSummary] {
     let shelves = shelves(now: .now)
-    let active = Choices.shared.groupsByProject ? folders(shelves).flatMap(rows) : shelves.active
-    return shelves.pinned + active + [.working, .snoozed, .settled].flatMap { rows(of: $0, in: shelves) }
+    let active = Choices.shared.groupsByProject ? folders(shelves).flatMap(rows) : ordered(.active, in: shelves)
+    return ordered(.pinned, in: shelves) + active + [.working, .snoozed, .settled].flatMap { rows(of: $0, in: shelves) }
   }
 
   // MARK: Project folders
@@ -390,17 +393,53 @@ import T3Kit
 
   package func toggleAll(of folder: ProjectFolder) { fullFolders.formSymmetricDifference([folder.id]) }
 
+  // MARK: Groups
+
+  package func parts(of shelf: ThreadSummary.Shelf, in shelves: ThreadShelves) -> [ShelfPart] {
+    ShelfPart.parts(shelves[shelf], groupsFirst: shelf == .active)
+  }
+
+  private func ordered(_ shelf: ThreadSummary.Shelf, in shelves: ThreadShelves) -> [ThreadSummary] {
+    parts(of: shelf, in: shelves).flatMap { part in
+      switch part {
+      case .thread(let thread): [thread]
+      case .group(let group, let members): rows(of: group, members)
+      }
+    }
+  }
+
+  package func isOpen(_ group: ThreadGroup) -> Bool { !closedGroups.contains(group.id) || !search.isEmpty }
+
+  /// The open thread stays in sight when its group is closed.
+  package func rows(of group: ThreadGroup, _ members: [ThreadSummary]) -> [ThreadSummary] {
+    isOpen(group) ? members : members.filter { $0.ref == selectedThread?.ref }
+  }
+
+  package func toggle(_ group: ThreadGroup) {
+    closedGroups.formSymmetricDifference([group.id])
+    if !Self.isStudio { UserDefaults.standard.set(closedGroups.sorted(), forKey: "closedGroups") }
+  }
+
   // MARK: Moving
 
   /// Moves a dragged thread, and shows it in its new place while the servers catch up.
   package func drop(_ ref: Ref, on shelf: ThreadSummary.Shelf, at index: Int) {
-    guard move == nil, let thread = server(ref.server)?.shell.listed.first(where: { $0.id == ref.id }) else { return }
+    guard move == nil, let thread = server(ref.server)?.listed.first(where: { $0.id == ref.id }) else { return }
+    if thread.group != nil {
+      // Out of its group first. It then has a place of its own, to be dragged from again.
+      switch shelf {
+      case .settled: settle([ref])
+      case .pinned where thread.pinnedAt == nil: togglePin([ref])
+      default: setGroup([ref], to: nil)
+      }
+      return
+    }
     let now = Date.now
     // Folders have an order of their own.
     if shelf == .active, Choices.shared.groupsByProject, shelves(now: now).active.contains(where: { $0.ref == ref }) { return }
     let next = ThreadMove(
-      thread, to: shelf, at: index, shown: shelves(now: now),
-      all: ThreadShelves(servers.flatMap(\.shell.listed), now: now, separatesWorking: Choices.shared.showsWorkingSection), now: now
+      thread, to: shelf, at: index, shown: shelves(now: now).ungrouped,
+      all: ThreadShelves(servers.flatMap(\.listed), now: now, separatesWorking: Choices.shared.showsWorkingSection), now: now
     ) { server($0)?.status == .online }
     guard let next else { return }
     move = next

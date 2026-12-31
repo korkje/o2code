@@ -28,6 +28,8 @@ public enum Command: Sendable {
   case setMode(threadId: String, RuntimeMode)
   case setPlanning(threadId: String, Bool)
   case rename(threadId: String, String)
+  /// Joins a group, or leaves it. Refused when the thread is no longer in `from`.
+  case setGroup(threadId: String, ThreadGroup?, from: ThreadGroup?)
   /// Lets the server write the title again.
   case regenerateTitle(threadId: String)
   /// `restoring` is the thread's `unsettledAt` from before it was settled, to undo that without
@@ -87,6 +89,7 @@ public enum Command: Sendable {
     case .setMode(let id, let mode): fields = command("thread.runtime-mode.set", id, ["runtimeMode": .string(mode.rawValue)])
     case .setPlanning(let id, let on): fields = command("thread.interaction-mode.set", id, ["interactionMode": on ? "plan" : "default"])
     case .rename(let id, let title): fields = command("thread.metadata.update", id, ["title": .string(title)])
+    case .setGroup(let id, let group, let old): fields = command("thread.group.set", id, ["group": group?.json ?? .null, "expectedGroup": old?.json ?? .null])
     case .regenerateTitle(let id): fields = command("thread.metadata.update", id, ["regenerateTitle": true])
     case .settle(let id): fields = command("thread.settle", id)
     case .unsettle(let id, let restoring):

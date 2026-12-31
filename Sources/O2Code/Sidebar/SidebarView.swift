@@ -58,21 +58,25 @@ struct SidebarView: View {
   /// drop after the last row of a run that something else follows.
   private enum Row: Identifiable {
     case header(ThreadSummary.Shelf)
-    case thread(ThreadSummary, ThreadSummary.Shelf, isInFolder: Bool = false)
+    case thread(ThreadSummary, ThreadSummary.Shelf, Place = .list)
+    case group(ThreadGroup, [ThreadSummary])
     case folder(ProjectFolder)
     /// Shows all of a folder, or its first few again.
     case rest(ProjectFolder)
     case gap
     case more(Int)
 
+    enum Place: Equatable { case list, folder, group(ThreadGroup) }
+
     enum ID: Hashable {
-      case header(ThreadSummary.Shelf), thread(Ref), folder(String), rest(String), gap, more
+      case header(ThreadSummary.Shelf), thread(Ref), group(String), folder(String), rest(String), gap, more
     }
 
     var id: ID {
       switch self {
       case .header(let shelf): .header(shelf)
       case .thread(let thread, _, _): .thread(thread.ref)
+      case .group(let group, _): .group(group.id)
       case .folder(let folder): .folder(folder.id)
       case .rest(let folder): .rest(folder.id)
       case .gap: .gap
@@ -86,16 +90,25 @@ struct SidebarView: View {
     let isDragging = model.dragged != nil
     func threads(_ threads: [ThreadSummary], _ shelf: ThreadSummary.Shelf) -> [Row] { threads.map { .thread($0, shelf) } }
 
+    func grouped(_ shelf: ThreadSummary.Shelf) -> [Row] {
+      model.parts(of: shelf, in: shelves).flatMap { part -> [Row] in
+        switch part {
+        case .thread(let thread): return [.thread(thread, shelf)]
+        case .group(let group, let members): return [.group(group, members)] + model.rows(of: group, members).map { .thread($0, shelf, .group(group)) }
+        }
+      }
+    }
+
     var rows: [Row] = []
     let hasPinned = !shelves.pinned.isEmpty || isDragging
-    if hasPinned { rows += [.header(.pinned)] + threads(shelves.pinned, .pinned) + [.header(.active)] }
+    if hasPinned { rows += [.header(.pinned)] + grouped(.pinned) + [.header(.active)] }
     if Choices.shared.groupsByProject {
       for folder in model.folders(shelves) {
-        rows += [.folder(folder)] + model.rows(of: folder).map { .thread($0, .active, isInFolder: true) }
+        rows += [.folder(folder)] + model.rows(of: folder).map { .thread($0, .active, .folder) }
         if folder.threads.count > ProjectFolder.preview, model.isOpen(folder), model.search.isEmpty { rows.append(.rest(folder)) }
       }
     } else {
-      rows += threads(shelves.active, .active)
+      rows += grouped(.active)
     }
     let bottom = [ThreadSummary.Shelf.working, .snoozed, .settled].filter { !shelves[$0].isEmpty || ($0 == .settled && isDragging) }
     if !bottom.isEmpty { rows.append(.gap) }
@@ -107,12 +120,14 @@ struct SidebarView: View {
 
   private func drop(at index: Int, in rows: [Row]) {
     guard let dragged = model.dragged else { return }
+    // Between the heading of a group and its last thread is inside it.
+    if case .thread(_, _, .group(let group))? = rows[safe: index] { return model.setGroup([dragged], to: group) }
     var place = (shelf: ThreadSummary.Shelf.active, index: 0)
     for row in rows.prefix(index) {
       switch row {
       case .header(let shelf): place = (shelf, 0)
-      case .thread: place.index += 1
-      case .gap, .more, .folder, .rest: break
+      case .thread(_, _, .list): place.index += 1
+      case .thread, .group, .gap, .more, .folder, .rest: break
       }
     }
     model.drop(dragged, on: place.shelf, at: place.index)
@@ -124,7 +139,8 @@ struct SidebarView: View {
       ForEach(rows) { row in
         switch row {
         case .header(let shelf): header(shelf, shelves)
-        case .thread(let thread, let shelf, let isInFolder): self.row(thread, on: shelf, isInFolder: isInFolder, now)
+        case .thread(let thread, let shelf, let place): self.row(thread, on: shelf, place, now)
+        case .group(let group, let members): GroupHeader(group: group, members: members)
         case .folder(let folder): FolderHeader(folder: folder)
         case .rest(let folder):
           Button(model.fullFolders.contains(folder.id) ? "Show Less" : "Show \(folder.threads.count - ProjectFolder.preview) More") { model.toggleAll(of: folder) }
@@ -178,12 +194,13 @@ struct SidebarView: View {
       })
   }
 
-  private func row(_ thread: ThreadSummary, on shelf: ThreadSummary.Shelf, isInFolder: Bool, _ now: Date) -> some View {
+  private func row(_ thread: ThreadSummary, on shelf: ThreadSummary.Shelf, _ place: Row.Place, _ now: Date) -> some View {
     let server = model.server(thread.serverId)
     let project = server?.project(thread.projectId)
     return ThreadRow(
       thread: thread, shelf: shelf, project: project, picture: model.picture(of: project), agent: server?.agent(thread.model?.agentId),
-      machine: model.servers.count > 1 && server?.isThisMac != true ? server?.name : nil, now: now, isInFolder: isInFolder)
+      machine: model.servers.count > 1 && server?.isThisMac != true ? server?.name : nil, now: now, isInFolder: place == .folder)
+      .padding(.leading, place == .list || place == .folder ? 0 : 14)
       .background(CalmSelection())
       .modifier(FileTarget(thread: thread.ref))
       .itemProvider {
@@ -402,45 +419,65 @@ private struct ShelfHeader: View {
   }
 }
 
-/// A project with its active threads below it. Closed, it tells how many there are and whether one needs attention.
-private struct FolderHeader: View {
-  @Environment(AppModel.self) private var model
+/// The heading of a folder or a group, which opens and closes it. Closed, it tells how many threads
+/// there are and whether one needs attention.
+private struct FoldHeader<Icon: View, Actions: View>: View {
   @State private var isHovered = false
-  let folder: ProjectFolder
+  let title: String
+  var note: String?
+  let threads: [ThreadSummary]
+  let shown: [ThreadSummary]
+  let isOpen: Bool
+  let toggle: () -> Void
+  @ViewBuilder let icon: Icon
+  /// Beside the title while the pointer is there.
+  @ViewBuilder let actions: Actions
 
   var body: some View {
-    let isOpen = model.isOpen(folder)
-    let shown = Set(model.rows(of: folder).map(\.ref))
+    let seen = Set(shown.map(\.ref))
     HStack(spacing: 5) {
-      Button { model.toggle(folder) } label: {
+      Button(action: toggle) {
         HStack(spacing: 5) {
-          ProjectBadge(picture: model.picture(of: folder.project))
-          Text(folder.project?.title ?? "Unknown project").fontWeight(.medium).lineLimit(1).layoutPriority(1)
-          if let machine { Text(machine).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
-          if let dot = ProjectFolder.dot(for: folder.threads.filter { !shown.contains($0.ref) }) {
+          icon
+          Text(title).fontWeight(.medium).lineLimit(1).layoutPriority(1)
+          if let note { Text(note).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+          if let dot = ProjectFolder.dot(for: threads.filter { !seen.contains($0.ref) }) {
             Circle().fill(dot.color).frame(width: 6, height: 6).accessibilityLabel(dot.label)
           }
           Spacer(minLength: 4)
-          if !isOpen, !folder.threads.isEmpty { Text(folder.threads.count, format: .number).monospacedDigit().font(.subheadline).foregroundStyle(.secondary) }
+          if !isOpen, !threads.isEmpty { Text(threads.count, format: .number).monospacedDigit().font(.subheadline).foregroundStyle(.secondary) }
           Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.secondary).rotationEffect(.degrees(isOpen ? 90 : 0))
         }
         .contentShape(.rect)
       }
       .buttonStyle(.plain).accessibilityValue(isOpen ? "Expanded" : "Collapsed")
-      if isHovered, let project = folder.project { newThread(project).labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary).help("New thread in \(project.title)") }
+      if isHovered { actions.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary) }
     }
     .frame(height: 28).contentShape(.rect)
     .onHover { isHovered = $0 }
+    .selectionDisabled()
+  }
+}
+
+private struct FolderHeader: View {
+  @Environment(AppModel.self) private var model
+  let folder: ProjectFolder
+
+  var body: some View {
+    FoldHeader(
+      title: folder.project?.title ?? "Unknown project", note: machine, threads: folder.threads, shown: model.rows(of: folder),
+      isOpen: model.isOpen(folder), toggle: { model.toggle(folder) }
+    ) {
+      ProjectBadge(picture: model.picture(of: folder.project))
+    } actions: {
+      if let project = folder.project { newThread(project).help("New thread in \(project.title)") }
+    }
     .contextMenu {
       if let project = folder.project {
         newThread(project)
-        Button("Copy Path", systemImage: "document.on.document") {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(project.path, forType: .string)
-        }
+        Button("Copy Path", systemImage: "document.on.document") { model.copy(project.path) }
       }
     }
-    .selectionDisabled()
   }
 
   /// Named when everything in it is on one other machine.
@@ -452,6 +489,40 @@ private struct FolderHeader: View {
 
   private func newThread(_ project: Project) -> some View {
     Button("New Thread", systemImage: "square.and.pencil") { model.destination = .newThread(project.ref) }
+  }
+}
+
+private struct GroupHeader: View {
+  @Environment(AppModel.self) private var model
+  @State private var isTargeted = false
+  let group: ThreadGroup
+  let members: [ThreadSummary]
+
+  var body: some View {
+    let refs = members.map(\.ref)
+    FoldHeader(
+      title: group.name, threads: members, shown: model.rows(of: group, members), isOpen: model.isOpen(group), toggle: { model.toggle(group) }
+    ) {
+      if let icon = group.icon { ProjectBadge(picture: .icon(icon)) } else { Image(systemName: "square.stack").imageScale(.small).foregroundStyle(.secondary).frame(width: 16) }
+    } actions: {}
+    .background(.tint.opacity(isTargeted ? 0.25 : 0), in: .rect(cornerRadius: 6))
+    .background(DropArea(type: .init(UTType.sidebarThread.identifier), isTargeted: $isTargeted) { _ in
+      if let dragged = model.dragged { model.setGroup([dragged], to: group) }
+    })
+    .contextMenu {
+      Button("Rename Group…", systemImage: "pencil") { model.naming = GroupNaming(refs: [], group: group) }
+      Divider()
+      let pinned = refs.filter { model.threads([$0]).first?.pinnedAt != nil }
+      if pinned.isEmpty {
+        Button("Pin Group", systemImage: "pin") { model.togglePin(refs) }
+      } else {
+        Button("Unpin Group", systemImage: "pin.slash") { model.togglePin(pinned) }
+      }
+      Menu("Snooze Group", systemImage: "clock") { SnoozeItems(refs: refs) }.disabled(!members.allSatisfy(\.canSnooze))
+      Button("Settle Group", systemImage: "checkmark.circle") { model.settle(refs) }
+      Divider()
+      Button("Ungroup", systemImage: "square.stack.3d.up.slash") { model.ungroup(group) }
+    }
   }
 }
 
@@ -483,7 +554,7 @@ private struct ShelfGap: View {
   @State private var height = 1.0
 
   var body: some View {
-    Probe(height: $height, rows: [model.dragged.hashValue, content.pinned.count, content.active.count, content.working.count, content.snoozed.count, content.settled.count, model.openShelves.hashValue, model.closedFolders.hashValue, model.fullFolders.hashValue, Choices.shared.groupsByProject.hashValue, model.settledLimit, model.search.hashValue, model.destination.hashValue])
+    Probe(height: $height, rows: [model.dragged.hashValue, content.pinned.count, content.active.count, content.working.count, content.snoozed.count, content.settled.count, model.openShelves.hashValue, model.closedFolders.hashValue, model.closedGroups.hashValue, model.fullFolders.hashValue, Choices.shared.groupsByProject.hashValue, model.settledLimit, model.search.hashValue, model.destination.hashValue])
       .frame(height: height)
       .listRowInsets(EdgeInsets())
       .selectionDisabled()

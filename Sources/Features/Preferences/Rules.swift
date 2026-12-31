@@ -9,7 +9,7 @@ enum Rules {
     "enableAgentDeviceAccess": false, "enablePreviewTunnel": true, "snoozeLimitedThreads": false, "autoResumeLimitedThreads": false,
     "sidebarAutoSettleAfterDays": 7, "sidebarAutoSettleOnMerge": true, "sidebarAutoSettleKeepPullRequests": false,
     "responseStreamingMode": "paragraph", "promptSuggestionsEnabled": true, "backgroundCompactionEnabled": false,
-    "fastWorktreeCheckout": false, "deleteOldToolCalls": false, "workflowsEnabled": false, "workflowSkippedRunsKept": 500,
+    "fastWorktreeCheckout": false, "deleteOldToolCalls": false, "workflowsEnabled": false, "threadGroupsEnabled": false, "workflowSkippedRunsKept": 500,
     "threadTitleInstructions": "", "defaultModelSelection": .null, "fallbackModelSelection": .null,
     "defaultRuntimeMode": "full-access", "defaultThreadEnvMode": .null, "newWorktreesStartFromOrigin": true,
     "worktreeSubmodules": .null, "worktreesDirectory": "", "addProjectBaseDirectory": "", "ghqCloneLayout": false,

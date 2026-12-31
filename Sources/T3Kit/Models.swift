@@ -217,6 +217,8 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   /// The server is writing a new title.
   public var isRetitling: Bool
   public private(set) var pullRequests: [LinkedPullRequest]
+  /// Taken off where groups are not shown.
+  public var group: ThreadGroup?
   /// The agents that had the thread before, by id, the first one first.
   public private(set) var earlierAgents: [String]
   /// The child thread that `status` speaks for, when a subagent needs the person.
@@ -238,6 +240,7 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     isChild = isSideChat || lineage?["relationshipToParent"]?.string == "subagent" || lineage?["workflowStep"]?.bool == true
     parentId = lineage?["parentThreadId"]?.string
     pullRequests = LinkedPullRequest.of(json)
+    group = json["group"].flatMap(ThreadGroup.init)
     earlierAgents = (json["providerInstanceHistory"]?.array ?? []).compactMap(\.string).filter { [current = model?.agentId] in $0 != current }
     let raw = json["status"]?.string ?? "idle"
     let activity = json["activityRunStatus"]
@@ -398,13 +401,13 @@ public struct ThreadShelves: Equatable, Sendable {
   public private(set) var snoozed: [ThreadSummary] = []
   public private(set) var settled: [ThreadSummary] = []
 
-  /// Without a section for busy threads, they stay among the active ones.
+  /// Without a section for busy threads, they stay among the active ones. Those in a group always do.
   public init(_ threads: some Sequence<ThreadSummary>, now: Date, separatesWorking: Bool = true) {
     for thread in threads where !thread.isArchived && !thread.isChild {
       switch thread.shelf(at: now) {
       case .pinned: pinned.append(thread)
       case .active: active.append(thread)
-      case .working: if separatesWorking { working.append(thread) } else { active.append(thread) }
+      case .working: if separatesWorking, thread.group == nil { working.append(thread) } else { active.append(thread) }
       case .snoozed: snoozed.append(thread)
       case .settled: settled.append(thread)
       }
@@ -416,6 +419,24 @@ public struct ThreadShelves: Equatable, Sendable {
     working.sort { Self.newest($0, $1, \.lastMessageAt) }
     snoozed.sort { ($0.snoozedUntil ?? .distantPast, $0.id) < ($1.snoozedUntil ?? .distantPast, $1.id) }
     settled.sort { Self.newest($0, $1) { $0.settledAt ?? $0.lastMessageAt } }
+    joinPinnedGroups()
+  }
+
+  /// One pinned thread keeps its whole group among the pinned ones.
+  private mutating func joinPinnedGroups() {
+    let groups = Set(pinned.compactMap { $0.group?.id })
+    guard !groups.isEmpty else { return }
+    func isJoining(_ thread: ThreadSummary) -> Bool { thread.group.map { groups.contains($0.id) } ?? false }
+    pinned += active.filter(isJoining)
+    active.removeAll(where: isJoining)
+  }
+
+  /// Only what a person puts in order by hand: a group keeps its threads in an order of its own.
+  public var ungrouped: ThreadShelves {
+    var shelves = self
+    shelves.pinned.removeAll { $0.group != nil }
+    shelves.active.removeAll { $0.group != nil }
+    return shelves
   }
 
   mutating func remove(_ row: ThreadMove.Row) -> ThreadSummary? {

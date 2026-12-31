@@ -21,6 +21,13 @@ package struct ThreadQuestion {
   package let refs: [Ref]
 }
 
+/// A group that is getting a name: a new one for these threads, or one that exists.
+package struct GroupNaming {
+  package let refs: [Ref]
+  package let group: ThreadGroup?
+  package init(refs: [Ref], group: ThreadGroup?) { (self.refs, self.group) = (refs, group) }
+}
+
 /// What a person does to threads from the sidebar, the menus and the palette. All of it works on
 /// several threads at once.
 extension AppModel {
@@ -82,6 +89,36 @@ extension AppModel {
     let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let thread = threads([ref]).first, !title.isEmpty, title != thread.title else { return }
     change([thread]) { .rename(threadId: $0.id, title) }
+  }
+
+  // MARK: Groups
+
+  /// Those a thread can join, on any machine.
+  package var openGroups: [ThreadGroup] { ThreadGroup.open(in: servers.filter(\.hasGroups).flatMap(\.shell.listed)) }
+
+  package func canGroup(_ refs: [Ref]) -> Bool { !refs.isEmpty && refs.allSatisfy { server($0.server)?.hasGroups == true } }
+
+  package func setGroup(_ refs: [Ref], to group: ThreadGroup?) {
+    guard canGroup(refs) else { return }
+    change(threads(refs).filter { $0.group?.id != group?.id }) { .setGroup(threadId: $0.id, group, from: $0.group) }
+  }
+
+  /// A name that is taken means the group that has it.
+  package func named(_ naming: GroupNaming, _ name: String) {
+    if let group = naming.group {
+      guard let next = group.renamed(name), next != group else { return }
+      change(members(of: group)) { .setGroup(threadId: $0.id, next, from: $0.group) }
+    } else if let group = ThreadGroup(named: name) {
+      let existing = openGroups.first { $0.name.localizedCaseInsensitiveCompare(group.name) == .orderedSame }
+      setGroup(naming.refs, to: existing ?? group)
+    }
+  }
+
+  package func ungroup(_ group: ThreadGroup) { setGroup(members(of: group).map(\.ref), to: nil) }
+
+  /// Also those that a filter hides.
+  private func members(of group: ThreadGroup) -> [ThreadSummary] {
+    servers.filter(\.hasGroups).flatMap(\.shell.listed).filter { $0.group?.id == group.id && !$0.isArchived }
   }
 
   package func link(to thread: ThreadSummary) -> ThreadLink? {

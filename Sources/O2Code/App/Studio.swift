@@ -116,6 +116,12 @@ struct Studio {
     case "turn":
       ThreadMap.front?.step(Int(value) ?? 1)
       print("turn:", ThreadMap.front.map { "\(($0.current ?? -1) + 1) of \($0.stops.count)" } ?? "no thread")
+    // Puts the first threads of the list in a group: 2=Name. Without a name they leave it.
+    case "group":
+      let parts = value.split(separator: "=", maxSplits: 1).map(String.init)
+      let refs = model.visibleOrder.prefix(Int(parts[0]) ?? 1).map(\.ref)
+      if let name = parts[safe: 1] { model.named(GroupNaming(refs: refs, group: nil), name) } else { model.setGroup(refs, to: nil) }
+      try? await Task.sleep(for: .seconds(1))
     case "point-turn": ThreadMap.front?.pointed = Int(value)
     // Lets go of a file over the nth thread.
     case "drop-file":

@@ -34,6 +34,7 @@ enum Search {
     "writing-messages": ["sendShortcut", "showSkillsInSlashMenu", "followUpBehavior"],
     "reading": ["textSize", "chatWidth", "toolCallVisibility", "openThreadsAtLastUserMessage"],
     "privacy": ["telemetryTier", "agentFeedback.mode"],
+    "groups": ["threadGroupsEnabled"],
     "snooze": ["snoozePresets", "snoozeLimitedThreads", "autoResumeLimitedThreads"],
     "settle": ["sidebarAutoSettleOnMerge", "sidebarAutoSettleAfterDays", "sidebarAutoSettleKeepPullRequests"],
     "titles": ["textGenerationModelSelection", "threadTitleInstructions"],
@@ -72,6 +73,7 @@ enum Search {
     ])
     all += pane("threads", "Threads", [
       ("snoozePresets", "Snooze options", "later tomorrow menu"), ("snoozeLimitedThreads", "Snooze until limits reset", "usage limit"),
+      ("threadGroupsEnabled", "Thread groups", "sidebar"),
       ("autoResumeLimitedThreads", "Resume after usage limits", "continue"), ("sidebarAutoSettleOnMerge", "Auto-settle merged threads", "pull request"),
       ("sidebarAutoSettleAfterDays", "Auto-settle inactive threads", "days of inactivity"),
       ("sidebarAutoSettleKeepPullRequests", "Keep threads with a PR", "pull request settle"),

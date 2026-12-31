@@ -165,6 +165,19 @@ extension Project {
 
   package func startDefaults(projectId: String) -> StartDefaults { StartDefaults(settings: settings, project: project(projectId)) }
 
+  /// A beta of T3, turned on for each machine.
+  package var hasGroups: Bool { capabilities["threadGroups"]?.bool == true && settings["threadGroupsEnabled"]?.bool == true }
+
+  /// The threads for the sidebar, without their groups where those are not shown.
+  package var listed: [ThreadSummary] {
+    if hasGroups, !Choices.shared.groupsByProject { return shell.listed }
+    return shell.listed.map {
+      var thread = $0
+      thread.group = nil
+      return thread
+    }
+  }
+
   /// What a new thread may do. While the settings are unknown it asks first, never the other way.
   package func defaultMode(projectId: String) -> RuntimeMode { hasSettings ? startDefaults(projectId: projectId).mode : .askFirst }
 
