@@ -22,8 +22,8 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | --- | --- | --- |
 | Changes | Turn, uncommitted, branch and per-commit sources, split view, whitespace, folding, comments on lines | 🔨 |
 | Files | Tree, viewer with syntax colours, editing with conflict handling, search in contents | 🔨 |
-| Git | Commit with a written message, push, pull, publish, create a pull request, switch and create branches, worktrees, several repositories | 🔨 |
-| Project scripts | Run, add, edit | 🔨 |
+| Git | Commit with a written message, push, pull, publish, create a pull request, switch and create branches, worktrees, several repositories | ✅ |
+| Project scripts | Run, add, edit | ✅ |
 | Terminal | Drawer and tabs, split, links, search, send a selection to the message box | 🔨 |
 | Pull requests | List with filters, summary, timeline, checks, files, review, merge, linked ones on threads | 🔨 |
 | Issues | List, detail, comment, start a thread | ⬜ |

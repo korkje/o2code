@@ -32,6 +32,8 @@ import T3Kit
 
   package var showsDetails = true
   package var showsTerminal = false
+  /// The terminal to bring forward in the drawer, by T3's id. The drawer clears it once it has.
+  package var requestedTerminal: String?
   package var showsInspector = false
   private var panelSets: [Destination: PanelSet] = [:]
   /// The settings pane in view, by id.

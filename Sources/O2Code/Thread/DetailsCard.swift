@@ -62,15 +62,6 @@ struct EditorRow: View {
   }
 }
 
-struct BranchRow: View {
-  @Environment(AppModel.self) private var model
-  let thread: ThreadSummary
-
-  var body: some View {
-    Label(model.git?.branch ?? thread.branch ?? "No branch", systemImage: "arrow.triangle.branch").lineLimit(1).padding(.horizontal, 8).padding(.vertical, 5)
-  }
-}
-
 struct ChangesRow: View {
   @Environment(AppModel.self) private var model
 

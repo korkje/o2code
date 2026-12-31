@@ -18,7 +18,8 @@ public enum ConnectionError: LocalizedError {
 
   /// Effect encodes a failure as a list of causes; the readable message sits at different depths.
   static func message(in cause: JSON) -> String? {
-    if let text = cause["message"]?.string, !text.isEmpty { return text }
+    // Git and other tools say what went wrong in `detail`, and only which call it was in `message`.
+    for key in ["detail", "message"] { if let text = cause[key]?.string, !text.isEmpty { return text } }
     for key in ["error", "defect", "cause"] {
       if let inner = cause[key], let text = inner.string ?? message(in: inner) { return text }
     }

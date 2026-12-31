@@ -14,7 +14,6 @@ enum BuiltIn: FeatureModule {
     app.detailRows += [
       DetailRow("machine", in: .machine, order: 10) { _ in MachineRow() },
       DetailRow("editor", in: .machine, order: 20) { _ in EditorRow() },
-      DetailRow("branch", in: .git, order: 10) { BranchRow(thread: $0) },
       DetailRow("changes", in: .git, order: 30) { _ in ChangesRow() },
       DetailRow("children", in: .activity, order: 10) { ChildrenRows(thread: $0) },
     ]
