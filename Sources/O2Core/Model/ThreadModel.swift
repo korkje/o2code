@@ -13,6 +13,9 @@ import T3Kit
   /// Output of commands someone opened, by entry id. Threads arrive without it to stay small.
   package private(set) var outputs: [String: String] = [:]
 
+  /// The view of its text, for when a person comes back to it. Let go when it is no longer among the recent ones.
+  @ObservationIgnored package var kept: AnyObject?
+
   private var connection: Connection?
   private var task: Task<Void, Never>?
 

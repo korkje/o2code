@@ -99,6 +99,10 @@ struct Studio {
         }
         try? await Task.sleep(for: .milliseconds(500))
       }
+    case "open":  // Opens a thread and tells how soon it shows, and how evenly the window kept up.
+      guard let found = model.servers.flatMap(\.shell.threads.values).first(where: { $0.title.localizedStandardContains(value) }) else { return print("no thread named \(value)") }
+      await Self.measureOpening(found.title, window) { model.destination = .thread(found.ref) }
+    case "glide": await Self.measureGlide(window, speed: Double(value) ?? 40)
     case "voiceover":
       // What VoiceOver does when it starts, then a read of everything in the window.
       let set = NSSelectorFromString("accessibilitySetValue:forAttribute:")
@@ -414,6 +418,55 @@ extension Studio {
 }
 
 extension Studio {
+  static func measureOpening(_ name: String, _ window: NSWindow, _ start: () -> Void) async {
+    let clock = ContinuousClock()
+    let (began, used, layouts) = (clock.now, usage(), TranscriptView.Coordinator.layouts)
+    let old = window.contentView?.first(TranscriptTextView.self)
+    var gaps: [Duration] = []
+    var shown: Duration?
+    start()
+    while clock.now - began < .seconds(2) {
+      let tick = clock.now
+      try? await Task.sleep(for: .milliseconds(1))
+      gaps.append(clock.now - tick)
+      if shown == nil, let text = window.contentView?.first(TranscriptTextView.self), text !== old, text.textStorage?.length ?? 0 > 0 { shown = clock.now - began }
+    }
+    gaps.sort(by: >)
+    func ms(_ time: Duration) -> String { "\(Int(time / .milliseconds(1)))" }
+    print("open \(name) | shown after", shown.map(ms) ?? "never", "ms | busy", Int((usage() - used) * 1000), "ms | stalls:", gaps.prefix(5).map(ms).joined(separator: " "), "ms | wrapped", TranscriptView.Coordinator.layouts - layouts, "times")
+  }
+
+  /// Scrolls up through the thread at the screen's own pace, as a finger would, and counts the frames that came late.
+  static func measureGlide(_ window: NSWindow, speed: Double) async {
+    guard let scroll = window.contentView?.first(TranscriptTextView.self)?.enclosingScrollView, let screen = window.screen ?? NSScreen.main else { return print("no transcript") }
+    let glide = Glide(scroll, speed: speed)
+    let used = usage()
+    let link = screen.displayLink(target: glide, selector: #selector(Glide.step))
+    link.add(to: .main, forMode: .common)
+    try? await Task.sleep(for: .seconds(4))
+    link.invalidate()
+    let gaps = zip(glide.times.dropFirst(), glide.times).map { $0 - $1 }.sorted(by: >)
+    let frame = link.duration
+    print("glide \(speed) | frames", gaps.count, "| late", gaps.count { $0 > frame * 1.5 }, "| worst", gaps.prefix(5).map { "\(Int($0 * 1000))" }.joined(separator: " "), "ms | busy \(Int((usage() - used) / 4 * 100))%")
+  }
+
+  private final class Glide: NSObject {
+    let scroll: NSScrollView
+    let speed: Double
+    var times: [Double] = []
+    var direction = -1.0
+    init(_ scroll: NSScrollView, speed: Double) { (self.scroll, self.speed) = (scroll, speed) }
+
+    @objc func step(_ link: CADisplayLink) {
+      times.append(CACurrentMediaTime())
+      let clip = scroll.contentView
+      let bottom = (scroll.documentView?.frame.height ?? 0) - clip.bounds.height
+      if clip.bounds.minY <= 0 { direction = 1 } else if clip.bounds.minY >= bottom { direction = -1 }
+      clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY + direction * speed))
+      scroll.reflectScrolledClipView(clip)
+    }
+  }
+
   /// Watches the main thread while an answer streams: how long it was busy, and its longest stall.
   static func measureStream(_ model: AppModel, seconds: Double) async {
     let clock = ContinuousClock()

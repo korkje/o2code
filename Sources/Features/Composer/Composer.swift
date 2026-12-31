@@ -27,7 +27,8 @@ struct ComposerView: View {
   let isRunning: Bool
 
   var body: some View {
-    ComposerBox(isRunning: isRunning, draft: Draft.current(model)).id(model.composerKey)
+    // The box itself stays when another thread is opened. Making it anew would take a frame or two.
+    ComposerBox(isRunning: isRunning, draft: Draft.current(model))
   }
 }
 
@@ -42,7 +43,7 @@ private struct ComposerBox: View {
   var body: some View {
     @Bindable var model = model
     VStack(alignment: .leading, spacing: 8) {
-      QueueView(draft: draft)
+      QueueView(draft: draft).id(draft.key)
       if draft.editing != nil {
         HStack {
           Label("Editing Queued Message", systemImage: "pencil").foregroundStyle(.secondary)
@@ -50,8 +51,8 @@ private struct ComposerBox: View {
           Button("Cancel") { draft.cancelEdit(model) }.help("Keep the message as it was (Esc)")
         }.font(.callout).padding(.leading, 14).padding(.trailing, 8).padding(.top, 8)
       }
-      Shelf(draft: draft).disabled(draft.sending)
-      PendingKeys(draft: draft)
+      Shelf(draft: draft).id(draft.key).disabled(draft.sending)
+      PendingKeys(draft: draft).id(draft.key)
       PromptField(text: $model.draft, prompt: prompt) { Task { await draft.send(model) } }
         .padding(.horizontal, 14).padding(.top, draft.files.isEmpty && model.contexts.isEmpty && draft.keys.isEmpty ? 12 : 6)
         .popover(isPresented: $draft.stashOpen) { StashList(draft: draft) }
@@ -91,12 +92,12 @@ private struct ComposerBox: View {
     .onChange(of: model.contexts) { _, _ in draft.anchor(model) }
     .onChange(of: model.draft) { _, _ in draft.save(model) }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in draft.save(model, immediate: true) }
-    .task(id: model.server?.connection.map(ObjectIdentifier.init)) { await follow() }
+    .task(id: Followed(key: draft.key, connection: model.server?.connection.map(ObjectIdentifier.init))) { await follow(draft) }
     .task(id: model.folder) { await findBranch() }
     .task(id: [model.folder, model.choice?.agentId, draft.config?["environment"]?["environmentId"]?.string]) {
       await refreshCatalog()
     }
-    .background { SentMessages(draft: draft) }
+    .background { SentMessages(draft: draft).id(draft.key) }
     .sheet(item: $draft.adding) { sheet in
       AddSecretSheet(taken: sheet.taken) { name, value in Task { await draft.add(name, value: value, from: sheet, model) } }
     }
@@ -115,7 +116,13 @@ private struct ComposerBox: View {
     }
   }
 
-  private func follow() async {
+  private struct Followed: Hashable {
+    var key: String
+    var connection: ObjectIdentifier?
+  }
+
+  /// The draft is given, since another may be in the box by the time an answer comes.
+  private func follow(_ draft: Draft) async {
     guard let server = model.server, let connection = server.connection else { return }
     do {
       let config = try await connection.call("server.getConfig")

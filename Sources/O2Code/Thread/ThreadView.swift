@@ -2,29 +2,46 @@ import O2Core
 import SwiftUI
 import T3Kit
 
+/// What stays with a thread while others are read: its text, laid out, and what looks through it.
+final class ThreadTools {
+  let find = ThreadFind()
+  let map = ThreadMap()
+  var text: TranscriptView.Coordinator?
+
+  static func of(_ thread: ThreadModel) -> ThreadTools {
+    if let made = thread.kept as? ThreadTools { return made }
+    let made = ThreadTools()
+    thread.kept = made
+    return made
+  }
+}
+
+/// The thread in the main area. Going to another one changes only what differs, since making all of
+/// this anew takes several frames.
 struct ThreadView: View {
   @Environment(AppModel.self) private var model
   let thread: ThreadModel
-  @State private var find = ThreadFind()
-  @State private var map = ThreadMap()
+  private var find: ThreadFind { ThreadTools.of(thread).find }
+  private var map: ThreadMap { ThreadTools.of(thread).map }
 
   var body: some View {
+    let (find, map) = (find, map)
     GeometryReader { outer in
       let reserve = Column.reserve(for: outer.size.width, showsDetails: model.showsDetails)
       GeometryReader { inner in
-        TranscriptView(thread: thread, insets: insets(inner.safeAreaInsets, belowFind: find.isShown && reserve == 0), reserve: reserve, find: find, map: map)
+        TranscriptView(thread: thread, insets: insets(inner.safeAreaInsets, belowFind: find.isShown && reserve == 0), reserve: reserve, find: find, map: map).id(thread.id)
           .ignoresSafeArea(edges: .vertical)
       }
       .safeAreaInset(edge: .bottom, spacing: 0) { bottom.padding(.trailing, reserve).background { fade } }
       .overlay(alignment: .topTrailing) {
         VStack(spacing: 10) {
-          if find.isShown { ThreadFindBar(find: find) }
+          if find.isShown { ThreadFindBar(find: find).id(thread.id) }
           if reserve > 0, let summary = model.selectedThread { DetailsCard(thread: summary, maxHeight: outer.size.height - 32 - (find.isShown ? 50 : 0)) }
         }
         .frame(width: Column.card).padding([.top, .trailing], 16)
       }
       .overlay(alignment: .leading) { if map.stops.count > 1 { ThreadMapRail(map: map) } }
-      .onAppear { (ThreadFind.front, ThreadMap.front) = (find, map) }
+      .onChange(of: thread.id, initial: true) { (ThreadFind.front, ThreadMap.front) = (find, map) }
       .overlay {
         if let error = thread.error {
           ContentUnavailableView("Couldn’t Open This Thread", systemImage: "exclamationmark.triangle", description: Text(error))
@@ -67,7 +84,7 @@ struct ThreadView: View {
 
   private var bottom: some View {
     VStack(alignment: .leading, spacing: 10) {
-      if let run = thread.detail.activeRun, thread.pending.isEmpty { WorkingLine(since: run.startedAt) }
+      if let run = thread.detail.activeRun, thread.pending.isEmpty { WorkingLine(since: run.startedAt).id(run.id) }
       ForEach(thread.pending.prefix(1)) { request in
         RequestCard(threadId: thread.id.id, request: request, waiting: thread.pending.count - 1).id(request.id)
       }
@@ -79,7 +96,7 @@ struct ThreadView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .rect(cornerRadius: 20))
       }
-      ForEach(Extensions.app.threadBanners.indices, id: \.self) { Extensions.app.threadBanners[$0](thread) }
+      ForEach(Extensions.app.threadBanners.indices, id: \.self) { Extensions.app.threadBanners[$0](thread).id(thread.id) }
       MessageBox(isRunning: thread.detail.activeRun != nil)
     }
     .frame(maxWidth: Column.text)

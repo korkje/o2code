@@ -47,7 +47,7 @@ private struct DetailArea: View {
     @Bindable var model = model
     VStack(spacing: 0) {
       switch model.destination {
-      case .thread: if let thread = model.openThread { ThreadView(thread: thread).id(thread.id) }
+      case .thread: if let thread = model.openThread { ThreadView(thread: thread) }
       case .newThread(let project): NewThreadView(project: project)
       case .settings: SettingsView().onExitCommand { model.leavePage() }
       case .page(let page):

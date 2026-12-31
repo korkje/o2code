@@ -35,6 +35,18 @@ struct Piece: Equatable {
   var size = 14.0
   /// How tall an inline view is.
   var height: Double?
+
+  /// About how many characters of text it takes as long to lay out.
+  var weight: Int {
+    switch content {
+    case .answer(let text, _): text.utf8.count + 50
+    case .block(.user(let entry)): entry.content.text.utf8.count + 200
+    case .block(.work(_, let entries, _, let isRunning)): opened.isEmpty && !isRunning ? 100 : entries.count * 100
+    case .block(.plan(let entry)): entry.content.text.utf8.count + 200
+    case .block(.changes(_, let files, _)): min(files.count, 13) * 60 + 60
+    default: 200
+    }
+  }
 }
 
 struct BlockRenderer {
@@ -375,10 +387,21 @@ struct BlockRenderer {
 
   // MARK: Symbols
 
+  private struct Symbol: Hashable { let name: String, color: NSColor, size: Double }
+  /// Making one takes longer than drawing the line it is in, and there are several under each message.
+  private static var symbols: [Symbol: NSImage] = [:]
+
+  private static func image(_ symbol: Symbol) -> NSImage? {
+    if let made = symbols[symbol] { return made }
+    let configuration = NSImage.SymbolConfiguration(pointSize: symbol.size, weight: .regular).applying(.init(hierarchicalColor: symbol.color))
+    let made = NSImage(systemSymbolName: symbol.name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
+    symbols[symbol] = made
+    return made
+  }
+
   static func symbol(_ name: String, color: NSColor, size: Double = 13) -> NSAttributedString {
-    let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .regular).applying(.init(hierarchicalColor: color))
     let attachment = NSTextAttachment()
-    if let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) {
+    if let image = image(Symbol(name: name, color: color, size: size)) {
       attachment.image = image
       let font = NSFont.systemFont(ofSize: 13)
       attachment.bounds = NSRect(x: 0, y: (font.capHeight - image.size.height) / 2, width: image.size.width, height: image.size.height)

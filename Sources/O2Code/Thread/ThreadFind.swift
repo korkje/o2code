@@ -33,6 +33,12 @@ import SwiftUI
     text?.window?.makeFirstResponder(text)
   }
 
+  func reset() {
+    guard isShown, text?.window == nil else { return }
+    (isShown, query) = (false, "")
+    search(moving: false)
+  }
+
   func step(_ by: Int) {
     guard !matches.isEmpty else { return isShown ? () : show() }
     index = (index + by + matches.count) % matches.count

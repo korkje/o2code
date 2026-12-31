@@ -35,7 +35,9 @@ import T3Kit
   package private(set) var openThread: ThreadModel?
   private var isVisiting = false
   /// Recently opened threads, so going back to one shows it at once while it refreshes.
-  private var recentThreads: [ThreadModel] = []
+  private var recentThreads: [ThreadModel] = [] {
+    didSet { for old in oldValue where !recentThreads.contains(where: { $0 === old }) { old.kept = nil } }
+  }
   private var drafts: [String: Draft] = [:]
   /// True when dev/studio.sh drives the app: settings stay unsaved and threads count as seen.
   package static let isStudio = ProcessInfo.processInfo.environment["O2_STUDIO"] != nil
@@ -190,8 +192,7 @@ import T3Kit
     guard openThread?.id != id else { return }
     openThread?.detach()
     let model = recentThreads.first { $0.id == id } ?? ThreadModel(id: id)
-    recentThreads.removeAll { $0.id == id }
-    recentThreads = [model] + recentThreads.prefix(7)
+    recentThreads = [model] + recentThreads.filter { $0.id != id }.prefix(7)
     openThread = model
     if let connection = server?.connection { model.attach(connection) }
     visitOpenThread()

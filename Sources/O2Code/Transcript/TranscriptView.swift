@@ -12,7 +12,21 @@ struct TranscriptView: NSViewRepresentable {
   var find: ThreadFind?
   var map: ThreadMap?
 
-  func makeCoordinator() -> Coordinator { Coordinator(thread: thread, model: model, find: find, map: map) }
+  /// The threads read last keep their text, so going back to one is a matter of putting it in place.
+  func makeCoordinator() -> Coordinator {
+    // Only the main area passes a map. A thread beside it has a view of its own.
+    guard map != nil else { return Coordinator(thread: thread, model: model, find: find, map: map) }
+    let tools = ThreadTools.of(thread)
+    if let kept = tools.text, kept.scroll.superview == nil {
+      kept.connect(find: find, map: map)
+      return kept
+    }
+    let made = Coordinator(thread: thread, model: model, find: find, map: map)
+    tools.text = made
+    return made
+  }
+
+  static func dismantleNSView(_ view: NSScrollView, coordinator: Coordinator) { coordinator.left() }
 
   func makeNSView(context: Context) -> NSScrollView { context.coordinator.scroll }
 
@@ -30,8 +44,8 @@ struct TranscriptView: NSViewRepresentable {
     private let text: TranscriptTextView
     private let thread: ThreadModel
     private let model: AppModel
-    private let find: ThreadFind?
-    private let map: ThreadMap?
+    private var find: ThreadFind?
+    private var map: ThreadMap?
     /// Where the messages a person wrote start in the text.
     private var starts: [Int] = []
     private var renderer = BlockRenderer()
@@ -39,7 +53,13 @@ struct TranscriptView: NSViewRepresentable {
     /// Set until the thread has been brought to where a person wants to start reading.
     private var isOpening = true
 
+    /// What is in the text. Pieces that are still to come in above are only in `all`.
     private var pieces: [Piece] = []
+    private var all: [Piece] = []
+    /// How many of `all`, from the top, are not in the text yet. They come in a few at a time,
+    /// since laying out a long thread at once would hold up the window.
+    private var waiting = 0
+    private var filling: Task<Void, Never>?
     /// The views inside the text, by id. Nil for those no part wants to draw.
     private var items: [String: InlineItem?] = [:]
     private var lengths: [Int] = []
@@ -53,8 +73,6 @@ struct TranscriptView: NSViewRepresentable {
 
     init(thread: ThreadModel, model: AppModel, find: ThreadFind?, map: ThreadMap?) {
       self.thread = thread
-      self.map = map
-      self.find = find
       self.model = model
       text = TranscriptTextView.make()
       super.init()
@@ -66,16 +84,6 @@ struct TranscriptView: NSViewRepresentable {
       }
       text.canAskAside = { [weak self] in self?.model.selectedThread?.isChild == false && self?.model.selectedThread?.ref == self?.thread.id }
       text.owner = { [weak self] in self?.owner(of: $0) }
-      find?.text = text
-      find?.reveal = { [weak self] in self?.reveal($0) }
-      find?.loadAll = { [weak self] in
-        while let self, self.find?.isShown == true, self.thread.detail.olderCursor != nil, self.thread.error == nil {
-          let before = self.thread.detail.olderCursor
-          await self.thread.loadOlder()
-          if self.thread.detail.olderCursor == before { return }
-        }
-      }
-      map?.go = { [weak self] in self?.show(message: $0) }
       scroll.documentView = Paper(text)
       scroll.drawsBackground = false
       scroll.hasVerticalScroller = true
@@ -85,6 +93,24 @@ struct TranscriptView: NSViewRepresentable {
       let center = NotificationCenter.default
       center.addObserver(self, selector: #selector(resized), name: NSView.frameDidChangeNotification, object: scroll)
       center.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+      connect(find: find, map: map)
+    }
+
+    /// Readies it for a view that shows the thread, the first or a later one.
+    func connect(find: ThreadFind?, map: ThreadMap?) {
+      (self.find, self.map) = (find, map)
+      (isOpening, followsEnd) = (true, true)
+      find?.text = text
+      find?.reveal = { [weak self] in self?.reveal($0) }
+      find?.loadAll = { [weak self] in
+        self?.fillNow()
+        while let self, self.find?.isShown == true, self.thread.detail.olderCursor != nil, self.thread.error == nil {
+          let before = self.thread.detail.olderCursor
+          await self.thread.loadOlder()
+          if self.thread.detail.olderCursor == before { return }
+        }
+      }
+      map?.go = { [weak self] in self?.show(message: $0) }
     }
 
     func update(blocks: [Block], size: Double, width: Double, outputs: [String: String], pictures: [String: NSImage], hasOlder: Bool, insets: EdgeInsets, reserve: Double) {
@@ -100,9 +126,12 @@ struct TranscriptView: NSViewRepresentable {
       let changesInsets = scroll.contentInsets.top != next.top || scroll.contentInsets.bottom != next.bottom
       if changesInsets { quietly { scroll.contentInsets = next } }
       self.reserve = reserve
-      if !isSame { refresh() }
+      if !isSame || all.isEmpty { refresh() } else if isOpening, available > 100 { quietly { open() } }
       if changesInsets, followsEnd { scrollToEnd() }
     }
+
+    /// The person went elsewhere. A search does not wait for them.
+    func left() { if let find { Task { find.reset() } } }
 
     /// How often a change of size reached the text, for measuring.
     static var layouts = 0
@@ -121,6 +150,8 @@ struct TranscriptView: NSViewRepresentable {
     private var fittedSize = NSSize.zero
 
     @objc private func resized() {
+      // It has no size while it is out of the window, and gets the old one back.
+      guard scroll.contentSize.width > 0 else { return }
       defer { fittedSize = scroll.frame.size }
       guard scroll.contentSize.width != seenWidth else {
         if followsEnd { scrollToEnd() }
@@ -143,10 +174,40 @@ struct TranscriptView: NSViewRepresentable {
     /// Fits the text to the width there is now. What the reader was at stays where it was.
     private func wrap() {
       Self.layouts += 1
+      let next = widthToWrapTo
+      if next > 100, next != column, text.textStorage?.length ?? 0 > 12_000 { return wrapBeside(next) }
+      wrapping?.cancel()
+      wrapping = nil
       let reading = followsEnd || text.textStorage?.length == 0 ? nil : text.firstVisibleCharacter
       let offset = reading.map { text.top(ofCharacter: $0) - scroll.contentView.bounds.minY }
       wrapTime = ContinuousClock().measure { refresh() }
       if followsEnd { scrollToEnd() } else if let reading, let offset { move(to: min(end, max(-scroll.contentInsets.top, text.top(ofCharacter: reading) - offset))) }
+    }
+
+    private var widthToWrapTo: Double { min(widest, available - 2 * Column.margin) }
+    private var wrapping: Task<Void, Never>?
+
+    /// Wraps a long text beside the one on screen, which stays as it is until then.
+    private func wrapBeside(_ next: Double) {
+      wrapTime = .milliseconds(100)
+      wrapping?.cancel()
+      wrapping = Task { [weak self] in
+        guard let self else { return }
+        let parts = all.map { part in
+          var part = part
+          if part.width != nil { part.width = next }
+          return part
+        }
+        guard let (whole, drawn) = await typeset(parts, next), !Task.isCancelled else { return }
+        wrapping = nil
+        guard next == widthToWrapTo else { return wrap() }
+        column = next
+        quietly {
+          put(whole, parts, drawn)
+          text.place(column: next, x: max(Column.margin, (available - next) / 2))
+        }
+        refresh()
+      }
     }
 
     // MARK: Content
@@ -157,7 +218,7 @@ struct TranscriptView: NSViewRepresentable {
     }
 
     private func fill() {
-      if settling == nil || column == 0 { column = min(widest, available - 2 * Column.margin) }
+      if settling == nil && wrapping == nil || column == 0 { column = widthToWrapTo }
       text.place(column: column, x: max(Column.margin, (available - column) / 2))
 
       let isRunning = thread.detail.activeRun != nil
@@ -205,12 +266,102 @@ struct TranscriptView: NSViewRepresentable {
       }
       for index in next.indices { next[index].size = renderer.size }
       for key in wanted where pictures[key] == nil { Task { await thread.loadPicture(key) } }
-      guard next != pieces else { return }
-      apply(next)
-      if isOpening, !blocks.isEmpty {
-        isOpening = false
-        if Choices.shared.opensAtLastMessage { showLastMessage() }
+      waiting = held(next)
+      all = next
+      let shown = Array(next[waiting...])
+      if shown != pieces { apply(shown) }
+      if isOpening, !blocks.isEmpty { open() }
+      fillLater()
+    }
+
+    /// Goes to where a person wants to start reading.
+    private func open() {
+      isOpening = false
+      updateMap()
+      if Choices.shared.opensAtLastMessage { showLastMessage() } else { scrollToEnd() }
+    }
+
+    /// How many pieces at the top can wait: at first all but the last screens, later those that came in above.
+    private func held(_ next: [Piece]) -> Int {
+      if find?.isShown == true { return 0 }
+      guard let first = pieces.first else {
+        let last = next.lastIndex { if case .block(.user) = $0.content { true } else { false } } ?? next.count
+        return min(last, Self.start(of: next, before: next.count, weighing: 5_000))
       }
+      return next.firstIndex { $0.id == first.id } ?? 0
+    }
+
+    /// Where a stretch of pieces starts that ends at `end` and is about so many characters long.
+    private static func start(of pieces: [Piece], before end: Int, weighing weight: Int) -> Int {
+      var (index, left) = (end, weight)
+      while index > 0, left > 0 {
+        index -= 1
+        left -= pieces[index].weight
+      }
+      return index
+    }
+
+    /// Sets the whole text beside the one on screen and then puts it in its place. Adding above what
+    /// is there would lay out everything below it again, on the main thread.
+    private func fillLater() {
+      guard waiting > 0, filling == nil else { return }
+      filling = Task { [weak self] in
+        try? await Task.sleep(for: .milliseconds(50))
+        while let self, waiting > 0 { await setWhole() }
+        self?.filling = nil
+      }
+    }
+
+    private func setWhole() async {
+      let (parts, column) = (all, column)
+      guard let (whole, drawn) = await typeset(parts, column), waiting > 0, column == self.column else { return }
+      quietly { put(whole, parts, drawn) }
+      // What came in since.
+      refresh()
+    }
+
+    /// Sets a text a little at a time and lays it out away from the main thread. Nil when the size of the text changed meanwhile.
+    private func typeset(_ parts: [Piece], _ width: Double) async -> (Typeset, [Int])? {
+      let size = renderer.size
+      let whole = Typeset(width: width)
+      var drawn: [Int] = []
+      let clock = ContinuousClock()
+      var began = clock.now
+      for part in parts {
+        let text = renderer.render(part)
+        whole.storage.append(text)
+        drawn.append(text.length)
+        guard clock.now - began > .milliseconds(3) else { continue }
+        try? await Task.sleep(for: .milliseconds(6))
+        guard !Task.isCancelled, size == renderer.size else { return nil }
+        began = clock.now
+      }
+      await whole.lay()
+      return size == renderer.size ? (whole, drawn) : nil
+    }
+
+    private func put(_ whole: Typeset, _ parts: [Piece], _ drawn: [Int]) {
+      // Everything on screen is in both, so many characters further down.
+      let shift = pieces.first.flatMap { first in parts.firstIndex { $0.id == first.id } }.map { drawn[..<$0].reduce(0, +) } ?? 0
+      let reading = text.firstVisibleCharacter
+      let offset = text.top(ofCharacter: reading) - scroll.contentView.bounds.minY
+      let selected = text.selectedRange()
+      text.adopt(whole)
+      (pieces, lengths, waiting) = (parts, drawn, 0)
+      text.fit()
+      if selected.length > 0, NSMaxRange(selected) + shift <= whole.storage.length { text.setSelectedRange(NSRange(location: selected.location + shift, length: selected.length)) }
+      placeItems()
+      updateMap()
+      if followsEnd { scrollToEnd() } else { move(to: min(end, max(-scroll.contentInsets.top, text.top(ofCharacter: reading + shift) - offset))) }
+      Task { [find] in find?.refresh() }
+    }
+
+    private func fillNow() { if waiting > 0 { quietly { fill(from: 0) } } }
+
+    private func fill(from index: Int) {
+      guard index < waiting else { return }
+      waiting = index
+      apply(Array(all[index...]))
     }
 
     private func fill(_ piece: inout Piece, with item: InlineItem) {
@@ -223,7 +374,7 @@ struct TranscriptView: NSViewRepresentable {
 
     /// The view for a chunk that is one code block in a language some part draws.
     private func codeView(_ text: String, _ id: String) -> InlineItem? {
-      guard !Extensions.app.codeViews.isEmpty else { return nil }
+      guard !Extensions.app.codeViews.isEmpty, let first = text.first(where: { !$0.isWhitespace }), "`~$\\".contains(first) else { return nil }
       var (language, code) = ("", "")
       if let match = text.wholeMatch(of: /\s*(`{3,}|~{3,})[ \t]*(\w+)[^\n]*\n(.*?)\n?\1[ \t]*\s*/.dotMatchesNewlines()) {
         (language, code) = (match.2.lowercased(), String(match.3))
@@ -275,7 +426,7 @@ struct TranscriptView: NSViewRepresentable {
       pieces = next
       text.fit()
       placeItems()
-      if map != nil { updateMap() }
+      updateMap()
       Task { [find] in find?.refresh() }
 
       if follow {
@@ -287,6 +438,7 @@ struct TranscriptView: NSViewRepresentable {
     }
 
     private func updateMap() {
+      guard map != nil, waiting == 0 else { return }
       var stops: [ThreadMap.Stop] = []
       var place = 0
       starts = []
@@ -308,7 +460,7 @@ struct TranscriptView: NSViewRepresentable {
 
     /// Tells the map which message the reader is at.
     private func updatePlace() {
-      guard let map, !starts.isEmpty else { return }
+      guard let map, waiting == 0, !starts.isEmpty else { return }
       let seen = text.firstVisibleCharacter + 1
       map.reach(end - scroll.contentView.bounds.minY < 30 ? starts.count - 1 : max(0, starts.partitioningIndex { $0 > seen } - 1))
     }
@@ -381,7 +533,7 @@ struct TranscriptView: NSViewRepresentable {
       guard end == knownEnd else { return }
       followsEnd = y >= end - 30
       if map != nil { updatePlace() }
-      if hasOlder, y < 400, !thread.isLoadingOlder { Task { await thread.loadOlder() } }
+      if hasOlder, waiting == 0, y < 2 * scroll.contentView.bounds.height, !thread.isLoadingOlder { Task { await thread.loadOlder() } }
     }
 
     // MARK: Clicks

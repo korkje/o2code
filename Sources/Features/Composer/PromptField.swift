@@ -47,6 +47,13 @@ struct PromptField: NSViewRepresentable {
     let draft = Draft.current(model)
     field.model = model
     let changed = field.draft !== draft
+    if changed, let old = field.draft {
+      // Another thread is in the box now. What is still going on for the one before must not reach the field.
+      old.field = nil
+      field.inputContext?.discardMarkedText()
+      field.dismissed = nil
+      field.takeKeyboard()
+    }
     field.draft = draft
     draft.field = field
     field.isEditable = !draft.sending
@@ -211,8 +218,10 @@ final class PromptTextView: NSTextView {
     super.viewDidMoveToWindow()
     if window == nil { dismissMenu() }
     // Typing works at once when a thread opens, as in T3 Code.
-    if let window { Task { window.makeFirstResponder(self) } }
+    takeKeyboard()
   }
+
+  func takeKeyboard() { if window != nil { Task { window?.makeFirstResponder(self) } } }
 
   override func draw(_ dirty: NSRect) {
     links.drawChips(in: self)

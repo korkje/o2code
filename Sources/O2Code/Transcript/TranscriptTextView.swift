@@ -30,6 +30,25 @@ final class Paper: NSView {
   override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) === self ? text : super.hitTest(point) }
 }
 
+/// A text with its layout, which can be made away from the main thread as long as no view has it.
+nonisolated final class Typeset: @unchecked Sendable {
+  let storage = NSTextStorage()
+  let layout = ChipLayoutManager()
+  let container: NSTextContainer
+
+  init(width: Double) {
+    container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
+    container.lineFragmentPadding = 0
+    layout.addTextContainer(container)
+  }
+
+  /// Nobody else may touch it until this is done.
+  @concurrent func lay() async {
+    storage.addLayoutManager(layout)
+    layout.ensureLayout(for: container)
+  }
+}
+
 final class TranscriptTextView: NSTextView {
   /// Room beside the column, for chips and selections that reach a little over the edge.
   private static let edge = 8.0
@@ -54,12 +73,10 @@ final class TranscriptTextView: NSTextView {
   }()
 
   static func make() -> TranscriptTextView {
-    let (storage, layout) = (NSTextStorage(), ChipLayoutManager())
-    let container = NSTextContainer(size: NSSize(width: 400, height: CGFloat.greatestFiniteMagnitude))
-    container.lineFragmentPadding = 0
-    storage.addLayoutManager(layout)
-    layout.addTextContainer(container)
-    let view = TranscriptTextView(frame: .zero, textContainer: container)
+    let text = Typeset(width: 400)
+    text.storage.addLayoutManager(text.layout)
+    let view = TranscriptTextView(frame: .zero, textContainer: text.container)
+    view.typeset = text
     view.isEditable = false
     view.isSelectable = true
     view.drawsBackground = false
@@ -70,6 +87,19 @@ final class TranscriptTextView: NSTextView {
     view.linkTextAttributes = [.cursor: NSCursor.pointingHand]
     view.setAccessibilityLabel("Transcript")
     return view
+  }
+
+  /// Views don't keep their storage alive when the text system was put together by hand.
+  private var typeset: Typeset?
+
+  /// Shows another text, laid out already.
+  func adopt(_ text: Typeset) {
+    text.layout.pointedAt = pointedAt
+    // `replaceTextContainer` would move the new container to the old layout.
+    textContainer?.textView = nil
+    text.container.textView = self
+    typeset = text
+    needsDisplay = true
   }
 
   /// The panel on the right is see-through, which would change the colours of the fills.
@@ -191,9 +221,15 @@ final class TranscriptTextView: NSTextView {
       }
     }
     if owner != pointedAt {
+      let changed = [pointedAt, owner].compactMap(\.self)
       pointedAt = owner
       (layoutManager as? ChipLayoutManager)?.pointedAt = owner
-      needsDisplay = true
+      // Only the small lines that come and go, not the whole text.
+      if let textStorage {
+        textStorage.enumerateAttribute(.shownWithPointerOn, in: NSRange(location: 0, length: textStorage.length)) { value, range, _ in
+          if let value = value as? String, changed.contains(value) { layoutManager?.invalidateDisplay(forCharacterRange: range) }
+        }
+      }
     }
     guard code?.0 != self.code?.range else { return }
     hideCopyButton()
