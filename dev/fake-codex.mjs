@@ -27,6 +27,11 @@ const model = (id, displayName, isDefault) => ({
   additionalSpeedTiers: [], serviceTiers: [], defaultServiceTier: null,
 });
 
+// The pictures for the README show the names of real models.
+const models = process.env.FAKE_SCENES
+  ? [model("gpt-6.3-astra", "GPT-6.3 Astra", true), model("gpt-6-luna", "GPT-6 Luna", false)]
+  : [model("fake-large", "Fake Large", true), model("fake-small", "Fake Small", false)];
+
 // T3 runs many threads over one process, so each keeps its own folder.
 const folders = new Map();
 const turns = new Map();
@@ -197,7 +202,7 @@ async function runTurn(id, threadId, input) {
 const replies = {
   initialize: () => recorded.initialize,
   "account/read": () => ({ account: null, requiresOpenaiAuth: false }),
-  "model/list": () => ({ data: [model("fake-large", process.env.FAKE_SCENES ? "Large" : "Fake Large", true), model("fake-small", process.env.FAKE_SCENES ? "Small" : "Fake Small", false)], nextCursor: null }),
+  "model/list": () => ({ data: models, nextCursor: null }),
   "skills/list": () => ({ data: [] }),
   "config/read": () => ({ config: {}, origins: {} }),
   "turn/steer": (params) => ({ turnId: params?.expectedTurnId ?? [...turns.keys()].at(-1) }),
