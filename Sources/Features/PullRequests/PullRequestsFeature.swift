@@ -22,6 +22,8 @@ package enum PullRequestsFeature: FeatureModule {
 
   static func read(_ method: String, _ input: JSON, from connection: Connection) async throws -> JSON {
     let fake = fakes[method] ?? .null
+    // So a studio run can look at a read that failed.
+    if let refusal = fake["refuse"]?.string { throw ConnectionError.rejected(["message": JSON(refusal)]) }
     if fakes.has("offline") { return fake.isNull ? [:] : fake }
     return try await connection.call("pullRequests." + method, input, limit: .seconds(60)).laid(under: fake)
   }
@@ -77,6 +79,31 @@ package enum PullRequestsFeature: FeatureModule {
       }
     }
     app.studioSteps["pr-merge"] = { value, _, _ in NotificationCenter.default.post(name: .mergeRequest, object: Int(value)) }
+    // The Markdown field with the keyboard, in the window or a sheet, which a test run never opens.
+    func field() -> MarkdownTextView? { NSApp.windows.reversed().lazy.compactMap { $0.firstResponder as? MarkdownTextView }.first }
+    // The words of a Markdown field, typed where the caret is; \n starts a line.
+    app.studioSteps["pr-type"] = { value, _, _ in
+      guard let field = field() else { return print("no Markdown field") }
+      field.insertText(value.replacing("\\n", with: "\n"), replacementRange: NSRange(location: NSNotFound, length: 0))
+    }
+    // A key pressed in it, as AppKit hands it over: down, up, return, tab, esc, cmd-return or cmd-z.
+    app.studioSteps["pr-key"] = { value, _, _ in
+      guard let field = field(), let window = field.window else { return print("no Markdown field") }
+      if value == "cmd-z" { field.undoManager?.undo(); return }
+      let keys: [String: (UInt16, String)] = ["down": (125, "\u{F701}"), "up": (126, "\u{F700}"), "return": (36, "\r"), "tab": (48, "\t"), "esc": (53, "\u{1B}")]
+      let command = value.hasPrefix("cmd-")
+      guard let key = keys[String(command ? value.dropFirst(4) : value[...])], let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: command ? .command : [], timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: window.windowNumber, context: nil, characters: key.1, charactersIgnoringModifiers: key.1, isARepeat: false, keyCode: key.0)
+      else { return print("no such key") }
+      if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+    }
+    app.studioSteps["pr-field"] = { value, _, _ in
+      guard let field = field() else { return print("[\(value)] no Markdown field") }
+      print("[\(value)] text \(field.string.debugDescription) | caret \(field.selectedRange().location) | list \(field.studio)")
+    }
+    // A popover is drawn apart from the window here, so it takes the app's look, not the window's.
+    app.studioSteps["pr-look"] = { value, _, _ in NSApp.appearance = NSAppearance(named: value == "dark" ? .darkAqua : .aqua) }
     app.studioSteps["pr-fake"] = { value, _, _ in
       fakes = (try? JSON.parse(String(contentsOfFile: value, encoding: .utf8))) ?? .null
     }

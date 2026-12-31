@@ -33,6 +33,15 @@ import ObjectiveC
     replace(#selector(NSWindow.orderFrontRegardless)) { _ in regardless }
     let child: @convention(block) (NSWindow, NSWindow, Int) -> Void = { _, _, _ in }
     replace(#selector(NSWindow.addChildWindow(_:ordered:))) { _ in child }
+    // On every window, since a dialog can open over a sheet too.
+    let begin: @convention(block) (NSWindow, NSWindow, ((Int) -> Void)?) -> Void = { open($1, over: $0, done: $2) }
+    for selector in [#selector(NSWindow.beginSheet(_:completionHandler:)), #selector(NSWindow.beginCriticalSheet(_:completionHandler:))] {
+      replace(selector) { _ in begin }
+    }
+    let end: @convention(block) (NSWindow, NSWindow) -> Void = { close($1, NSApplication.ModalResponse.stop.rawValue) }
+    replace(#selector(NSWindow.endSheet(_:) as (NSWindow) -> (NSWindow) -> Void)) { _ in end }
+    let answer: @convention(block) (NSWindow, NSWindow, Int) -> Void = { close($1, $2) }
+    replace(#selector(NSWindow.endSheet(_:returnCode:))) { _ in answer }
     let modal: @convention(block) (NSApplication, NSWindow) -> Int = { _, _ in
       print("A dialog was asked for that would have blocked the run.")
       return NSApplication.ModalResponse.cancel.rawValue
@@ -69,15 +78,23 @@ import ObjectiveC
     watch()
   }
 
-  static func open(_ sheet: NSWindow, over parent: OffscreenWindow, done: ((NSApplication.ModalResponse) -> Void)?) {
+  private static var answers: [ObjectIdentifier: (Int) -> Void] = [:]
+
+  private static func open(_ sheet: NSWindow, over parent: NSWindow, done: ((Int) -> Void)?) {
+    // A dialog over this sheet must end up here too, and not in a method of the sheet's own.
+    for selector in [#selector(NSWindow.beginSheet(_:completionHandler:)), #selector(NSWindow.beginCriticalSheet(_:completionHandler:))]
+    where class_getMethodImplementation(type(of: sheet), selector) != class_getMethodImplementation(NSWindow.self, selector) {
+      print("\(type(of: sheet)) opens sheets its own way, so the run stops here.")
+      exit(1)
+    }
     kept.append(sheet)
     sheet.appearance = parent.effectiveAppearance
-    parent.answers[ObjectIdentifier(sheet)] = done
+    answers[ObjectIdentifier(sheet)] = done
   }
 
-  static func close(_ sheet: NSWindow, over parent: OffscreenWindow, _ response: NSApplication.ModalResponse) {
+  private static func close(_ sheet: NSWindow, _ response: Int) {
     kept.removeAll { $0 === sheet }
-    parent.answers.removeValue(forKey: ObjectIdentifier(sheet))?(response)
+    answers.removeValue(forKey: ObjectIdentifier(sheet))?(response)
   }
 
   /// Draws the sheet or popover on top, without the glass and shadow that the window server adds.
@@ -130,7 +147,6 @@ import ObjectiveC
 /// The window of a test run, beyond every screen whatever AppKit makes of it.
 final class OffscreenWindow: NSWindow {
   static let place = NSPoint(x: -20_000, y: -20_000)
-  fileprivate var answers: [ObjectIdentifier: (NSApplication.ModalResponse) -> Void] = [:]
 
   override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { NSRect(origin: Self.place, size: frame.size) }
   override func setFrame(_ frame: NSRect, display: Bool) { super.setFrame(NSRect(origin: Self.place, size: frame.size), display: display) }
@@ -143,9 +159,4 @@ final class OffscreenWindow: NSWindow {
   // Draws as the active window without being it.
   override var isKeyWindow: Bool { true }
   override var isMainWindow: Bool { true }
-
-  override func beginSheet(_ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) { Unseen.open(sheet, over: self, done: completionHandler) }
-  override func beginCriticalSheet(_ sheet: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) { Unseen.open(sheet, over: self, done: completionHandler) }
-  override func endSheet(_ sheet: NSWindow) { Unseen.close(sheet, over: self, .stop) }
-  override func endSheet(_ sheet: NSWindow, returnCode: NSApplication.ModalResponse) { Unseen.close(sheet, over: self, returnCode) }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 import T3Kit
 
 enum Tab: String, CaseIterable {
-  case summary = "Summary", timeline = "Timeline", commits = "Commits", files = "Files", guide = "Guide"
+  case summary = "Summary", timeline = "Timeline", commits = "Commits", files = "Files", guide = "Guide", artifacts = "Artifacts"
 }
 
 enum Editor: Identifiable {
@@ -50,6 +50,7 @@ enum Editor: Identifiable {
   var guidesEnabled = false
   var pending: Pending?
   var commit: String?
+  var artifacts = ArtifactPlace()
   var path: String? { didSet { Self.places[ref] = (tab, path) } }
   var drafts = [JSON]()
   /// The line comment being written, and the replies that are open, by thread.
@@ -249,6 +250,7 @@ struct Detail: View {
       switch tab {
       case .files: permissions.host.has("diff")
       case .guide: review.guide["guide"]?.object != nil || review.guide["run"]?.object != nil || review.tab == .guide
+      case .artifacts: Artifact.page(data) != nil
       default: true
       }
     }
@@ -329,15 +331,15 @@ struct Detail: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .environment(review)
-    .environment(\.textHost, TextHost(
-      page: review.data.webURL?.deletingLastPathComponent().deletingLastPathComponent(), server: review.server,
-      folder: review.data.text("workspaceRoot"), repository: review.ref.repository))
+    .environment(\.textHost, textHost)
     .environment(\.openURL, OpenURLAction { url in
       guard ["http", "https", "mailto"].contains(url.scheme) else { return .discarded }
       model.open(link: url)
       return .handled
     })
-    .sheet(item: $review.editor) { editor in EditorSheet(editor: editor, review: review).environment(review) }
+    .sheet(item: $review.editor) { editor in
+      EditorSheet(editor: editor, review: review).environment(review).environment(\.textHost, textHost)
+    }
     .confirmationDialog(review.pending?.title ?? "", isPresented: Binding(get: { review.pending != nil }, set: { if !$0 { review.pending = nil } }),
                         titleVisibility: .visible, presenting: review.pending) { item in
       Button(item.title, role: .destructive) { review.perform(item.change) }
@@ -371,6 +373,11 @@ struct Detail: View {
     }
   }
 
+  private var textHost: TextHost {
+    TextHost(page: data.webURL?.deletingLastPathComponent().deletingLastPathComponent(), server: review.server,
+             folder: data.text("workspaceRoot"), repository: review.ref.repository)
+  }
+
   private func reload() {
     review.newer = false
     review.data = .null
@@ -399,6 +406,8 @@ struct Detail: View {
     case .summary: Summary()
     case .guide: Guide()
     case .files: Files()
+    case .artifacts:
+      if let host = Artifact.page(data) { Artifacts(host: host) } else { Summary() }
     case .timeline, .commits:
       if let error = review.activityError { notice(error) }
       else if review.activity.isNull { ProgressView() }

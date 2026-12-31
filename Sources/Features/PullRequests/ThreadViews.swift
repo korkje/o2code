@@ -32,7 +32,11 @@ struct LineNotes: View {
       ForEach(Array(review.drafts.enumerated()), id: \.offset) { index, draft in
         if file.row(ofDraft: draft) == row && review.composing?.replaces != index { PendingCard(index: index, draft: draft) }
       }
-      if let composing = review.composing, file.row(ofDraft: composing.draft) == row { ComposerCard(composing: composing) }
+      if let composing = review.composing, file.row(ofDraft: composing.draft) == row {
+        // So a suggestion in the preview shows the lines it would replace.
+        ComposerCard(composing: composing)
+          .environment(\.commented, Commented(line: composing.draft["position"]?["newLine"]?.int, file: file, row: row))
+      }
     }
   }
 }
@@ -59,17 +63,14 @@ struct Writer: View {
   let cancel: () -> Void
   @State private var busy = false
   @State private var problem: String?
-  @FocusState private var typing: Bool
+  @State private var typing = false
 
   private var valid: Bool { !busy && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.utf16.count <= 65536 }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      TextEditor(text: $text).font(.body).scrollContentBackground(.hidden).padding(5)
-        .background(.background, in: .rect(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
-        .frame(height: 68).focused($typing).accessibilityLabel(label)
-        .onExitCommand(perform: cancel)
+      MarkdownField(label: label, text: $text, height: 68, typing: $typing, editable: !busy,
+                    submit: { if valid { send() } }, cancel: { if !busy { cancel() } })
       if text.utf16.count > 65536 { Text("Shorten the text to 65,536 characters.").font(.callout) }
       if let problem { Text(problem).font(.callout).textSelection(.enabled) }
       // Stacked where the card is narrow, as beside its other side of the diff.
@@ -88,7 +89,7 @@ struct Writer: View {
           cancelButton
         }.frame(maxWidth: .infinity, alignment: .trailing)
       }.controlSize(.small).lineLimit(1)
-    }.onAppear { typing = true }
+    }
   }
 
   private var cancelButton: some View { Button("Cancel", action: cancel).disabled(busy) }
@@ -98,9 +99,8 @@ struct Writer: View {
   }
 
   private var sendButton: some View {
-    // Only the field being typed in answers ⌘↩, so two open ones never both do.
+    // The field takes ⌘↩ itself, so two open ones never both do.
     Button(action, action: send).buttonStyle(.borderedProminent).disabled(!valid).help("\(action) (⌘↩)")
-      .keyboardShortcut(typing ? KeyboardShortcut(.return, modifiers: .command) : nil)
   }
 
   private func send() {
@@ -123,11 +123,13 @@ private struct PendingCard: View {
       HStack {
         Label("Pending. Sent when you submit the review.", systemImage: "clock").foregroundStyle(.secondary)
         Spacer()
-        Button("Edit Comment", systemImage: "pencil") {
-          review.composing = Composing(draft: draft.adding(["body": .null]), text: draft.text("body"), replaces: index)
-        }.help("Edit")
-        Button("Discard Comment", systemImage: "trash") { review.discardDraft(index) }.help("Discard")
-      }.labelStyle(.iconOnly).buttonStyle(.borderless).font(.callout)
+        Group {
+          Button("Edit Comment", systemImage: "pencil") {
+            review.composing = Composing(draft: draft.adding(["body": .null]), text: draft.text("body"), replaces: index)
+          }.help("Edit")
+          Button("Discard Comment", systemImage: "trash") { review.discardDraft(index) }.help("Discard")
+        }.labelStyle(.iconOnly)
+      }.buttonStyle(.borderless).font(.callout)
       Text(draft.text("body")).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
     }.modifier(CardBox())
   }

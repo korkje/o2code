@@ -21,7 +21,7 @@ struct EditorSheet: View {
   @State private var retry = 0
   @State private var head: JSON?
   @State private var original: JSON = .null
-  @FocusState private var typing: Bool
+  @State private var typing = false
 
   private var isLabel: Bool { if case .labels = editor { true } else { false } }
   private var choosing: Bool { if case .reviewers = editor { true } else { isLabel } }
@@ -45,11 +45,9 @@ struct EditorSheet: View {
       else {
         if case .edit = editor { TextField("Title", text: $title) }
         if case .review = editor { reviewForm }
-        TextEditor(text: $message).font(.body).scrollContentBackground(.hidden).padding(6)
-          .background(.background, in: .rect(cornerRadius: 6))
-          .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
-          .frame(minHeight: 125, idealHeight: 180, maxHeight: 290)
-          .focused($typing).accessibilityLabel("Markdown text")
+        MarkdownField(label: "Markdown text", text: $message, height: 180, typing: $typing, editable: !busy, fixed: true,
+                      submit: primary, cancel: { if !busy { dismiss() } })
+          .frame(minHeight: 155, idealHeight: 210, maxHeight: 320)
         if message.utf16.count > 65536 { Text("Shorten the text to 65,536 characters.") }
       }
       if let problem {
@@ -65,12 +63,11 @@ struct EditorSheet: View {
         }
         if busy || loading { ProgressView().controlSize(.small) }
         Spacer()
-        Button(choosing ? "Done" : "Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
+        // In the text, Return is a new line and Esc closes its list first.
+        Button(choosing ? "Done" : "Cancel") { dismiss() }.keyboardShortcut(typing ? nil : .cancelAction).disabled(busy)
         if !choosing {
-          Button(then == nil ? actionTitle : editor.id) {
-            then = nil
-            if case .rewrite = editor { submit() } else { confirm = true }
-          }.keyboardShortcut(.defaultAction).disabled(!valid)
+          Button(then == nil ? actionTitle : editor.id, action: primary)
+            .buttonStyle(.borderedProminent).keyboardShortcut(typing ? nil : .defaultAction).disabled(!valid)
         }
       }
     }.padding(20).frame(width: 460).interactiveDismissDisabled(busy)
@@ -78,7 +75,6 @@ struct EditorSheet: View {
         Button(actionTitle) { submit() }
       }
       .onAppear {
-        typing = true
         original = review.data
         head = original["headSha"]
         verdict = review.permissions.verdicts.first ?? "comment"
@@ -89,6 +85,12 @@ struct EditorSheet: View {
         default: break
         }
       }
+  }
+
+  private func primary() {
+    guard valid else { return }
+    then = nil
+    if case .rewrite = editor { submit() } else { confirm = true }
   }
 
   private var followUp: String? {
