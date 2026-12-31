@@ -30,6 +30,8 @@ Others' unfinished code never breaks your build this way. A plain `swift build` 
 
 `studio` runs the app where nobody sees it and takes pictures; look at them, in light and dark, at 1300x820 and at a narrow 900x700. Steps are in `Sources/O2Code/App/Studio.swift`; a part can add its own through `studioSteps`. The server's agent is scripted (`dev/fake-codex.mjs`), so a test turn costs nothing.
 
+Sheets, alerts, popovers and menus are never opened in a test run, because macOS would put them on the person's screen (`Sources/O2Code/App/Unseen.swift`). `shot-top:<file>` draws the sheet or popover on top; AppKit menus print their items. Never get around this, and never order in a window, panel or completion list of your own in a test: to look at one, draw its content view.
+
 ## Never
 
 - Bring an app to the front, switch Spaces, move the pointer, or use `open`, `osascript`, `screencapture` or Simulator. The person is working on this Mac. `studio` is the way to look.

@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var window: NSWindow!
 
   func applicationWillFinishLaunching(_ notification: Notification) {
+    if studio != nil { Unseen.start() }
     // Under test the app has no Dock icon and never comes to the front.
     NSApp.setActivationPolicy(studio == nil ? .regular : .accessory)
     Features.start()
@@ -29,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     window.title = "o2code"
     window.setContentSize(NSSize(width: 1280, height: 820))
     model.start()
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model] event in Self.undoes(event, model) ? nil : event }
 
     if let studio {
       studio.run(window: window, model: model)
@@ -37,6 +39,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       window.setFrameAutosaveName("main")
       window.makeKeyAndOrderFront(nil)
     }
+  }
+
+  /// ⌘Z takes back what just happened to a thread, until something is typed. After that it belongs to the text.
+  static func undoes(_ event: NSEvent, _ model: AppModel) -> Bool {
+    guard model.undoNotice?.ownsShortcut == true else { return false }
+    let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    if modifiers == .command, event.charactersIgnoringModifiers == "z" {
+      model.undo()
+      return true
+    }
+    if !modifiers.contains(.command) { model.undoNotice?.ownsShortcut = false }
+    return false
   }
 
   func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {

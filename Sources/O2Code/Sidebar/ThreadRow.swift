@@ -1,0 +1,143 @@
+import O2Core
+import SwiftUI
+import T3Kit
+
+struct ThreadRow: View {
+  @Environment(AppModel.self) private var model
+  @State private var isHovered = false
+  let thread: ThreadSummary
+  let shelf: ThreadSummary.Shelf
+  let project: Project?
+  let picture: ProjectPicture
+  let agent: Agent?
+  /// Named when the thread runs on another machine.
+  let machine: String?
+  let now: Date
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 3) {
+      HStack(spacing: 5) {
+        ProjectBadge(picture: picture)
+        Text(project?.title ?? "Unknown project").foregroundStyle(.secondary)
+        Spacer(minLength: 4)
+        if isHovered, model.renaming == nil { quickActions } else { status.labelStyle(TightLabelStyle()).frame(height: 14) }
+      }
+      .font(.subheadline)
+      if model.renaming == thread.ref {
+        TitleField(thread: thread)
+      } else {
+        Text(thread.title).fontWeight(thread.isUnread ? .semibold : .regular).opacity(thread.isRetitling ? 0.5 : 1)
+      }
+      HStack(spacing: 4) {
+        if let branch = thread.branch {
+          Image(systemName: thread.worktree == nil ? "arrow.triangle.branch" : "folder.badge.gearshape").imageScale(.small)
+          Text(branch).layoutPriority(1)
+        }
+        if let machine {
+          Image(systemName: "desktopcomputer").imageScale(.small).padding(.leading, 4)
+          Text(machine)
+        }
+        Spacer(minLength: 4)
+        AgentMark(driver: agent?.driver ?? thread.model?.agentId ?? "", name: agent?.name ?? thread.model?.agentId ?? "")
+      }
+      .font(.subheadline).foregroundStyle(.secondary)
+    }
+    .lineLimit(1)
+    .padding(.vertical, 4)
+    .contentShape(.rect)
+    .onHover { isHovered = $0 }
+    .help(details)
+    .accessibilityElement(children: model.renaming == thread.ref ? .contain : .combine)
+  }
+
+  /// Settle and snooze at hand, where the time was.
+  private var quickActions: some View {
+    HStack(spacing: 8) {
+      if shelf == .snoozed {
+        Button("Wake", systemImage: "sun.max") { model.wake([thread.ref]) }.help("Wake")
+      } else if thread.canSnooze, shelf != .settled {
+        Menu("Snooze", systemImage: "moon.zzz") { SnoozeItems(refs: [thread.ref]) }
+          .menuStyle(.button).menuIndicator(.hidden).help("Snooze")
+      }
+      if thread.isSettled {
+        Button("Move Back to Active", systemImage: "tray.and.arrow.up") { model.toggleSettled([thread.ref]) }.help("Move back to active")
+      } else {
+        Button("Settle", systemImage: "checkmark.circle") { model.settle([thread.ref]) }.help("Settle")
+      }
+    }
+    .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
+    .frame(height: 14).fixedSize()
+  }
+
+  /// What doesn't fit in the row.
+  private var details: String {
+    var lines = [thread.title]
+    if let branch = thread.branch { lines.append(branch) }
+    if let choice = thread.model { lines.append(agent?.models.first { $0.id == choice.model }?.name ?? choice.model) }
+    if let machine { lines.append(machine) }
+    if let error = thread.error, thread.status == .failed || thread.status == .limited { lines.append(error) }
+    lines.append("Last message " + thread.lastMessageAt.formatted(.relative(presentation: .named)))
+    return lines.joined(separator: "\n")
+  }
+
+  @ViewBuilder private var status: some View {
+    switch thread.status {
+    case .approval: Label("Approval", systemImage: "exclamationmark.shield").foregroundStyle(.orange)
+    case .question: Label("Question", systemImage: "questionmark.bubble").foregroundStyle(.orange)
+    case .plan: Label("Plan", systemImage: "list.clipboard").foregroundStyle(.purple)
+    case .failed: Label("Failed", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+    case .limited: Label("Limit", systemImage: "gauge.with.dots.needle.100percent").foregroundStyle(.red)
+    case .waiting: Label("Waiting", systemImage: "hourglass").foregroundStyle(.secondary)
+    case .working: Label("Working", systemImage: "ellipsis").symbolEffect(.variableColor.iterative).foregroundStyle(.tint)
+    case .ready where thread.isUnread: Label("Done", systemImage: "checkmark.circle").foregroundStyle(.green)
+    case .ready where shelf == .snoozed:
+      Label(SnoozeChoice.remaining(until: thread.snoozedUntil ?? now, now: now), systemImage: "moon.zzz").foregroundStyle(.secondary).monospacedDigit()
+    case .ready: Text(Self.age(from: thread.lastMessageAt, to: now)).foregroundStyle(.secondary).monospacedDigit()
+    }
+  }
+
+  static func age(from date: Date, to now: Date) -> String {
+    let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
+    return switch minutes {
+    case 0: "now"
+    case ..<60: "\(minutes)m"
+    case ..<1440: "\(minutes / 60)h"
+    default: "\(minutes / 1440)d"
+    }
+  }
+}
+
+/// The title as it is being edited, in its place in the row.
+private struct TitleField: View {
+  @Environment(AppModel.self) private var model
+  @FocusState private var isFocused: Bool
+  @State private var title = ""
+  let thread: ThreadSummary
+
+  var body: some View {
+    TextField("Title", text: $title)
+      .textFieldStyle(.plain).focused($isFocused)
+      .onAppear {
+        title = thread.title
+        isFocused = true
+      }
+      .onSubmit(done)
+      .onExitCommand { model.renaming = nil }
+      .onChange(of: isFocused) { if !isFocused { done() } }
+  }
+
+  private func done() {
+    guard model.renaming == thread.ref else { return }
+    model.renaming = nil
+    model.rename(thread.ref, to: title)
+  }
+}
+
+private struct TightLabelStyle: LabelStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    HStack(spacing: 4) {
+      configuration.icon.imageScale(.small)
+      configuration.title
+    }
+  }
+}

@@ -18,7 +18,7 @@ struct Studio {
   }
 
   func run(window: NSWindow, model: AppModel) {
-    window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+    window.setFrameOrigin(OffscreenWindow.place)
     window.orderBack(nil)
     Task {
       for step in steps {
@@ -55,9 +55,15 @@ struct Studio {
     case "draft": model.draft = value
     case "send": await model.send()
     case "transcript": window.contentView?.first(TranscriptTextView.self)?.studio(value)
-    case "click":
+    case "click", "cmd-click", "shift-click", "double-click", "hover":
       let numbers = value.split(separator: "x").compactMap { Double($0) }
-      click(NSPoint(x: numbers[0], y: window.frame.height - numbers[1]), in: window)
+      let point = NSPoint(x: numbers[0], y: window.frame.height - numbers[1])
+      if name == "hover" { hover(point, in: window) } else {
+        click(point, in: window, modifiers: name == "cmd-click" ? .command : name == "shift-click" ? .shift : [], count: name == "double-click" ? 2 : 1)
+      }
+    case "type-text": (window.firstResponder as? NSTextView)?.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
+    case "rename": if let ref = model.selectedThread?.ref { model.rename(ref, to: value) }
+    case "picked": print("[\(value)] picked", model.picked.count, "| open", model.selectedThread?.title ?? "none", "| undo", model.undoNotice?.summary ?? "none", "| renaming", model.renaming != nil)
     case "drag":
       let numbers = value.split { "x>".contains($0) }.compactMap { Double($0) }
       let height = window.frame.height
@@ -70,6 +76,9 @@ struct Studio {
       print("[\(value)]", ThreadSummary.Shelf.allCases.map { shelf in "\(shelf): " + shelves[shelf].map { String($0.title.prefix(9)) }.joined(separator: ", ") }.joined(separator: " | "), "| problem", model.problem ?? "none")
     case "focus": print("focus:", window.firstResponder.map { String(describing: type(of: $0)) } ?? "none")
     case "shot": shoot(window, to: value)
+    // Sheets and popovers are not opened in a test; this draws the one on top.
+    case "shot-top":
+      if let image = Unseen.picture() { try? image.representation(using: .png, properties: [:])?.write(to: URL(filePath: value)) } else { print("no sheet or popover") }
     case "pair": do { try await model.pair(link: value) } catch { print("pairing failed:", error.localizedDescription) }
     case "decide", "answer":
       guard let thread = model.openThread, let request = thread.pending.first else { return print("nothing pending") }
@@ -108,11 +117,26 @@ struct Studio {
   }
 
   /// A click at a point in the window, delivered to it directly. The pointer stays where it is.
-  private func click(_ point: NSPoint, in window: NSWindow) {
+  /// SwiftUI finds what is under the pointer from the event, so the real pointer stays where it is.
+  private func hover(_ point: NSPoint, in window: NSWindow) {
+    guard let event = NSEvent.mouseEvent(
+      with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { return }
+    func visit(_ view: NSView) {
+      for area in view.trackingAreas {
+        guard let owner = area.owner as? NSResponder, view.convert(area.rect.isEmpty ? view.bounds : area.rect, to: nil).contains(point) else { continue }
+        owner.mouseMoved(with: event)
+      }
+      view.subviews.forEach(visit)
+    }
+    window.contentView.map(visit)
+  }
+
+  private func click(_ point: NSPoint, in window: NSWindow, modifiers: NSEvent.ModifierFlags = [], count: Int = 1) {
     func event(_ type: NSEvent.EventType) -> NSEvent? {
       NSEvent.mouseEvent(
-        with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        with: type, location: point, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)
     }
     guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
     // Lists wait for the release inside the press, so it has to be on its way already.
@@ -133,14 +157,6 @@ struct Studio {
     guard let image = capture(.null, onlyThisWindow, UInt32(window.windowNumber), withoutShadow)?.takeRetainedValue() else { return print("no image") }
     try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(filePath: path))
   }
-}
-
-final class OffscreenWindow: NSWindow {
-  override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
-  override var canBecomeKey: Bool { false }
-  // Draws as the active window without being it.
-  override var isKeyWindow: Bool { true }
-  override var isMainWindow: Bool { true }
 }
 
 extension Studio {

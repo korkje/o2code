@@ -38,6 +38,7 @@ struct SidebarView: View {
         Button("New Thread", systemImage: "square.and.pencil", action: model.newThread).help("New thread")
       }
     }
+    .modifier(ThreadQuestions())
     .fileImporter(isPresented: $isAddingProject, allowedContentTypes: [.folder]) { result in
       if case .success(let url) = result { Task { await model.addProject(at: url) } }
     }
@@ -122,6 +123,11 @@ struct SidebarView: View {
       .onInsert(of: [.sidebarThread]) { index, _ in drop(at: index, in: rows) }
     }
     .environment(\.defaultMinListRowHeight, 1)
+    .contextMenu(forSelectionType: Ref.self) { refs in
+      if !refs.isEmpty { ThreadMenu(refs: model.visibleOrder.map(\.ref).filter(refs.contains)) }
+    } primaryAction: { refs in
+      if refs.count == 1 { model.renaming = refs.first }
+    }
     .overlay {
       if model.servers.contains(where: \.shell.isLoaded), shelves == ThreadShelves([], now: now) {
         if model.search.isEmpty { Text("No threads").foregroundStyle(.secondary) } else { ContentUnavailableView.search(text: model.search) }
@@ -142,23 +148,29 @@ struct SidebarView: View {
     }
   }
 
-  private var selection: Binding<Ref?> {
+  /// The open thread is the selected row. With ⌘ or ⇧ several can be picked, and the open one stays open.
+  private var selection: Binding<Set<Ref>> {
     Binding(
-      get: { if case .thread(let ref) = model.destination { ref } else { nil } },
-      set: { if let id = $0 { model.destination = .thread(id) } })
+      get: {
+        if !model.picked.isEmpty { return model.picked }
+        return if case .thread(let ref) = model.destination { [ref] } else { [] }
+      },
+      set: { refs in
+        model.picked = refs.count > 1 ? refs : []
+        if refs.count == 1, let ref = refs.first { model.destination = .thread(ref) }
+      })
   }
 
   private func row(_ thread: ThreadSummary, on shelf: ThreadSummary.Shelf, _ now: Date) -> some View {
     let server = model.server(thread.serverId)
     let project = server?.project(thread.projectId)
     return ThreadRow(
-      thread: thread, project: project, picture: model.picture(of: project), agent: server?.agent(thread.model?.agentId),
+      thread: thread, shelf: shelf, project: project, picture: model.picture(of: project), agent: server?.agent(thread.model?.agentId),
       machine: model.servers.count > 1 && server?.isThisMac != true ? server?.name : nil, now: now)
       .background(CalmSelection())
-      .contextMenu { ThreadActions(thread: thread) }
       .itemProvider {
         // A busy thread has no place of its own to move, and search results have no order.
-        guard shelf != .working, model.search.isEmpty else { return nil }
+        guard shelf != .working, model.search.isEmpty, model.renaming == nil else { return nil }
         model.dragStarted(thread.ref)
         let provider = NSItemProvider()
         provider.registerDataRepresentation(for: .sidebarThread, visibility: .ownProcess) { done in
@@ -179,17 +191,30 @@ struct SidebarView: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 6).help(reason)
         }
       }
-      HStack(spacing: 0) {
-        Button("Settings", systemImage: "gearshape") { model.destination = .settings }.help("Settings")
-        Button { model.destination = .page(.pullRequests) } label: {
-          Label { Text(Page.pullRequests.title) } icon: { PullRequestIcon() }
+      HStack(spacing: 10) {
+        HStack(spacing: 0) {
+          Button("Settings", systemImage: "gearshape") { model.destination = .settings }.help("Settings")
+          Button { model.destination = .page(.pullRequests) } label: {
+            Label { Text(Page.pullRequests.title) } icon: { PullRequestIcon() }
+          }
+          .help(Page.pullRequests.title)
+          Button(Page.usage.title, systemImage: Page.usage.symbol) { model.destination = .page(.usage) }.help(Page.usage.title)
         }
-        .help(Page.pullRequests.title)
-        Button(Page.usage.title, systemImage: Page.usage.symbol) { model.destination = .page(.usage) }.help(Page.usage.title)
+        .buttonStyle(BarButtonStyle()).labelStyle(.iconOnly)
+        .glassEffect(.regular, in: .capsule)
+        if let notice = model.undoNotice {
+          Button { model.undo() } label: {
+            HStack(spacing: 4) {
+              Text(notice.summary).foregroundStyle(.secondary)
+              Text("Undo").foregroundStyle(.tint)
+            }
+            .lineLimit(1).contentShape(.rect)
+          }
+          .buttonStyle(.plain).font(.callout).help("Undo (⌘Z)").transition(.opacity)
+        }
+        Spacer(minLength: 0)
       }
-      .buttonStyle(BarButtonStyle()).labelStyle(.iconOnly)
-      .glassEffect(.regular, in: .capsule)
-      .frame(maxWidth: .infinity, alignment: .leading)
+      .animation(.easeOut(duration: 0.2), value: model.undoNotice?.summary)
       .padding(10)
     }
   }
@@ -391,92 +416,6 @@ private struct ShelfGap: View {
   }
 }
 
-private struct ThreadActions: View {
-  @Environment(AppModel.self) private var model
-  let thread: ThreadSummary
-
-  private func run(_ command: Command) { model.run(command, on: model.server(thread.serverId)) }
-
-  var body: some View {
-    if thread.pinnedAt == nil {
-      Button("Pin", systemImage: "pin") { run(.pin(threadId: thread.id)) }
-    } else {
-      Button("Unpin", systemImage: "pin.slash") { run(.unpin(threadId: thread.id)) }
-    }
-    if thread.isSettled {
-      Button("Move Back to Active", systemImage: "tray.and.arrow.up") { run(.unsettle(threadId: thread.id)) }
-    } else {
-      Button("Settle", systemImage: "checkmark.circle") { run(.settle(threadId: thread.id)) }
-    }
-    Button("Mark as Unread", systemImage: "circle.badge") { run(.markUnread(threadId: thread.id)) }
-    Divider()
-    Button("Archive", systemImage: "archivebox") { run(.archive(threadId: thread.id)) }
-  }
-}
-
-struct ThreadRow: View {
-  let thread: ThreadSummary
-  let project: Project?
-  let picture: ProjectPicture
-  let agent: Agent?
-  /// Named when the thread runs on another machine.
-  let machine: String?
-  let now: Date
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 3) {
-      HStack(spacing: 5) {
-        ProjectBadge(picture: picture)
-        Text(project?.title ?? "Unknown project").foregroundStyle(.secondary)
-        Spacer(minLength: 4)
-        status.labelStyle(TightLabelStyle()).frame(height: 14)
-      }
-      .font(.subheadline)
-      Text(thread.title).fontWeight(thread.isUnread ? .semibold : .regular)
-      HStack(spacing: 4) {
-        if let branch = thread.branch {
-          Image(systemName: thread.worktree == nil ? "arrow.triangle.branch" : "folder.badge.gearshape").imageScale(.small)
-          Text(branch).layoutPriority(1)
-        }
-        if let machine {
-          Image(systemName: "desktopcomputer").imageScale(.small).padding(.leading, 4)
-          Text(machine)
-        }
-        Spacer(minLength: 4)
-        AgentMark(driver: agent?.driver ?? thread.model?.agentId ?? "", name: agent?.name ?? thread.model?.agentId ?? "")
-      }
-      .font(.subheadline).foregroundStyle(.secondary)
-    }
-    .lineLimit(1)
-    .padding(.vertical, 4)
-    .accessibilityElement(children: .combine)
-  }
-
-  @ViewBuilder private var status: some View {
-    switch thread.status {
-    case .approval: Label("Approval", systemImage: "exclamationmark.shield").foregroundStyle(.orange)
-    case .question: Label("Question", systemImage: "questionmark.bubble").foregroundStyle(.orange)
-    case .plan: Label("Plan", systemImage: "list.clipboard").foregroundStyle(.purple)
-    case .failed: Label("Failed", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-    case .limited: Label("Limit", systemImage: "gauge.with.dots.needle.100percent").foregroundStyle(.red)
-    case .waiting: Label("Waiting", systemImage: "hourglass").foregroundStyle(.secondary)
-    case .working: Label("Working", systemImage: "ellipsis").symbolEffect(.variableColor.iterative).foregroundStyle(.tint)
-    case .ready where thread.isUnread: Label("Done", systemImage: "checkmark.circle").foregroundStyle(.green)
-    case .ready: Text(Self.age(from: thread.lastMessageAt, to: now)).foregroundStyle(.secondary).monospacedDigit()
-    }
-  }
-
-  static func age(from date: Date, to now: Date) -> String {
-    let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
-    return switch minutes {
-    case 0: "now"
-    case ..<60: "\(minutes)m"
-    case ..<1440: "\(minutes / 60)h"
-    default: "\(minutes / 1440)d"
-    }
-  }
-}
-
 /// Keeps the list from taking the keyboard, and with it the strong blue selection that comes and
 /// goes with focus. Typing stays in the message box while you move between threads.
 private struct CalmSelection: NSViewRepresentable {
@@ -491,13 +430,4 @@ private struct CalmSelection: NSViewRepresentable {
 
   func makeNSView(context: Context) -> Finder { Finder() }
   func updateNSView(_ view: Finder, context: Context) {}
-}
-
-private struct TightLabelStyle: LabelStyle {
-  func makeBody(configuration: Configuration) -> some View {
-    HStack(spacing: 4) {
-      configuration.icon.imageScale(.small)
-      configuration.title
-    }
-  }
 }

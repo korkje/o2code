@@ -174,6 +174,11 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   private var hasPlan: Bool
   public var snoozedUntil: Date?
   private var snoozedAt: Date?
+  private var unsettledAt: Date?
+  /// There is an answer that can count as unread.
+  public var canBeUnread: Bool
+  /// The server is writing a new title.
+  public var isRetitling: Bool
   /// The child thread that `status` speaks for, when a subagent needs the person.
   public private(set) var askingChildId: String?
 
@@ -224,6 +229,9 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     hasPlan = json["hasActionableProposedPlan"]?.bool == true
     snoozedUntil = json["snoozedUntil"]?.date
     snoozedAt = json["snoozedAt"]?.date
+    unsettledAt = json["unsettledAt"]?.date
+    canBeUnread = json["latestRunCompletedAt"]?.date != nil && wakesOnAnswer && !isLive && json["latestRunQuiet"]?.bool != true
+    isRetitling = json["titleRegeneration"]?.object != nil
     status = ThreadSummary.status(json)
     // The latest run finished after the thread was last opened.
     let finished = json["latestRunQuiet"]?.bool == true ? json["lastResultAt"]?.date : json["latestRunCompletedAt"]?.date
@@ -297,6 +305,21 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     if isSettled { return .settled }
     if pinnedAt != nil { return .pinned }
     return isWorking ? .working : .active
+  }
+
+  /// A thread that waits for the person would wake at once.
+  public var canSnooze: Bool { status != .approval && askingChildId == nil }
+
+  /// What puts the thread back as it is now, after settling, snoozing or unpinning it. The order
+  /// matters: the server keeps no active place for a pinned thread, and pinning ends a snooze.
+  public func undo(settling: Bool = false, snoozing: Bool = false, unpinning: Bool = false, now: Date = .now) -> [Command] {
+    let snooze = shelf(at: now) == .snoozed ? snoozedUntil.map { [Command.snooze(threadId: id, until: $0)] } ?? [] : []
+    if snoozing { return snooze.isEmpty ? [.unsnooze(threadId: id)] : snooze }
+    let pin = Command.pin(threadId: id, key: pinOrder)
+    if unpinning { return [pin] + snooze }
+    guard settling else { return [] }
+    let place = activeOrder.map { [Command.reorderActive(threadId: id, key: $0)] } ?? []
+    return [.unsettle(threadId: id, restoring: unsettledAt.map(JSON.date) ?? .null)] + place + (pinnedAt == nil ? [] : [pin]) + snooze
   }
 
   /// Busy without needing the person. A plan that is ready for them counts as needing them.

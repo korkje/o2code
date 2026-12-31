@@ -433,3 +433,78 @@ func thread(_ name: String) throws -> ThreadDetail {
     #expect(ProjectIcon.automatic(for: name) == .monogram(letters, ProjectIcon.Tint(rawValue: tint)!))
   }
 }
+
+@Suite struct Snoozing {
+  let calendar: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Europe/Oslo")!
+    return calendar
+  }()
+  let locale = Locale(identifier: "nb_NO")
+
+  func list(_ now: String, _ presets: JSON? = nil) throws -> [SnoozeChoice] {
+    SnoozeChoice.list(presets, now: try #require(JSON.parseDate(now)), calendar: calendar, locale: locale)
+  }
+
+  @Test func listsSoonestFirst() throws {
+    // Wednesday 14:00 in Oslo.
+    let menu = try list("2026-07-08T12:00:00.000Z")
+    #expect(menu.map(\.label) == ["In 1 hour", "In 3 hours", "This evening", "Tomorrow", "Next week", "Indefinitely"])
+    #expect(menu.map(\.time).prefix(4) == ["15:00", "17:00", "18:00", "09:00"])
+    #expect(menu[4].until == JSON.parseDate("2026-07-13T07:00:00.000Z"))
+    #expect(SnoozeChoice.isForever(menu[5].until))
+  }
+
+  @Test func leavesOutWhatHasPassedAndDoubles() throws {
+    // Sunday 19:00: this evening is over, and Monday is tomorrow.
+    let menu = try list("2026-07-12T17:00:00.000Z")
+    #expect(menu.map(\.label) == ["In 1 hour", "In 3 hours", "Tomorrow", "Indefinitely"])
+    #expect(try list("2026-07-08T12:00:00.000Z", []).map(\.id) == ["indefinite"])
+  }
+
+  @Test func countsFromTheClick() throws {
+    let menu = try list("2026-07-08T12:00:00.000Z", [["kind": "after", "minutes": 90], ["kind": "at", "day": "wednesday", "time": "08:15"]])
+    #expect(menu.map(\.label) == ["In 90 minutes", "Next Wednesday", "Indefinitely"])
+    let later = try #require(JSON.parseDate("2026-07-08T12:10:00.000Z"))
+    #expect(menu[0].wake(from: later) == later + 5400)
+    #expect(menu[1].wake(from: later) == menu[1].until)
+  }
+
+  @Test func saysHowLongIsLeft() {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect([30, 61, 3600, 7300, 90_000].map { SnoozeChoice.remaining(until: now + $0, now: now) } == ["1m", "1m", "1h", "3h", "2d"])
+    #expect(SnoozeChoice.remaining(until: SnoozeChoice.never, now: now) == "∞")
+  }
+}
+
+@Suite struct ThreadLinks {
+  @Test(arguments: ["t3-thread://v2/env-1/thread:a%3Ab", "https://app.t3.codes/threads/env-1/thread%3Aa%253Ab", "t3-thread://v1/env-1/thread%3Aa%253Ab"])
+  func reads(_ text: String) throws {
+    #expect(ThreadLink(try #require(URL(string: text))) == ThreadLink(environmentId: "env-1", threadId: "thread:a%3Ab"))
+  }
+
+  @Test func writesWhatItReads() throws {
+    let link = ThreadLink(environmentId: "env-1", threadId: "thread:a%3Ab")
+    #expect(ThreadLink(link.url) == link)
+    #expect(link.markdown(title: "Fix [the]\n *thing*") == #"[Fix \[the\] \*thing\*]("# + link.url.absoluteString + ")")
+    #expect(ThreadLink(URL(string: "https://example.com/threads/a/b")!) == nil)
+  }
+}
+
+@Suite struct Undoing {
+  func types(_ commands: [Command]) -> [String] { commands.compactMap { $0.request().payload["type"]?.string } }
+
+  @Test func putsAThreadBackWhereItWas() throws {
+    let now = Date.now
+    let plain = try #require(ThreadSummary(["id": "t", "projectId": "p", "unsettledAt": "2026-07-08T12:00:00.000Z", "activeOrderKey": "a1"]))
+    #expect(types(plain.undo(settling: true)) == ["thread.unsettle", "thread.active.reorder"])
+    #expect(plain.undo(settling: true)[0].request().payload["restoreUnsettledAt"]?.string == "2026-07-08T12:00:00.000Z")
+    #expect(types(plain.undo(snoozing: true)) == ["thread.unsnooze"])
+
+    let pinned = try #require(ThreadSummary(["id": "t", "projectId": "p", "pinnedAt": "2026-07-08T12:00:00.000Z", "pinOrderKey": "b2", "snoozedUntil": .date(now + 900), "snoozedAt": .date(now)]))
+    #expect(types(pinned.undo(settling: true)) == ["thread.unsettle", "thread.pin", "thread.snooze"])
+    #expect(pinned.undo(settling: true)[0].request().payload["restoreUnsettledAt"] == .null)
+    #expect(types(pinned.undo(snoozing: true)) == ["thread.snooze"])
+    #expect(types(pinned.undo(unpinning: true)) == ["thread.pin", "thread.snooze"])
+  }
+}

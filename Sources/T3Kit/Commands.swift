@@ -19,12 +19,16 @@ public enum Command: Sendable {
   case setMode(threadId: String, RuntimeMode)
   case setPlanning(threadId: String, Bool)
   case rename(threadId: String, String)
-  case settle(threadId: String), unsettle(threadId: String)
+  /// Lets the server write the title again.
+  case regenerateTitle(threadId: String)
+  /// `restoring` is the thread's `unsettledAt` from before it was settled, to undo that without
+  /// moving the thread to the top.
+  case settle(threadId: String), unsettle(threadId: String, restoring: JSON? = nil)
   /// `key` is the place among the pinned threads.
   case pin(threadId: String, key: String? = nil), unpin(threadId: String)
   case reorderPinned(threadId: String, key: String), reorderActive(threadId: String, key: String)
-  case unsnooze(threadId: String)
-  case archive(threadId: String), unarchive(threadId: String)
+  case snooze(threadId: String, until: Date), unsnooze(threadId: String)
+  case archive(threadId: String), unarchive(threadId: String), delete(threadId: String)
   case visit(threadId: String), markUnread(threadId: String)
 
   /// The request for the server, with ids of its own. To try again after a lost answer, send the
@@ -57,14 +61,19 @@ public enum Command: Sendable {
     case .setMode(let id, let mode): fields = command("thread.runtime-mode.set", id, ["runtimeMode": .string(mode.rawValue)])
     case .setPlanning(let id, let on): fields = command("thread.interaction-mode.set", id, ["interactionMode": on ? "plan" : "default"])
     case .rename(let id, let title): fields = command("thread.metadata.update", id, ["title": .string(title)])
+    case .regenerateTitle(let id): fields = command("thread.metadata.update", id, ["regenerateTitle": true])
     case .settle(let id): fields = command("thread.settle", id)
-    case .unsettle(let id): fields = command("thread.unsettle", id, ["reason": "user"])
+    case .unsettle(let id, let restoring):
+      fields = command("thread.unsettle", id, ["reason": "user"])
+      fields["restoreUnsettledAt"] = restoring
     case .pin(let id, let key): fields = command("thread.pin", id, key.map { ["orderKey": .string($0)] } ?? [:])
     case .reorderPinned(let id, let key): fields = command("thread.pin.reorder", id, ["orderKey": .string(key)])
     case .reorderActive(let id, let key): fields = command("thread.active.reorder", id, ["orderKey": .string(key)])
+    case .snooze(let id, let date): fields = command("thread.snooze", id, ["snoozedUntil": .date(date)])
     case .unsnooze(let id): fields = command("thread.unsnooze", id, ["reason": "user"])
     case .unpin(let id): fields = command("thread.unpin", id)
     case .archive(let id): fields = command("thread.archive", id)
+    case .delete(let id): fields = command("thread.delete", id)
     case .unarchive(let id): fields = command("thread.unarchive", id)
     case .visit(let id): fields = command("thread.visit", id, ["visitedAt": .date(.now)])
     case .markUnread(let id): fields = command("thread.mark-unread", id)

@@ -62,7 +62,10 @@ final class MainMenu: NSObject, NSMenuItemValidation {
       ]),
       menu("Thread", own(.thread)),
     ]
-    let go = own(.go)
+    // Shortcuts work only for what is in a menu, so commands without a place there are in it unseen.
+    let unseen = Extensions.app.commands.filter { $0.menu == nil && $0.shortcut != nil }.map(item)
+    for item in unseen { (item.isHidden, item.allowsKeyEquivalentWhenHidden) = (true, true) }
+    let go = own(.go) + unseen
     if !go.isEmpty { main.addItem(menu("Go", go)) }
     main.addItem(window)
     NSApp.servicesMenu = services.submenu

@@ -38,6 +38,16 @@ extension JSON: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral, Express
   public init(_ value: String?) { self = value.map(JSON.string) ?? .null }
 }
 
+extension JSON {
+  /// A change to an object as T3 sends it: fields to set, and names of fields to drop.
+  public func patched(set: JSON?, reset: JSON?) -> JSON {
+    guard case .object(var fields) = self else { return set ?? self }
+    for (key, value) in set?.object ?? [:] { fields[key] = value }
+    for key in (reset?.array ?? []).compactMap(\.string) { fields[key] = nil }
+    return .object(fields)
+  }
+}
+
 // MARK: - Dates
 
 extension JSON {

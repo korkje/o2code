@@ -7,7 +7,7 @@ import T3Kit
 enum BuiltIn: FeatureModule {
   static func add(to app: inout Extensions) {
     app.settings.append(SettingsPane("connections", title: "Machines", symbol: "desktopcomputer", order: 10) { MachinesPane() })
-    app.commands += file + view + thread
+    app.commands += file + edit + view + thread + go
     app.detailRows += [
       DetailRow("machine", in: .machine, order: 10) { _ in MachineRow() },
       DetailRow("editor", in: .machine, order: 20) { _ in EditorRow() },
@@ -23,6 +23,10 @@ enum BuiltIn: FeatureModule {
     AppCommand("settings.open", "Settings…", symbol: "gearshape", menu: .app, shortcut: .init(","), isAvailable: { !$0.servers.isEmpty }) { $0.destination = .settings },
   ]
 
+  private static let edit = [
+    AppCommand("thread.undo", title: { $0.undoNotice.map { "Undo \($0.name)" } ?? "Undo Last Thread Change" }, symbol: "arrow.uturn.backward", menu: .edit, isAvailable: { $0.undoNotice != nil }) { $0.undo() },
+  ]
+
   private static let view = [
     AppCommand("threadPanel.toggle", title: { $0.showsDetails ? "Hide Details" : "Show Details" }, symbol: "list.bullet.rectangle", menu: .view, shortcut: .init("b", [.command, .shift])) { $0.showsDetails.toggle() },
     AppCommand("terminal.toggle", title: { $0.showsTerminal ? "Hide Terminal" : "Show Terminal" }, symbol: "terminal", menu: .view, shortcut: .init("j")) { $0.showsTerminal.toggle() },
@@ -31,9 +35,22 @@ enum BuiltIn: FeatureModule {
 
   private static let thread = [
     AppCommand("thread.stop", "Stop", symbol: "stop.fill", menu: .thread, shortcut: .init("."), isAvailable: { $0.openThread?.detail.activeRun != nil }) { $0.stop() },
-    AppCommand("thread.pin", title: { $0.selectedThread?.pinnedAt == nil ? "Pin" : "Unpin" }, symbol: "pin", menu: .thread, group: 1, shortcut: .init("p", [.command, .shift]), isAvailable: hasThread) { $0.togglePin() },
-    AppCommand("thread.settle", title: { $0.selectedThread?.isSettled == true ? "Move Back to Active" : "Settle" }, symbol: "checkmark.circle", menu: .thread, group: 1, shortcut: .init("s", [.command, .shift]), isAvailable: hasThread) { $0.toggleSettled() },
-    AppCommand("thread.next", "Next Thread", symbol: "arrow.down", menu: .thread, group: 2, shortcut: .init("]", [.command, .shift])) { $0.step(1) },
-    AppCommand("thread.previous", "Previous Thread", symbol: "arrow.up", menu: .thread, group: 2, shortcut: .init("[", [.command, .shift])) { $0.step(-1) },
+    AppCommand("thread.pin", title: { $0.chosenThreads.contains { $0.pinnedAt == nil } ? "Pin" : "Unpin" }, symbol: "pin", menu: .thread, group: 1, shortcut: .init("p", [.command, .shift]), isAvailable: hasThread) { $0.togglePin($0.chosen) },
+    AppCommand("thread.settle", title: { $0.chosenThreads.contains { !$0.isSettled } ? "Settle" : "Move Back to Active" }, symbol: "checkmark.circle", menu: .thread, group: 1, shortcut: .init("s", [.command, .shift]), isAvailable: hasThread) { $0.toggleSettled($0.chosen) },
+    AppCommand("thread.snooze", "Snooze…", symbol: "moon.zzz", menu: .thread, group: 1, isAvailable: hasThread) { $0.snoozing = $0.chosen },
+    AppCommand("thread.rename", "Rename…", symbol: "pencil", menu: .thread, group: 2, isAvailable: hasThread) { $0.renaming = $0.selectedThread?.ref },
+    AppCommand("thread.regenerateTitle", "Regenerate Title", symbol: "sparkles", menu: .thread, group: 2, isAvailable: { $0.selectedThread?.isRetitling == false }) { $0.regenerateTitle($0.chosen) },
+    AppCommand("thread.copyReference", "Copy Link", symbol: "link", menu: .thread, group: 2, shortcut: .init("c", [.command, .shift]), isAvailable: hasThread) { $0.copyLink($0.chosen) },
+    AppCommand("thread.archive", "Archive", symbol: "archivebox", menu: .thread, group: 3, isAvailable: hasThread) { $0.archive($0.chosen) },
+    AppCommand("thread.delete", "Delete…", symbol: "trash", menu: .thread, group: 3, isAvailable: hasThread) { $0.deleting = $0.chosen },
   ]
+
+  private static let go = [
+    AppCommand("navigation.back", "Back", symbol: "chevron.left", menu: .go, shortcut: .init("["), isAvailable: { $0.canGoBack }) { $0.goBack() },
+    AppCommand("navigation.forward", "Forward", symbol: "chevron.right", menu: .go, shortcut: .init("]"), isAvailable: { $0.canGoForward }) { $0.goForward() },
+    AppCommand("thread.next", "Next Thread", symbol: "arrow.down", menu: .go, group: 1, shortcut: .init("]", [.command, .shift])) { $0.step(1) },
+    AppCommand("thread.previous", "Previous Thread", symbol: "arrow.up", menu: .go, group: 1, shortcut: .init("[", [.command, .shift])) { $0.step(-1) },
+  ] + (1...9).map { number in
+    AppCommand("thread.jump.\(number)", "Thread \(number)", shortcut: .init("\(number)")) { $0.jump(to: number) }
+  }
 }

@@ -9,7 +9,19 @@ import T3Kit
   /// A failed action, shown once in an alert.
   package var problem: String?
 
-  package var destination: Destination? { didSet { if destination != oldValue { destinationChanged() } } }
+  package var destination: Destination? {
+    didSet {
+      guard destination != oldValue else { return }
+      if !isTravelling, let oldValue {
+        past = past.suffix(49) + [oldValue]
+        future = []
+      }
+      destinationChanged()
+    }
+  }
+  private var past: [Destination] = []
+  private var future: [Destination] = []
+  private var isTravelling = false
   package private(set) var openThread: ThreadModel?
   private var isVisiting = false
   /// Recently opened threads, so going back to one shows it at once while it refreshes.
@@ -34,6 +46,15 @@ import T3Kit
   /// The thread being dragged in the sidebar.
   package private(set) var dragged: Ref?
   private var move: ThreadMove?
+  /// Several threads picked in the sidebar to act on together. Empty when it is just the open one.
+  package var picked: Set<Ref> = []
+  /// The thread whose title is being edited in the sidebar.
+  package var renaming: Ref?
+  /// Threads waiting for a wake time in the snooze sheet.
+  package var snoozing: [Ref] = []
+  /// Threads to delete once that is confirmed.
+  package var deleting: [Ref] = []
+  package var undoNotice: UndoNotice?
 
   private let store: SessionStore
 
@@ -140,6 +161,23 @@ import T3Kit
     }
   }
 
+  package var canGoBack: Bool { !past.isEmpty }
+  package var canGoForward: Bool { !future.isEmpty }
+  package func goBack() { travel(from: \.past, to: \.future) }
+  package func goForward() { travel(from: \.future, to: \.past) }
+
+  private func travel(from: ReferenceWritableKeyPath<AppModel, [Destination]>, to: ReferenceWritableKeyPath<AppModel, [Destination]>) {
+    // Threads that are gone since are passed over.
+    while let next = self[keyPath: from].popLast() {
+      if case .thread(let ref) = next, server(ref.server)?.shell.threads[ref.id] == nil { continue }
+      if let destination { self[keyPath: to].append(destination) }
+      isTravelling = true
+      destination = next
+      isTravelling = false
+      return
+    }
+  }
+
   package func newThread() {
     destination = .newThread(selectedThread?.projectRef ?? projectFilter ?? projects.first?.ref)
   }
@@ -192,6 +230,10 @@ import T3Kit
   /// Web links go to the browser. Anything else an agent links to is a file on the server's
   /// machine, which only makes sense to open when that is this Mac.
   package func open(link: URL) {
+    if let target = ThreadLink(link), let server = servers.first(where: { $0.environmentId == target.environmentId }), server.shell.threads[target.threadId] != nil {
+      destination = .thread(Ref(server: server.id, id: target.threadId))
+      return
+    }
     if Extensions.app.linkHandlers.contains(where: { $0(link, self) }) { return }
     if let scheme = link.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) {
       NSWorkspace.shared.open(link)
@@ -236,7 +278,7 @@ import T3Kit
   }
 
   /// The threads in the order the sidebar shows them.
-  private var visibleOrder: [ThreadSummary] {
+  package var visibleOrder: [ThreadSummary] {
     let shelves = shelves(now: .now)
     return shelves.pinned + shelves.active + [.working, .snoozed, .settled].flatMap { rows(of: $0, in: shelves) }
   }
@@ -395,16 +437,6 @@ import T3Kit
   }
 
   package func stop() { if let id = openThread?.id.id { run(.stop(threadId: id)) } }
-
-  package func togglePin() {
-    guard let thread = selectedThread else { return }
-    run(thread.pinnedAt == nil ? .pin(threadId: thread.id) : .unpin(threadId: thread.id))
-  }
-
-  package func toggleSettled() {
-    guard let thread = selectedThread else { return }
-    run(thread.isSettled ? .unsettle(threadId: thread.id) : .settle(threadId: thread.id))
-  }
 
   /// The server that can use folders picked on this Mac.
   package var localServer: Server? { servers.first(where: \.isThisMac) }

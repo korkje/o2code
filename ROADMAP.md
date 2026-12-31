@@ -57,4 +57,4 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 
 ## Left out
 
-➖ T3 Connect sign-in (tied to T3's own accounts), ➖ guest links and Wrapped, ➖ T3's web themes and custom frontends (the Mac's own appearance instead), ➖ phone widgets and companion setup, ➖ installing or updating the T3 server itself. T3 Code does these, side by side.
+➖ T3 Connect (T3's own accounts, relay and push; machines connect directly by pairing link), ➖ guest links and Wrapped, ➖ themes, the theme editor and custom frontends (the Mac's own appearance and accent colour instead), ➖ phone widgets and companion setup, ➖ installing or updating the T3 server itself. T3 Code does these, side by side.

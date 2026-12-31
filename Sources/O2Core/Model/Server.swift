@@ -41,6 +41,8 @@ extension Project {
   package private(set) var agents: [Agent] = []
   /// Editors installed on the server's machine, in the server's order.
   package private(set) var editors: [String] = []
+  /// The settings the server keeps, by T3's names. Values it leaves out are the defaults.
+  package private(set) var settings: JSON = [:]
   package private(set) var connection: Connection?
   /// Images found in projects without a chosen icon, by project.
   package private(set) var images: [String: NSImage] = [:]
@@ -113,10 +115,14 @@ extension Project {
           editors = (config["availableEditors"]?.array ?? []).compactMap(\.string)
           name = config["environment"]?["label"]?.string ?? name
           environmentId = config["environment"]?["environmentId"]?.string
+          settings = config["settings"] ?? [:]
           onIdentity(self)
-        } else if let providers = event["payload"]?["providers"] {
-          agents = Agent.list(providers)
+          continue
         }
+        guard let payload = event["payload"] else { continue }
+        if let providers = payload["providers"] { agents = Agent.list(providers) }
+        if let settings = payload["settings"] { self.settings = settings }
+        if event["type"]?.string == "settingsPatched" { settings = settings.patched(set: payload["set"], reset: payload["reset"]) }
       }
     }
   }
