@@ -335,7 +335,8 @@ import T3Kit
   // MARK: Reading
 
   package func project(_ ref: Ref?) -> Project? { server(ref?.server)?.project(ref?.id) }
-  package var selectedThread: ThreadSummary? { if case .thread(let ref) = destination { server(ref.server)?.shell.threads[ref.id] } else { nil } }
+  package var selectedThread: ThreadSummary? { if case .thread(let ref) = destination { thread(ref) } else { nil } }
+  package func thread(_ ref: Ref) -> ThreadSummary? { server(ref.server)?.shell.threads[ref.id] }
 
   /// Projects of all servers, in the order the person chose.
   package var projects: [Project] {
@@ -358,8 +359,9 @@ import T3Kit
   }
 
   private func shelvesOnServer(now: Date) -> ThreadShelves {
-    let threads = servers.filter { serverFilter == nil || $0.id == serverFilter }.flatMap(\.listed)
-      .filter { projectFilter == nil || $0.projectRef == projectFilter }
+    let threads = withoutMovedCopies(
+      servers.filter { serverFilter == nil || $0.id == serverFilter }.flatMap(\.listed)
+        .filter { projectFilter == nil || $0.projectRef == projectFilter })
     let separates = Choices.shared.showsWorkingSection
     guard !search.isEmpty else { return ThreadShelves(threads, now: now, separatesWorking: separates) }
     return ThreadShelves(
@@ -367,6 +369,19 @@ import T3Kit
         $0.title.localizedStandardContains(search) || ($0.branch ?? "").localizedStandardContains(search)
           || (project($0.projectRef)?.title ?? "").localizedStandardContains(search)
       }, now: now, separatesWorking: separates)
+  }
+
+  /// A thread that moved to another machine is listed once, where it continues. The copy it left
+  /// stays while that place is not in the list.
+  private func withoutMovedCopies(_ threads: [ThreadSummary]) -> [ThreadSummary] {
+    guard threads.contains(where: { $0.departure?.state == .departed }) else { return threads }
+    let listed = Set(threads.filter { !$0.isArchived && !$0.isChild }.map(\.ref))
+    return threads.filter { thread in
+      guard let departure = thread.departure, departure.state == .departed, let id = departure.threadId,
+        let there = servers.first(where: { $0.environmentId == departure.environmentId })
+      else { return true }
+      return !listed.contains(Ref(server: there.id, id: id))
+    }
   }
 
   /// The threads in the order the sidebar shows them.
@@ -441,7 +456,7 @@ import T3Kit
     if shelf == .active, Choices.shared.groupsByProject, shelves(now: now).active.contains(where: { $0.ref == ref }) { return }
     let next = ThreadMove(
       thread, to: shelf, at: index, shown: shelves(now: now).ungrouped,
-      all: ThreadShelves(servers.flatMap(\.listed), now: now, separatesWorking: Choices.shared.showsWorkingSection), now: now
+      all: ThreadShelves(withoutMovedCopies(servers.flatMap(\.listed)), now: now, separatesWorking: Choices.shared.showsWorkingSection), now: now
     ) { server($0)?.status == .online }
     guard let next else { return }
     move = next
@@ -600,7 +615,7 @@ import T3Kit
   package var canSend: Bool {
     guard server?.status == .online, !isSending, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
     if case .newThread(let project) = destination { return project != nil && choice != nil }
-    return selectedThread != nil
+    return selectedThread.map { $0.departure?.closesComposer != true } ?? false
   }
 
   /// Sends the draft. It stays in the box when the server does not take it.

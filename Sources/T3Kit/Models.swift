@@ -16,6 +16,14 @@ public struct Project: Identifiable, Hashable, Sendable {
   public var imagePath: String?
   /// The same for clones of one repository on different machines.
   public internal(set) var repository: String?
+  /// Where the repository was cloned from, and its top folder on that machine.
+  public private(set) var remote: String?
+  public private(set) var repositoryRoot: String?
+
+  /// Changes often come without the repository details, and a later snapshot adds them.
+  mutating func takeRepository(from other: Project) {
+    (repository, remote, repositoryRoot) = (other.repository, other.remote, other.repositoryRoot)
+  }
 
   init?(_ json: JSON) {
     guard let id = json["id"]?.string else { return nil }
@@ -23,7 +31,10 @@ public struct Project: Identifiable, Hashable, Sendable {
     title = json["title"]?.string ?? "Untitled"
     icon = json["projectIcon"].flatMap(ProjectIcon.init)
     imagePath = json["faviconPath"]?.string
-    repository = json["repositoryIdentity"]?["canonicalKey"]?.string
+    let identity = json["repositoryIdentity"]
+    repository = identity?["canonicalKey"]?.string
+    remote = identity?["origin"]?["remoteUrl"]?.string ?? identity?["locator"]?["remoteUrl"]?.string
+    repositoryRoot = identity?["rootPath"]?.string
     // The home of threads without a project.
     if json["isScratch"]?.bool == true {
       if json["hasCustomTitle"]?.bool != true { title = "No project" }
@@ -223,6 +234,9 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public private(set) var earlierAgents: [String]
   /// The child thread that `status` speaks for, when a subagent needs the person.
   public private(set) var askingChildId: String?
+  public private(set) var moveFacts: MoveFacts
+  /// The thread is moving to another machine, or has moved there.
+  public var departure: Departure? { moveFacts.departure }
 
   init?(_ json: JSON, archived: Bool = false) {
     guard let id = json["id"]?.string, let projectId = json["projectId"]?.string else { return nil }
@@ -241,6 +255,7 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     parentId = lineage?["parentThreadId"]?.string
     pullRequests = LinkedPullRequest.of(json)
     group = json["group"].flatMap(ThreadGroup.init)
+    moveFacts = MoveFacts(json, archived: archived)
     earlierAgents = (json["providerInstanceHistory"]?.array ?? []).compactMap(\.string).filter { [current = model?.agentId] in $0 != current }
     let raw = json["status"]?.string ?? "idle"
     let activity = json["activityRunStatus"]

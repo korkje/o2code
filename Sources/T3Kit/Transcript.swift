@@ -99,7 +99,7 @@ public enum Transcript {
         flush()
         blocks.append(.notice(entry))
       case .checkpoint(let files): changed = files
-      case .approval, .question, .secret: continue  // Shown above the composer while they wait.
+      case .approval, .question, .secret, .moveRequest: continue  // Shown above the composer while they wait.
       case .tool where entry.visual != nil:
         flush()
         blocks.append(.visual(entry))

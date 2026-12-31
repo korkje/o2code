@@ -41,11 +41,13 @@ package struct Counts: View {
 
 /// Rows of the details card that light up under the pointer.
 package struct CardButtonStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var isEnabled
   @State private var isHovered = false
   package init() {}
   package func makeBody(configuration: Configuration) -> some View {
     configuration.label.padding(.horizontal, 8).padding(.vertical, 5)
-      .background(.primary.opacity(configuration.isPressed ? 0.12 : isHovered ? 0.07 : 0), in: .rect(cornerRadius: 8))
+      .background(.primary.opacity(configuration.isPressed ? 0.12 : isHovered && isEnabled ? 0.07 : 0), in: .rect(cornerRadius: 8))
+      .opacity(isEnabled ? 1 : 0.4)
       .contentShape(.rect).onHover { isHovered = $0 }
   }
 }

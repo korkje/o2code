@@ -185,6 +185,9 @@ private struct ComposerBox: View {
     if draft.editing != nil { return "Change the queued message" }
     if model.server?.status != .online { return model.server == nil ? "Choose a machine or project" : "Offline — your draft stays here" }
     if model.composingNew { return "Describe a task" }
+    if let departure = model.selectedThread?.departure, departure.closesComposer {
+      return "\(departure.state == .departing ? "Moving to" : "Continues on") \(departure.label)"
+    }
     if !isRunning, model.contexts.isEmpty, draft.files.isEmpty, let suggestion = draft.suggestion { return suggestion }
     return isRunning ? "Add to what it’s doing" : "Ask for follow-up changes"
   }

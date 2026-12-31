@@ -50,7 +50,7 @@ Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and serve
 | Workflows and schedules | Runs, questions, stop and resume, schedules, webhooks. T3 has no way for a client to start a run, so that gives a command to copy or asks an agent | ✅ |
 | Agents | Sign-in, install and update, accounts, custom models | ✅ |
 | MCP servers, skills, secrets | Lists, sign-in, requests in a thread | ✅ |
-| Handoff | Move a thread to another machine | ⬜ |
+| Handoff | Move a thread to another machine, linking the two and cloning the project there when needed. Left: a list of linked machines in Settings | ✅ |
 | Voice | Dictation and read aloud with Apple's own speech, a dictionary, clean-up by an agent. Speech from the cloud or a server stays in T3 Code | ✅ |
 | Visual replies and MCP apps | Pages an agent shows inside a thread, and apps that talk to their own server | ✅ |
 | Keeping up with T3 | A report of what changed between two T3 versions, our calls and the app run against the new server, a line under Machines when a server is newer than what is tested | ✅ |

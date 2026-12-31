@@ -42,6 +42,8 @@ public struct Entry: Identifiable, Equatable, Sendable {
     case subagent(String, threadId: String?)
     case notice(String)
     case error(String)
+    /// An agent asks to move its thread to another machine.
+    case moveRequest
     /// A row type this version does not draw yet.
     case unknown(String)
   }
@@ -138,6 +140,14 @@ public struct Entry: Identifiable, Equatable, Sendable {
     case "notification": content = .notice(json["summary"]?.string ?? "Notification")
     case "compaction": content = .notice("Conversation compacted")
     case "handoff": content = .notice("Continued with another agent")
+    case "handoff_request":
+      let answer: String? = switch json["handoffStatus"]?.string {
+      case "accepted": json["acceptedLabel"]?.string.map { "Accepted for \($0)" } ?? "Accepted"
+      case "declined": "Declined"
+      case "cancelled": "Closed"
+      default: isLocal ? nil : "Waiting in the original thread"
+      }
+      content = answer.map { .notice("Move this thread · \($0)") } ?? .moveRequest
     case "fork": content = .notice("Forked from another thread")
     default: content = .unknown(type)
     }

@@ -74,7 +74,7 @@ extension Completion {
     guard let server = model.server, !query.isEmpty else { return [] }
     var items: [Completion] = []
     if let environment = server.environmentId {
-      let candidates = server.shell.listed.filter { !$0.isArchived && !$0.isChild && $0.id != model.selectedThread?.id }.map {
+      let candidates = server.shell.listed.filter { !$0.isArchived && !$0.isChild && $0.departure?.state != .departed && $0.id != model.selectedThread?.id }.map {
         Menus.ThreadCandidate(
           id: $0.id, title: $0.title, project: model.project($0.projectRef)?.title ?? "", lastUsed: $0.lastMessageAt)
       }

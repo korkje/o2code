@@ -38,7 +38,7 @@ public struct Shell: Sendable {
       if isLoaded, item["resolvedRepositoryIdentityRoots"] != nil {
         for project in (snapshot["projects"]?.array ?? []).compactMap(project) where project.repository != nil {
           guard let index = projects.firstIndex(where: { $0.id == project.id && $0.path == project.path }) else { continue }
-          projects[index].repository = project.repository
+          projects[index].takeRepository(from: project)
         }
         return
       }
@@ -57,8 +57,7 @@ public struct Shell: Sendable {
     case "project.updated":
       guard var project = item["project"].flatMap(project) else { return }
       guard let index = projects.firstIndex(where: { $0.id == project.id }) else { return projects.append(project) }
-      // Changes often come without the repository details.
-      if project.repository == nil, projects[index].path == project.path { project.repository = projects[index].repository }
+      if project.repository == nil, projects[index].path == project.path { project.takeRepository(from: projects[index]) }
       projects[index] = project
     case "project.removed": projects.removeAll { $0.id == item["projectId"]?.string }
     case "thread.updated":

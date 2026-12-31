@@ -68,7 +68,7 @@ struct Group: Identifiable {
     }
 
     if !onlyCommands {
-      let threads = model.servers.flatMap(\.shell.listed).filter { !$0.isChild }.sorted { $0.lastMessageAt > $1.lastMessageAt }
+      let threads = model.servers.flatMap(\.shell.listed).filter { !$0.isChild && $0.departure?.state != .departed }.sorted { $0.lastMessageAt > $1.lastMessageAt }
       if ranking.isEmpty {
         add("Recent Threads", threads.filter { $0.ref != model.selectedThread?.ref }.prefix(8).map { (thread($0, model), 0) }, limit: 8)
       } else {

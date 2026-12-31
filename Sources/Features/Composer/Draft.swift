@@ -516,7 +516,7 @@ extension AppModel {
 
   func canSend(_ model: AppModel) -> Bool {
     !sending && model.server?.status == .online && model.composerProject != nil && (!model.composingNew || model.choice != nil)
-      && !isBlank(model)
+      && !isBlank(model) && (model.composingNew || model.selectedThread?.departure?.closesComposer != true)
       && files.allSatisfy { $0.attachment != nil && $0.failure == nil && !$0.expired && $0.serverId == model.server?.id }
   }
 

@@ -20,6 +20,9 @@ data=".dev/$name"
 if [ -f "$data/port" ]; then port=$(cat "$data/port"); else
   port=4801
   while cat .dev/*/port 2>/dev/null | grep -qx "$port"; do port=$((port + 1)); done
+  # Taken here and now, so two parts starting together do not get the same one.
+  mkdir -p "$data"
+  echo "$port" > "$data/port"
 fi
 # Calls that act on real accounts or cost money. The app and the probe refuse them under this script.
 block=$(for m in comment replyToThread requestReviewers runAction setFilesViewed setLabels setReaction setThreadResolution submitReview update updateComment generateReviewGuide; do printf 'pullRequests.%s,' $m; done)
