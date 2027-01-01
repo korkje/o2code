@@ -97,9 +97,9 @@ private struct ComposerBox: View {
     }
   }
 
-  /// What is the same in every thread goes without saying. The model menu always has it.
+  /// What is the same in every thread goes without saying, once it has started. The model menu always has it.
   private var hidesMode: Bool {
-    guard let project = model.composerProject else { return false }
+    guard !model.composingNew, let project = model.composerProject else { return false }
     return model.mode == model.server?.defaultMode(projectId: project.id)
   }
 

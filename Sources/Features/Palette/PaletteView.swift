@@ -7,12 +7,19 @@ struct PaletteOverlay: View {
   private let palette = Palette.shared
 
   var body: some View {
+    SwiftUI.Group {
     if palette.mode != nil {
       ZStack(alignment: .top) {
         Color.black.opacity(0.001).contentShape(.rect).onTapGesture { palette.close() }.accessibilityHidden(true)
         PaletteView(palette: palette).padding(.top, 90).padding(.horizontal, 40)
       }
       .ignoresSafeArea()
+    }
+    }
+    .onChange(of: model.asksForProject) {
+      guard model.asksForProject else { return }
+      model.asksForProject = false
+      if palette.mode != .projects { palette.toggle(.projects) }
     }
   }
 }
@@ -54,6 +61,7 @@ struct PaletteView: View {
   }
 
   private var prompt: String {
+    if palette.mode == .projects { return "Start a thread in…" }
     if palette.mode == .everything { return "Search threads, commands and projects" }
     return model.folder == nil ? "Open a thread to search its files" : "Open a file"
   }
@@ -70,8 +78,8 @@ struct PaletteView: View {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 1) {
           ForEach(groups) { group in
-            Text(group.title).font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 3)
-              .accessibilityAddTraits(.isHeader)
+            if !group.title.isEmpty { Text(group.title).font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 3)
+              .accessibilityAddTraits(.isHeader) } else { Divider().padding(.vertical, 6) }
             ForEach(group.choices) { choice in row(choice, choice.id == selected).id(choice.id) }
           }
         }

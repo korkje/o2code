@@ -116,21 +116,7 @@ struct NewThreadView: View {
   var body: some View {
     VStack(spacing: 14) {
       Spacer()
-      Text("What should we work on?").font(.largeTitle.weight(.semibold))
-      Menu {
-        ForEach(model.servers) { server in
-          // Sections name the machine only when there is a choice.
-          Section(model.servers.count > 1 ? server.name : "") {
-            ForEach(model.projects.filter { $0.serverId == server.id }, id: \.ref) { project in
-              Button(project.title) { model.destination = .newThread(project.ref) }
-            }
-          }
-        }
-      } label: {
-        let title = model.project(project)?.title ?? "Choose a Project"
-        if model.servers.count > 1, let name = model.server?.name { Text("\(title) on \(name)") } else { Text(title) }
-      }
-      .fixedSize().controlSize(.large)
+      headline.padding(.bottom, 6)
       if let group = model.startingGroup {
         HStack(spacing: 6) {
           if let icon = group.icon { ProjectBadge(picture: .icon(icon)) } else { Image(systemName: "square.stack").foregroundStyle(.secondary) }
@@ -140,12 +126,48 @@ struct NewThreadView: View {
         }
         .font(.callout)
       }
-      Spacer()
       MessageBox(isRunning: false)
+      // The box stands a little above the middle, where the eye rests.
+      Spacer()
+      Spacer().frame(height: 40)
     }
     .frame(maxWidth: Column.text)
     .padding(.horizontal, Column.margin).padding(.bottom, 16)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+}
+
+extension NewThreadView {
+  /// As in T3, the name of the project in the question is where another one is chosen.
+  private var headline: some View {
+    let chosen = model.project(project)
+    return VStack(spacing: 8) {
+      if chosen?.isScratch == true {
+        Text("What should we work on?").font(.largeTitle.weight(.semibold))
+        Button("Choose a Project") { model.asksForProject = true }.buttonStyle(.link).foregroundStyle(.secondary)
+      } else {
+        ViewThatFits(in: .horizontal) {
+          HStack(alignment: .firstTextBaseline, spacing: 0) { question(chosen) }
+          VStack(spacing: 2) { question(chosen) }
+        }
+        .font(.largeTitle.weight(.semibold)).lineLimit(1)
+        if let start = Extensions.app.commands.first(where: { $0.id == "chat.newWithoutProject" }) {
+          Button("or start without a project") { start.run(model) }.buttonStyle(.link).foregroundStyle(.secondary)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func question(_ chosen: Project?) -> some View {
+    Text(chosen == nil ? "What should we build? " : "What should we build in ")
+    Button { model.asksForProject = true } label: {
+      HStack(alignment: .firstTextBaseline, spacing: 0) {
+        Text(chosen?.title ?? "Choose a project").underline(pattern: .dot, color: .secondary)
+        if chosen != nil { Text("?") }
+      }
+    }
+    .buttonStyle(.plain).pointerStyle(.link).help("Choose another project")
+    .accessibilityLabel("Project, \(chosen?.title ?? "none")")
   }
 }
 

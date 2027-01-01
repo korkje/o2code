@@ -2,6 +2,8 @@
 
 Measured against T3 Code 0.1.18: its user guide (`docs/user`), web app and server methods. T3 is the authority; when it moves, this list moves.
 
+A row here says that something works. Where it still looks or behaves differently from T3 by default is in [docs/differences.md](docs/differences.md).
+
 ✅ works · 🔨 being built · ⬜ to do · ➖ left out on purpose
 
 ## 1. Working in a thread

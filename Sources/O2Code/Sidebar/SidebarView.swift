@@ -6,7 +6,6 @@ import UniformTypeIdentifiers
 struct SidebarView: View {
   @Environment(AppModel.self) private var model
   @Environment(\.accessibilityReduceMotion) private var reducesMotion
-  @State private var isAddingProject = false
   @State private var heights = RowHeights()
   /// The first threads to arrive are simply there. Later changes move.
   @State private var isFilled = false
@@ -40,15 +39,15 @@ struct SidebarView: View {
           }
           .pickerStyle(.inline)
           Divider()
-          Button("Add Project…", systemImage: "folder.badge.plus") { isAddingProject = true }.disabled(model.localServer == nil)
+          Button("Add Project…", systemImage: "folder.badge.plus") { model.isAddingProject = true }.disabled(model.localServer == nil)
         }
         .menuIndicator(.hidden)
         .help("Filter")
-        Button("New Thread", systemImage: "square.and.pencil", action: model.newThread).help("New thread")
+        Button("New Thread", systemImage: "square.and.pencil") { model.askForNewThread(here: NSEvent.modifierFlags.contains(.shift)) }.help("New thread. With ⇧ in the project that is open")
       }
     }
     .modifier(ThreadQuestions())
-    .fileImporter(isPresented: $isAddingProject, allowedContentTypes: [.folder]) { result in
+    .fileImporter(isPresented: $model.isAddingProject, allowedContentTypes: [.folder]) { result in
       if case .success(let url) = result { Task { await model.addProject(at: url) } }
     }
   }
@@ -104,7 +103,7 @@ struct SidebarView: View {
     var kind: String {
       switch self {
       case .header: "header"
-      case .thread(let thread, _, let place): "thread \(thread.branch != nil) \(place == .folder)"
+      case .thread(let thread, let shelf, let place): "thread \(thread.branch != nil) \(place == .folder || shelf.isQuiet)"
       case .group, .folder: "fold"
       case .rest, .gap, .more: "\(id)"
       }

@@ -10,6 +10,9 @@ import T3Kit
   var wrap = read("diffWrap", true) { didSet { save(wrap, "diffWrap") } }
   var ignoreWhitespace = read("diffIgnoreWhitespace", true) { didSet { save(ignoreWhitespace, "diffIgnoreWhitespace") } }
 
+  /// Files start folded, as in T3.
+  var startsFolded = read("diffFilesCollapsed", true) { didSet { save(startsFolded, "diffFilesCollapsed") } }
+
   /// The settings write the same choices.
   private init() {
     NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: .main) { _ in
@@ -20,6 +23,8 @@ import T3Kit
   private func reread() {
     guard !AppModel.isStudio else { return }
     let now = (Self.read("diffSplit", false), Self.read("diffWrap", true), Self.read("diffIgnoreWhitespace", true))
+    let folded = Self.read("diffFilesCollapsed", true)
+    if folded != startsFolded { startsFolded = folded }
     if now.0 != split { split = now.0 }
     if now.1 != wrap { wrap = now.1 }
     if now.2 != ignoreWhitespace { ignoreWhitespace = now.2 }
@@ -67,6 +72,8 @@ import T3Kit
   /// Grows when the rows need to be built again.
   private(set) var revision = 0
   private(set) var folded: Set<String> = []
+  /// Files the person unfolded, which stay so when they come back after a refresh.
+  private var opened: Set<String> = []
   private(set) var reveals: [String: [Int: Reveal]] = [:]
   /// Repositories besides the thread's folder, and the one looked at.
   private(set) var repositories: [Repository] = []
@@ -82,7 +89,7 @@ import T3Kit
   /// Where the view was scrolled to.
   var anchor: (row: DiffRow, offset: Double)?
   /// A file to bring into view once it is listed.
-  var jumpTo: String?
+  var jumpTo: String? { didSet { if let jumpTo { unfold(jumpTo) } } }
 
   private var loading: Task<Void, Never>?
   private var workers = 0
@@ -222,6 +229,10 @@ import T3Kit
     for file in files where !reveals.isEmpty {
       if let new = next.first(where: { $0.path == file.path }), new.patch != file.patch { reveals[file.path] = nil }
     }
+    if DiffOptions.shared.startsFolded {
+      let known = Set(files.map(\.path))
+      folded.formUnion(next.map(\.path).filter { !known.contains($0) && !opened.contains($0) })
+    }
     files = next
     revision += 1
   }
@@ -341,15 +352,18 @@ import T3Kit
 
   func toggleFold(_ path: String) {
     folded.formSymmetricDifference([path])
+    if !folded.contains(path) { opened.insert(path) }
     revision += 1
   }
 
   func unfold(_ path: String) {
+    opened.insert(path)
     if folded.remove(path) != nil { revision += 1 }
   }
 
   func foldAll(_ fold: Bool) {
     folded = fold ? Set(files.map(\.path)) : []
+    opened = fold ? [] : Set(files.map(\.path))
     revision += 1
   }
 

@@ -36,7 +36,7 @@ struct SidebarRows: View {
     .id("sidebarProjectSortOrder")
     LabeledContent {
       VStack(alignment: .leading) {
-        Chosen(name: "row.branch", title: "Branch", fallback: true)
+        Chosen(name: "row.branch", title: "Branch", fallback: false)
         Chosen(name: "row.machine", title: "Machine", fallback: true)
         Chosen(name: "row.pullRequest", title: "Pull requests", fallback: true)
         Chosen(name: "row.agent", title: "Agent", fallback: true)

@@ -1,0 +1,247 @@
+# Differences from T3 Code
+
+Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by default, what hides when, words, empty and busy states. The features themselves are in [ROADMAP.md](../ROADMAP.md).
+
+✅ done · ⬜ to do · ➖ different on purpose. Most noticeable first in each part.
+
+## Thread list
+
+- ✅ Snoozed and Settled rows are full cards
+- ✅ New Thread does not ask which project
+- ⬜ Unsent drafts are invisible
+- ✅ Rows show the branch by default
+- ⬜ Machine and activity marks are missing from rows
+- ✅ No elapsed time on Working or Waiting
+- ✅ "Failed" never clears
+- ✅ The time label counts from another moment
+- ⬜ Search is a title filter
+- ⬜ Project filter is much smaller
+- ✅ Launch opens on nothing
+- ➖ Pin mark and section headings differ: headings are how a Mac sidebar reads
+- ⬜ Several-thread menu differs
+- ⬜ No "Woke" state
+- ⬜ Continue on another machine is not in the row's menu
+- ⬜ No "Turn into project"
+- ✅ Next/previous thread stops at the ends
+- ⬜ No jump numbers while holding ⌘
+- ⬜ Custom snooze has one mode
+- ✅ Status words differ
+- ⬜ Rows don't say their machine is offline
+- ✅ Read and busy rows are not dimmed
+- ✅ Snoozed row hover has an extra button
+- ⬜ Folders can't be dropped on the sidebar
+- ⬜ A thread can't be dragged into the composer
+- ➖ No sweep across Settle buttons: selecting several rows does it
+- ⬜ No back/forward buttons in the sidebar
+- ⬜ Empty states offer no way out
+- ⬜ Footer entries can't be hidden
+- ⬜ No warnings in the footer
+- ⬜ Filter is not widened for an opened thread
+- ➖ "Un-settle" and "Mark unread": clearer words
+- ⬜ Menu arrangement
+- ✅ Hover Settle has no word
+- ⬜ Hover card content
+- ➖ Empty rename is silent: reverts, as in Finder
+- ⬜ Settled "Show more" keeps its length
+
+## Conversation
+
+- ⬜ Text sent with `send_to_user` is not shown
+- ⬜ Sending does not bring the new message into view
+- ⬜ Reading position is forgotten
+- ⬜ Long user messages are not collapsed
+- ⬜ Every task-list update prints the whole list
+- ⬜ Code blocks have no header, language or wrap control, and Copy only on hover
+- ⬜ Approvals: other wording and layout
+- ⬜ Agent questions work differently
+- ⬜ No line for background work, waiting on you, or a Stop that hangs
+- ⬜ User messages are not rendered as Markdown
+- ⬜ Steered, unsent and system messages are not marked
+- ⬜ Goal of the thread is missing
+- ⬜ Subagent approvals cannot be answered from the parent
+- ⬜ Feedback, link and created-thread items show as raw type names
+- ⬜ No sign-in button in the thread for an MCP server
+- ⬜ Worktree setup lives only in the details card
+- ⬜ A workflow agent's first message has no workflow block
+- ⬜ No dividers for a fresh session, a model switch or a moved thread
+- ⬜ Fork, handoff and interrupt lines say less
+- ⬜ Attached files are only a line of text
+- ⬜ Proposed plan has no collapse and fewer actions
+- ⬜ File and web links look and act like plain text links
+- ⬜ Tables cannot be copied
+- ⬜ Loading older history is silent
+- ⬜ Answer footer lacks Reply and status
+- ⬜ No "Read from here" on a selection
+- ⬜ Read Aloud gives less to follow
+- ⬜ Side chat header lacks its actions
+- ⬜ Rows for subagents show no state
+- ⬜ Viewed pictures hide with the folded work
+- ⬜ Parent of a subagent or context thread is not named at the top
+- ⬜ Changed-files block that T3 does not have
+- ⬜ Command output boxes have no copy button
+- ➖ Math is drawn by default: nothing to gain from a switch
+- ⬜ Diagrams have no "Show code"
+- ⬜ Limit banner lacks "Resume now" and the admin request
+- ⬜ No empty state for a new thread
+- ⬜ No previous/next turn buttons on the map
+- ⬜ Scroll to End says nothing about what is waiting
+- ⬜ Find in thread wording and folded text
+- ⬜ Failed compaction gives no reason; running shows no timer
+- ⬜ Pictures open one at a time
+- ⬜ No "Copy prompt link"
+- ⬜ A longer subagent list cannot be folded again
+
+## Message box and new thread
+
+- ✅ New thread: permissions are invisible when they are the default
+- ✅ New-thread screen layout and headline
+- ✅ Project picker on the new-thread screen is a bare menu
+- ✅ A started thread can be switched to another provider
+- ⬜ Pending approval or question is not answered from the box
+- ⬜ Model picker structure
+- ➖ Extra "Plan" control: a quiet menu item
+- ➖ Queued messages live inside the box as compact rows: kept next to where they are edited
+- ⬜ Send button says less
+- ⬜ No "Resume thread" send button
+- ⬜ No compact-before-send
+- ⬜ Disconnected machine has no banner or button
+- ⬜ Branch mismatch is a caption in Details only
+- ⬜ Provider status banner is in a different place
+- ⬜ Snoozed and settled threads have no status line by the box
+- ⬜ Header title does nothing and there is no breadcrumb
+- ⬜ Stash is invisible
+- ⬜ Effort picker drops levels and the Default mark
+- ⬜ Model button hides Fast and context size
+- ⬜ Older models do not collapse again, nor start open
+- ⬜ Dictation: send is not available while speaking on an empty box
+- ⬜ Permissions sit on the left
+- ⬜ New-thread workspace choices are thinner
+- ⬜ New-thread options are inside the box
+- ⬜ One new-thread draft for all projects
+- ⬜ Composer "While It Works" picker
+- ⬜ Machines cannot be @-mentioned
+- ⬜ `#` menu without a repository
+- ⬜ Unavailable `/side` is not explained
+- ⬜ Markdown list continuation in the box
+- ⬜ Suggested prompt has no hint
+
+## Side panel and terminal
+
+- ✅ Diff files start unfolded
+- ✅ Every thread starts with a Changes tab, and there is no launcher
+- ✅ Panel open or closed is one switch for the whole window
+- ⬜ Clicking a file in the tree piles up tabs
+- ⬜ No file tree beside an open file
+- ⬜ Markdown opens rendered, T3 opens source
+- ⬜ Maximize panel is missing
+- ✅ Panel is much narrower
+- ⬜ Tabs have no menu, middle click or drag
+- ✅ Add-tab menu differs
+- ⬜ Browser pages are tabs inside one tab
+- ✅ Clicking a file name in a diff folds it instead of opening it
+- ⬜ Servers in the details card open in the default browser
+- ⬜ Clean-branch Git button and its caption
+- ⬜ Closing a terminal tab ignores "Ask before closing a terminal"
+- ⬜ HTML, CSV, SVG, video and audio are not shown
+- ⬜ Files over 1 MB stop at the beginning
+- ⬜ No "Hide test files" in the diff
+- ⬜ Diff controls are all behind "..."
+- ⬜ Diff file tree is a popover
+- ⬜ The diff source picked is not remembered
+- ⬜ Changed images are "Binary file"
+- ⬜ Return saves a comment
+- ⬜ File context menus miss items
+- ⬜ File header lacks Copy contents and Open in
+- ⬜ Browser toolbar lacks screenshot, recording, floating preview and open-in-browser buttons
+- ⬜ Browser start page order is reversed
+- ⬜ Subagents tab is only a list
+- ⬜ Automation rows hide their controls
+- ➖ Several terminals are listed differently: tabs on top, as in Terminal
+- ➖ Commit dialog behaves differently: checkboxes straight away
+- ➖ Changed words are highlighted: easier to read
+- ⬜ No copy-path button on diff file headers
+- ➖ Tab and source are called Changes; T3's tab is "Diff": T3 uses both words
+- ⬜ Servers: "Show N More" shows all, no "Show less"
+- ⬜ Browser menu has no profiles and no separate preview window
+- ⬜ No "proactive panels" setting
+- ⬜ Terminal drawer default height 260, T3 280
+- ➖ Terminal context menu has more: only adds to it
+- ➖ Git menu has "Refresh Status": only adds to it
+- ➖ "Sync Branch" vs "Sync ref": clearer words
+
+## Pull requests, issues, workflows, usage
+
+- ⬜ Code tab shows one file at a time
+- ⬜ Whitespace changes are not hidden in PR diffs
+- ⬜ PR filters and sort are forgotten
+- ⬜ PR list row says different things
+- ⬜ No one-click Approve
+- ⬜ Posting a comment or review asks twice
+- ⬜ Commenting is a modal sheet
+- ⬜ Only one PR or issue open at a time
+- ➖ Usage chart is a different chart: bars, with a split by model
+- ⬜ Limit bars do not name the accounts
+- ➖ Workflows opens on another view: what waits comes first
+- ⬜ No Definitions editor
+- ⬜ Needs you has no queue keys or queue filters
+- ⬜ A run's linked items leave the page
+- ➖ Workflows keeps the thread sidebar open: the list stays where it is on a Mac
+- ⬜ No "workflow runs about this" on PRs and issues
+- ⬜ Watched pull requests are invisible
+- ⬜ Cannot check out a PR from the branch picker
+- ⬜ A pasted PR address in search does not open it
+- ⬜ ⌘F does not reach the list search
+- ⬜ PR list refreshes less
+- ⬜ Groups show under every involvement
+- ➖ Quick actions on PR rows: the menu on right click
+- ⬜ Saved views are buried
+- ⬜ Signed-out PR state has no way forward
+- ⬜ Tabs differ
+- ⬜ PR header and Summary are arranged differently
+- ⬜ Check out and checks are harder to reach
+- ⬜ Long issue comments are not clipped
+- ⬜ Issue sections cannot be folded
+- ⬜ "Show usage consumed" is ignored
+- ⬜ Scheduled tasks live elsewhere and show less
+- ⬜ Usage has no "ChatGPT shared usage" link
+- ⬜ Page size
+- ➖ Filter controls: native pickers
+- ⬜ Issue header
+- ⬜ Activity count
+- ⬜ Issue row
+- ➖ Extra issue actions: only adds to it
+- ➖ Start… menu on Workflows: only adds to it
+- ➖ Usage with no activity: says the same
+- ➖ Usage is a closable overlay: a page like the others
+
+## Settings, palette, notifications
+
+- ⬜ Deleting a thread never offers to delete its worktree
+- ⬜ No way to add a project from the palette or by URL
+- ✅ The palette opens on a much shorter list
+- ⬜ No nested steps or key hints in the palette
+- ⬜ File links open in the side panel, not a dialog
+- ⬜ Notification sounds: one, and only in the background
+- ⬜ No "Sound only"
+- ⬜ No in-app notifications
+- ⬜ Threads of filtered-out projects still notify
+- ⬜ Side chats and background wakes notify too much
+- ⬜ Search finds projects and settings differently
+- ⬜ ⌘T, ⌘⌥E and F6 do nothing
+- ⬜ Cannot add a keyboard shortcut or open the file
+- ⬜ Machines cannot be renamed
+- ⬜ First run has no project or import step
+- ⬜ Time format setting ignored
+- ⬜ Choices made in T3 that O2 drops
+- ⬜ Rows O2 lacks for behavior it could follow
+- ⬜ No row for where new projects go
+- ⬜ No "Restore defaults"
+- ➖ Errors are modal: alerts are the Mac way
+- ⬜ Settings are one flat list in another order
+- ⬜ Undo notice wording
+- ⬜ Older server is not flagged
+- ⬜ Project order options differ
+- ➖ Tool call level name: clearer words
+- ⬜ Notification toggle wording
+- ⬜ No key to search settings
+- ⬜ Hidden thread tags not applied

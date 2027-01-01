@@ -6,6 +6,8 @@ struct RootView: View {
   @Environment(AppModel.self) private var model
   /// Below T3's own limit there is no room for both sides, so the panel lies over the thread.
   @State private var isNarrow = false
+  /// The width the panel opens with: T3's 540, or less where the thread needs the room.
+  @State private var panelWidth = 540.0
 
   var body: some View {
     @Bindable var model = model
@@ -20,9 +22,10 @@ struct RootView: View {
         }
         .inspector(isPresented: .init(get: { model.showsInspector && !isNarrow }, set: { if !isNarrow { model.showsInspector = $0 } })) {
           // Not kept alive behind the sheet, or two copies would share one terminal or web page.
-          Group { if isNarrow { Color.clear } else { InspectorView() } }.inspectorColumnWidth(min: 280, ideal: 380, max: 720)
+          Group { if isNarrow { Color.clear } else { InspectorView() } }.inspectorColumnWidth(min: 360, ideal: panelWidth, max: 1400)
         }
         .onGeometryChange(for: Bool.self) { $0.size.width <= 980 } action: { isNarrow = $0 }
+        .onGeometryChange(for: Double.self) { min(540, max(360, (($0.size.width - 700) / 30).rounded(.down) * 30)) } action: { panelWidth = $0 }
       }
     }
     .frame(minWidth: 720, minHeight: 480)
@@ -54,12 +57,7 @@ private struct DetailArea: View {
         Group { if let view = Extensions.app.pages[page] { view() } else { NotBuiltYet(page.title, symbol: page.symbol) } }
           .onExitCommand { model.leavePage() }
       case nil:
-        ContentUnavailableView {
-          Label("No Thread Selected", systemImage: "bubble.left.and.bubble.right")
-        } actions: {
-          Button("New Thread", action: model.newThread)
-        }
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
+        StartView()
       }
       if model.showsTerminal, !isPage {
         Divider()
@@ -109,6 +107,29 @@ private struct DetailArea: View {
   }
 }
 
+/// With nothing open yet, a new thread in the project used last is, as in T3. Without projects there is
+/// one to add first.
+private struct StartView: View {
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    let isLoaded = model.servers.contains(where: \.shell.isLoaded)
+    let latest = model.projects.first { !$0.isScratch }?.ref
+    VStack(spacing: 14) {
+      if isLoaded, latest == nil {
+        Text("What should we work on?").font(.largeTitle.weight(.semibold))
+        HStack {
+          Button("Add Project…") { model.isAddingProject = true }.buttonStyle(.glassProminent).disabled(model.localServer == nil)
+          if let start = Extensions.app.commands.first(where: { $0.id == "chat.newWithoutProject" }) { Button("Start Without a Project") { start.run(model) } }
+        }
+        .controlSize(.large)
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .onChange(of: latest, initial: true) { if isLoaded, let latest, model.destination == nil { model.newThread(in: latest) } }
+  }
+}
+
 /// The panel on the right in a narrow window. A click beside it or Escape closes it.
 private struct InspectorSheet: View {
   @Environment(AppModel.self) private var model
@@ -120,7 +141,7 @@ private struct InspectorSheet: View {
           Color.black.opacity(0.15).ignoresSafeArea().contentShape(.rect)
             .onTapGesture { model.showsInspector = false }.accessibilityHidden(true).transition(.opacity)
           InspectorView()
-            .frame(width: min(420, area.size.width - 40)).frame(maxHeight: .infinity)
+            .frame(width: min(540, area.size.width - 40)).frame(maxHeight: .infinity)
             .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 16))
             .clipShape(.rect(cornerRadius: 16))
             .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.separator) }

@@ -19,7 +19,7 @@ struct ThreadRow: View {
   private var choices: Choices { .shared }
 
   var body: some View {
-    Group { if isInFolder { oneLine } else { lines } }
+    Group { if isInFolder || shelf.isQuiet { oneLine } else { lines } }
     .lineLimit(1)
     .padding(.vertical, 4)
     .contentShape(.rect)
@@ -33,16 +33,27 @@ struct ThreadRow: View {
   }
 
   private var oneLine: some View {
-    HStack(spacing: 5) {
+    HStack(spacing: isInFolder ? 5 : 8) {
+      if !isInFolder { ProjectBadge(picture: picture).opacity(0.7) }
       if model.renaming == thread.ref { TitleField(thread: thread) } else { title }
       Spacer(minLength: 4)
       Group { if isHovered, model.renaming == nil { quickActions } else { status.labelStyle(TightLabelStyle()).frame(height: 14) } }.font(.subheadline)
     }
-    .padding(.leading, 21)
+    .padding(.leading, isInFolder ? 21 : 0)
   }
 
   private var title: some View {
-    Text(thread.title).fontWeight(thread.isUnread ? .semibold : .regular).opacity(thread.isRetitling ? 0.5 : 1)
+    Text(thread.title).fontWeight(recedes ? .regular : .medium).opacity(thread.isRetitling ? 0.5 : recedes ? 0.75 : 1)
+  }
+
+  /// Rows that are busy, or read with nothing new, step back for those that want something.
+  private var recedes: Bool {
+    if model.picked.contains(thread.ref) || model.destination == .thread(thread.ref) { return false }
+    return switch thread.rowStatus {
+    case .working, .waiting: true
+    case .ready: !thread.isUnread
+    default: false
+    }
   }
 
   private var lines: some View {
@@ -97,10 +108,12 @@ struct ThreadRow: View {
         Menu("Snooze", systemImage: "clock") { SnoozeItems(refs: [thread.ref]) }
           .menuStyle(.button).menuIndicator(.hidden).help("Snooze")
       }
-      if thread.isSettled {
+      if shelf == .snoozed {
+        EmptyView()
+      } else if thread.isSettled {
         Button("Move Back to Active", systemImage: "arrow.uturn.backward") { model.toggleSettled([thread.ref]) }.help("Move back to active")
       } else {
-        Button("Settle", systemImage: "checkmark") { model.settle([thread.ref]) }.labelStyle(TightLabelStyle()).help("Settle")
+        Button("Settle", systemImage: "checkmark") { model.settle([thread.ref]) }.labelStyle(TightLabelStyle(showsTitle: !isInFolder)).help("Settle")
       }
     }
     .labelStyle(.iconOnly).buttonStyle(RowActionStyle())
@@ -124,20 +137,30 @@ struct ThreadRow: View {
   }
 
   @ViewBuilder private var status: some View {
-    switch thread.status {
+    switch thread.rowStatus {
     case .approval: Label("Approval", systemImage: "exclamationmark.shield").foregroundStyle(.orange)
     case .question where thread.needsAction: Label("Needs You", systemImage: "hand.raised").foregroundStyle(.orange)
-    case .question: Label("Question", systemImage: "questionmark.bubble").foregroundStyle(.orange)
+    case .question: Label("Input", systemImage: "questionmark.bubble").foregroundStyle(.orange)
     case .plan: Label("Plan", systemImage: "list.clipboard").foregroundStyle(.purple)
     case .failed: Label("Failed", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-    case .limited: Label("Limit", systemImage: "gauge.with.dots.needle.100percent").foregroundStyle(.red)
-    case .waiting: Label("Waiting", systemImage: "hourglass").foregroundStyle(.secondary)
-    case .working: Label("Working", systemImage: "ellipsis").symbolEffect(.variableColor.iterative).foregroundStyle(.tint)
+    case .limited: Label("Limited", systemImage: "gauge.with.dots.needle.100percent").foregroundStyle(.red)
+    case .waiting: busy("Waiting", "hourglass", since: thread.waitingSince).foregroundStyle(.secondary)
+    case .working:
+      busy(thread.isPreparing ? "Setting Up" : "Working", "ellipsis", since: thread.workingSince).symbolEffect(.variableColor.iterative).foregroundStyle(.tint)
     case .ready where thread.isUnread: Label("Done", systemImage: "checkmark.circle").foregroundStyle(.green)
     case .ready where shelf == .snoozed:
       Label(SnoozeChoice.remaining(until: thread.snoozedUntil ?? now, now: now), systemImage: "clock").foregroundStyle(.secondary).monospacedDigit()
-    case .ready: Text(Self.age(from: thread.lastMessageAt, to: now)).foregroundStyle(.secondary).monospacedDigit()
+    case .ready: Text(Self.age(from: shelf == .settled ? thread.settledAt ?? thread.activityAt : thread.activityAt, to: now)).foregroundStyle(.secondary).monospacedDigit()
     }
+  }
+
+  /// How long it has been going on, in seconds only through the first minute.
+  private func busy(_ title: String, _ symbol: String, since start: Date?) -> some View {
+    Label {
+      if let start {
+        TimelineView(Elapsed(start: start)) { Text("\(title) \(Elapsed.text(from: start, to: $0.date))").monospacedDigit() }
+      } else { Text(title) }
+    } icon: { Image(systemName: symbol) }
   }
 
   static func age(from date: Date, to now: Date) -> String {
@@ -147,6 +170,34 @@ struct ThreadRow: View {
     case ..<60: "\(minutes)m"
     case ..<1440: "\(minutes / 60)h"
     default: "\(minutes / 1440)d"
+    }
+  }
+}
+
+extension ThreadSummary.Shelf {
+  /// Threads that are out of the way take one line.
+  var isQuiet: Bool { self == .snoozed || self == .settled }
+}
+
+/// Ticks when the time in words changes: each second for a minute, then each minute.
+struct Elapsed: TimelineSchedule {
+  let start: Date
+
+  static func text(from start: Date, to now: Date) -> String {
+    let seconds = max(0, Int(now.timeIntervalSince(start)))
+    return switch seconds {
+    case ..<60: "\(seconds)s"
+    case ..<3600: "\(seconds / 60)m"
+    default: "\(seconds / 3600)h \(seconds / 60 % 60)m"
+    }
+  }
+
+  func entries(from now: Date, mode: Mode) -> AnyIterator<Date> {
+    let first = max(0, now.timeIntervalSince(start).rounded(.down))
+    var next = first < 60 ? first : first - first.truncatingRemainder(dividingBy: 60)
+    return AnyIterator {
+      defer { next += next < 60 ? 1 : 60 }
+      return start.addingTimeInterval(next)
     }
   }
 }
@@ -205,10 +256,12 @@ struct TitleField: NSViewRepresentable {
 }
 
 private struct TightLabelStyle: LabelStyle {
+  var showsTitle = true
+
   func makeBody(configuration: Configuration) -> some View {
     HStack(spacing: 4) {
       configuration.icon.imageScale(.small)
-      configuration.title
+      if showsTitle { configuration.title }
     }
   }
 }

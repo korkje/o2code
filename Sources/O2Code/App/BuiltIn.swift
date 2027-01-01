@@ -33,7 +33,9 @@ enum BuiltIn: FeatureModule {
   ]
 
   private static let file = [
-    AppCommand("chat.new", "New Thread", symbol: "square.and.pencil", menu: .file, shortcut: .init("n"), isAvailable: { !$0.servers.isEmpty }) { $0.newThread() },
+    AppCommand("chat.new", "New Thread", symbol: "square.and.pencil", menu: .file, shortcut: .init("n"), isAvailable: { !$0.servers.isEmpty }) { $0.askForNewThread() },
+    AppCommand("chat.newLocal", title: { model in model.project(model.selectedThread?.projectRef).map { "New Thread in \($0.title)" } ?? "New Thread in This Project" }, symbol: "square.and.pencil", menu: .file, shortcut: .init("n", [.command, .shift]), isAvailable: { !$0.servers.isEmpty }) { $0.newThread() },
+    AppCommand("project.add", "Add Project…", symbol: "folder.badge.plus", menu: .file, isAvailable: { $0.localServer != nil }) { $0.isAddingProject = true },
     AppCommand("settings.open", "Settings…", symbol: "gearshape", menu: .app, shortcut: .init(","), isAvailable: { !$0.servers.isEmpty }) { $0.destination = .settings },
     AppCommand("rightPanel.close", "Close Tab", symbol: "xmark", menu: .file, group: 1, shortcut: .init("w"), isAvailable: { $0.showsInspector && $0.panels.selected != nil }) { model in if let panel = model.panels.selected { model.askToClose(panel) } },
     AppCommand("view.reopenClosed", "Reopen Closed Tab", symbol: "arrow.uturn.backward", menu: .file, group: 1, shortcut: .init("t", [.command, .shift]), isAvailable: \.canReopenPanel) { $0.reopenPanel() },

@@ -27,7 +27,7 @@ struct Group: Identifiable {
 @Observable final class Palette {
   static let shared = Palette()
 
-  enum Mode { case everything, files }
+  enum Mode { case everything, files, projects }
   private(set) var mode: Mode?
   var query = "" { didSet { if query != oldValue { selected = nil } } }
   /// The chosen line. Nil means the first.
@@ -61,16 +61,26 @@ struct Group: Identifiable {
     guard let mode else { return [] }
     if mode == .files { return [Group(title: "Files", choices: files.map { file($0) })].filter { !$0.choices.isEmpty } }
     let ranking = Ranking(term)
+    if mode == .projects {
+      let found = model.projects.compactMap { project in ranking.score(project.title, more: [project.path]).map { (project, $0) } }
+      let sorted = ranking.isEmpty ? found : found.enumerated().sorted { ($0.element.1, -$0.offset) > ($1.element.1, -$1.offset) }.map(\.element)
+      let others = Extensions.app.commands.filter { ["chat.newWithoutProject", "project.add"].contains($0.id) && $0.isAvailable(model) }
+      return [
+        Group(title: "Projects", choices: sorted.filter { !$0.0.isScratch }.map { self.project($0.0, model) }),
+        Group(title: "", choices: others.filter { ranking.score($0.title(model), more: []) != nil }.map { command($0, $0.title(model), model) }),
+      ].filter { !$0.choices.isEmpty }
+    }
     var groups: [(group: Group, best: Double)] = []
     func add(_ title: String, _ all: [(Choice, Double)], limit: Int) {
       let sorted = all.enumerated().sorted { ($0.element.1, -$0.offset) > ($1.element.1, -$1.offset) }.prefix(limit).map(\.element)
       if let first = sorted.first { groups.append((Group(title: title, choices: sorted.map(\.0)), first.1)) }
     }
 
+    var recent: [Choice] = []
     if !onlyCommands {
-      let threads = model.servers.flatMap(\.shell.listed).filter { !$0.isChild && $0.departure?.state != .departed }.sorted { $0.lastMessageAt > $1.lastMessageAt }
+      let threads = model.servers.flatMap(\.shell.listed).filter { !$0.isChild && $0.departure?.state != .departed }.sorted { $0.activityAt > $1.activityAt }
       if ranking.isEmpty {
-        add("Recent Threads", threads.filter { $0.ref != model.selectedThread?.ref }.prefix(8).map { (thread($0, model), 0) }, limit: 8)
+        recent = threads.filter { $0.ref != model.selectedThread?.ref }.prefix(12).map { thread($0, model) }
       } else {
         add("Threads", threads.compactMap { item in
           ranking.score(item.title, more: [model.project(item.projectRef)?.title, item.branch].compactMap { $0 }).map { (thread(item, model), $0) }
@@ -84,12 +94,17 @@ struct Group: Identifiable {
         return ranking.score(title, more: [command.id.replacing(".", with: " ")]).map { (self.command(command, title, model), $0) }
       }, limit: onlyCommands ? 60 : 6)
     } else {
-      let first = ["chat.new", "chat.newWithoutProject", "filePicker.toggle", "projectSearch.toggle", "settings.open"]
-      add("Commands", first.compactMap { id in commands.first { $0.id == id } }.map { (command($0, $0.title(model), model), 0) }, limit: 6)
+      // T3's order: what to do first, then the threads used last.
+      let first = [
+        "chat.newLocal", "chat.new", "chat.newWithoutProject", "project.add", "filePicker.toggle", "projectSearch.toggle", "pullRequests.open", "issues.open",
+        "workflows.open", "usage.open", "settings.open",
+      ]
+      add("Commands", first.compactMap { id in commands.first { $0.id == id } }.map { (command($0, $0.title(model), model), 0) }, limit: first.count)
+      if !recent.isEmpty { groups.append((Group(title: "Recent Threads", choices: recent), 0)) }
     }
     if !onlyCommands {
-      add("New Thread In", model.projects.compactMap { project in ranking.score(project.title, more: [project.path]).map { (self.project(project, model), $0) } }, limit: ranking.isEmpty ? 5 : 4)
       if !ranking.isEmpty {
+        add("New Thread In", model.projects.compactMap { project in ranking.score(project.title, more: [project.path]).map { (self.project(project, model), $0) } }, limit: 4)
         add("Settings", Extensions.app.settings.compactMap { pane in
           ranking.score(pane.title, more: ["settings"]).map { score in
             (Choice(id: "pane \(pane.id)", title: pane.title, detail: "Settings", mark: .symbol(pane.symbol)) { $0.settingsPane = pane.id; $0.destination = .settings }, score)

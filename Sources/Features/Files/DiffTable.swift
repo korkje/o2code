@@ -679,7 +679,15 @@ private final class DiffHeaderCell: NSView {
     }
   }
 
-  override func mouseDown(with event: NSEvent) { onFold() }
+  /// As in T3, the name opens the file and the rest of the header folds it.
+  override func mouseDown(with event: NSEvent) {
+    let point = convert(event.locationInWindow, from: nil)
+    if !open.isHidden, nameArea.contains(point) { onOpen() } else { onFold() }
+  }
+
+  private var nameArea: NSRect { NSRect(x: name.frame.minX, y: 0, width: min(name.frame.width, name.intrinsicContentSize.width), height: bounds.height) }
+
+  override func resetCursorRects() { if !open.isHidden { addCursorRect(nameArea, cursor: .pointingHand) } }
 
   override func menu(for event: NSEvent) -> NSMenu? {
     let menu = NSMenu()

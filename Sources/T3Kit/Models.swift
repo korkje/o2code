@@ -240,6 +240,15 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public var activeAt: Date
   public var workingSince: Date?
   public var lastMessageAt: Date
+  /// The latest message, or the latest start or end of a turn.
+  public private(set) var activityAt: Date
+  /// Since when the thread waits for what its agent left running.
+  public var waitingSince: Date? { status == .waiting ? runCompletedAt : nil }
+  /// What a row in the list says. A failure the person has opened steps back, as an answer does.
+  public var rowStatus: Status { status == .failed && failureIsSeen ? .ready : status }
+  private var failureIsSeen: Bool
+  /// The thread is being set up before its agent starts.
+  public private(set) var isPreparing: Bool
   public var settledAt: Date?
   public var pinnedAt: Date?
   public var pinOrder: String?
@@ -314,6 +323,10 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     activeAt = max(createdAt, json["unsettledAt"]?.date ?? .distantPast)
     workingSince = json["activityRunStartedAt"]?.date
     lastMessageAt = json["latestUserMessageAt"]?.date ?? json["updatedAt"]?.date ?? createdAt
+    let runStartedAt = json["latestRunStartedAt"]?.date
+    activityAt = [json["latestUserMessageAt"]?.date, runRequestedAt, runStartedAt, runCompletedAt].compactMap(\.self).max() ?? lastMessageAt
+    if let failed = runCompletedAt ?? runStartedAt ?? runRequestedAt, let visited = json["lastVisitedAt"]?.date { failureIsSeen = failed <= visited } else { failureIsSeen = false }
+    isPreparing = (json["activityRunStatus"]?.string ?? raw) == "preparing"
     settledAt = json["settledAt"]?.date
     pinnedAt = json["pinnedAt"]?.date
     pinOrder = json["pinOrderKey"]?.string

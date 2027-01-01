@@ -18,6 +18,11 @@ import T3Kit
         past = past.suffix(49) + [oldValue]
         future = []
       }
+      // What was opened beside a new thread stays beside it once it has started.
+      if case .newThread = oldValue, case .thread = destination, let oldValue, let destination, let tabs = panelSets[oldValue], panelSets[destination] == nil {
+        panelSets[destination] = tabs
+        panelSets[oldValue] = nil
+      }
       if case .newThread(let project) = destination {
         // What was picked for an earlier thread says nothing about this one.
         if case .newThread = oldValue {} else {
@@ -56,7 +61,11 @@ import T3Kit
   package var showsTerminal = false
   /// The terminal to bring forward in the drawer, by T3's id. The drawer clears it once it has.
   package var requestedTerminal: String?
-  package var showsInspector = AppModel.saved("showsInspector", else: false) { didSet { save(showsInspector, "showsInspector") } }
+  /// Whether the panel on the right is open. Every thread and page keeps its own.
+  package var showsInspector: Bool {
+    get { panels.isShown }
+    set { if newValue != panels.isShown { panels.isShown = newValue } }
+  }
   private var panelSets: [Destination: PanelSet] = PanelSet.read(AppModel.saved("panels", else: Data())) {
     didSet { if !Self.isStudio { save(PanelSet.data(panelSets), "panels") } }
   }
@@ -245,6 +254,16 @@ import T3Kit
   /// Opens a page, or leads back to the thread when it is open already.
   package func toggle(page: Destination) { if destination == page { leavePage() } else { destination = page } }
 
+  /// As in T3: the project the list is narrowed to, the only one there is, or else the person is asked.
+  /// With `here` it is the project of what is open.
+  package func askForNewThread(here: Bool = false) {
+    if here { newThread() } else if let project = projectFilter ?? (projects.count == 1 ? projects[0].ref : nil) { newThread(in: project) } else { asksForProject = true }
+  }
+  /// The palette lists the projects to start a thread in.
+  package var asksForProject = false
+  /// The person is choosing a folder to add as a project.
+  package var isAddingProject = false
+
   package func newThread() { newThread(in: selectedThread?.projectRef ?? projectFilter ?? projects.first?.ref) }
 
   package func newThread(in project: Ref?, group: ThreadGroup? = nil) {
@@ -324,6 +343,9 @@ import T3Kit
       for event in events where event["local"] != nil { (git, gitIsKnown) = (GitStatus(event: event), true) }
     }
   }
+
+  /// The open folder is a repository, or the server has not said yet.
+  package var hasGit: Bool { git != nil || !gitIsKnown }
 
   /// Whether the thread's folder is a repository. Until the server has answered, the branch the thread
   /// was given speaks for it. Threads without a project share a folder that never gets Git.
@@ -558,7 +580,7 @@ import T3Kit
     let order = visibleOrder
     guard !order.isEmpty else { return }
     let current = order.firstIndex { $0.ref == selectedThread?.ref }
-    let next = current.map { min(max($0 + offset, 0), order.count - 1) } ?? 0
+    let next = current.map { ($0 + offset + order.count) % order.count } ?? 0
     destination = .thread(order[next].ref)
   }
 

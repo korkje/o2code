@@ -8,6 +8,7 @@ struct ChangesPane: View {
       Page {
         Section {
           Kept(key: "diffSplit", fallback: false, title: "Side-by-side diffs", note: "Old and new in two columns.")
+          Kept(key: "diffFilesCollapsed", fallback: true, title: "Start with files folded")
           Kept(key: "diffWrap", fallback: true, title: "Wrap lines in diffs")
           Kept(key: "diffIgnoreWhitespace", fallback: true, title: "Hide whitespace changes")
         } header: {

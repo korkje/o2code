@@ -81,7 +81,7 @@ import T3Kit
     get { pick("sidebarProjectSortOrder", .recent) }
     set { self["sidebarProjectSortOrder"] = JSON(newValue.rawValue) }
   }
-  package var rowShowsBranch: Bool { flag("row.branch", true) }
+  package var rowShowsBranch: Bool { flag("row.branch", false) }
   package var rowShowsMachine: Bool { flag("row.machine", true) }
   package var rowShowsAgent: Bool { flag("row.agent", true) }
   package var rowShowsPullRequest: Bool { flag("row.pullRequest", true) }

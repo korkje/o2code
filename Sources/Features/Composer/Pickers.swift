@@ -256,7 +256,12 @@ private struct ModelPicker: View {
   @State private var favorites = Draft.favorites
   @FocusState private var focus: Bool
 
-  private var agents: [Agent] { (model.server?.agents ?? []).filter { $0.isReady && !$0.models.isEmpty } }
+  private var ready: [Agent] { (model.server?.agents ?? []).filter { $0.isReady && !$0.models.isEmpty } }
+  /// As in T3, a thread stays with the kind of agent it started with.
+  private var agents: [Agent] {
+    guard let id = model.selectedThread?.model?.agentId, let driver = model.server?.agent(id)?.driver else { return ready }
+    return ready.filter { $0.driver == driver }
+  }
   private var all: [Entry] { agents.flatMap { agent in agent.models.map { Entry(agent: agent, option: $0) } } }
   private var tab: String { draft.providerId ?? model.choice?.agentId ?? agents.first?.id ?? "" }
   private var searching: Bool { !query.allSatisfy(\.isWhitespace) }
@@ -310,7 +315,10 @@ private struct ModelPicker: View {
         .onChange(of: selected) { _, value in if let entry = rows[safe: value] { proxy.scrollTo(entry.id) } }
       }
       .frame(height: min(max(CGFloat(rows.count) * 28 + 4, 84), 224))
-      if !searching { limits }
+      if !searching {
+        if agents.count < ready.count { Text("Start a new thread to use another agent.").font(.callout).foregroundStyle(.secondary) }
+        limits
+      }
       Divider()
       Options(draft: draft)
       Divider()
