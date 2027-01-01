@@ -20,10 +20,9 @@ struct Pane<Content: View>: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      if model.servers.count > 1, reach != .none {
-        picker.frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 20).padding(.top, 12)
+      SettingsTop(failure: store.failure, dismiss: { store.failure = nil }) {
+        if model.servers.count > 1, reach != .none { picker }
       }
-      if let failure = store.failure { banner(failure) }
       page
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -51,16 +50,6 @@ struct Pane<Content: View>: View {
       if reach == .every { Text("All Machines").tag(Server.ID?.none) }
       ForEach(model.servers) { Text($0.name).tag(Optional($0.id)) }
     }
-    .fixedSize()
-  }
-
-  private func banner(_ message: String) -> some View {
-    HStack(alignment: .firstTextBaseline) {
-      // No fixed size: the window takes its least height from the panes, and fixed text would wrap to it at no width.
-      Label(message, systemImage: "exclamationmark.triangle").textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-      Button("Dismiss") { store.failure = nil }
-    }
-    .padding(.horizontal, 20).padding(.bottom, 8)
   }
 
   @ViewBuilder private var page: some View {
@@ -82,7 +71,7 @@ struct Pane<Content: View>: View {
       VStack(alignment: .leading, spacing: 0) {
         if !offline.isEmpty {
           Label("Offline: \(offline.map(\.name).joined(separator: ", ")). Its settings stay as they are until it’s back.", systemImage: "wifi.slash")
-            .foregroundStyle(.secondary).padding(.horizontal, 20).padding(.top, 8).frame(maxWidth: .infinity)
+            .foregroundStyle(.secondary).padding(.horizontal, 20).padding(.top, 10).frame(maxWidth: .infinity)
         }
         content(servers)
       }

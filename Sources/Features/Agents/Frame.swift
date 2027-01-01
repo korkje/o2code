@@ -11,25 +11,14 @@ struct Frame<Content: View>: View {
     @Bindable var store = Store.shared
     let server = store.machine(model)
     VStack(spacing: 0) {
-      if model.servers.count > 1 {
-        HStack {
-          Spacer()
+      SettingsTop(failure: store.failure, dismiss: { store.failure = nil }) {
+        if model.servers.count > 1 {
           Picker("Machine", selection: Binding(
             get: { server?.id }, set: { store.scope = $0; store.selected = nil; store.project = nil })
           ) {
             ForEach(model.servers) { Text($0.name).tag(Optional($0.id)) }
           }
-          .fixedSize()
         }
-        .padding(.horizontal, 20).padding(.top, 10)
-      }
-      if let failure = store.failure {
-        HStack(alignment: .firstTextBaseline) {
-          // No fixed size: the window takes its least height from the panes, and fixed text would wrap to it at no width.
-          Label(failure, systemImage: "exclamationmark.triangle").textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-          Button("Dismiss") { store.failure = nil }
-        }
-        .padding(.horizontal, 20).padding(.top, 10)
       }
       if let server {
         page(server)

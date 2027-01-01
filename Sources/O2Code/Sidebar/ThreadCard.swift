@@ -83,8 +83,8 @@ struct PullRequestMark: View {
   }
 }
 
-/// Opens the card of the row under the pointer. It waits until the pointer rests, and follows from
-/// row to row at once when one is open already. It never takes the keyboard.
+/// Opens the card of the row under the pointer. It waits until the pointer rests, fades in and out, and
+/// follows from row to row at once when one is open or was a moment ago. It never takes the keyboard.
 struct CardOnHover: NSViewRepresentable {
   let isHovered: Bool
   let card: () -> ThreadCard
@@ -107,26 +107,29 @@ struct CardOnHover: NSViewRepresentable {
 
   private final class Hovering {
     static let shared = Hovering()
-    private let popover = NSPopover()
+    /// The card in view. Each opening has its own, since one that still fades out can't open again.
+    private var popover: NSPopover?
+    private var closedAt: ContinuousClock.Instant?
     private weak var view: NSView?
     private var waiting: Task<Void, Never>?
     private var monitor: Any?
     /// The row whose card was sent away with a click or a scroll. It stays away until the pointer leaves.
     private weak var dismissed: NSView?
 
-    init() {
-      popover.behavior = .applicationDefined
-      popover.animates = false
-    }
-
     func rest(on view: NSView, _ card: @escaping () -> ThreadCard) {
       guard self.view !== view, dismissed !== view else { return }
       self.view = view
       waiting?.cancel()
       waiting = Task { [weak self] in
-        try? await Task.sleep(for: .milliseconds(self?.popover.isShown == true ? 60 : 650))
+        let isFollowing = self?.popover != nil || self?.closedAt.map { .now - $0 < .milliseconds(400) } == true
+        try? await Task.sleep(for: .milliseconds(isFollowing ? 60 : 450))
         guard let self, !Task.isCancelled, self.view === view, view.window != nil, NSEvent.pressedMouseButtons == 0 else { return }
         let host = NSHostingController(rootView: card())
+        let popover = popover ?? NSPopover()
+        // On its way from row to row it is there at once, or it would lag behind the pointer.
+        popover.animates = self.popover == nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        popover.behavior = .applicationDefined
+        self.popover = popover
         popover.contentViewController = host
         popover.contentSize = host.view.fittingSize
         popover.show(relativeTo: view.bounds, of: view, preferredEdge: .maxX)
@@ -158,7 +161,12 @@ struct CardOnHover: NSViewRepresentable {
     }
 
     private func close() {
-      popover.close()
+      if let popover {
+        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        popover.close()
+        closedAt = .now
+      }
+      popover = nil
       if let monitor { NSEvent.removeMonitor(monitor) }
       monitor = nil
     }
