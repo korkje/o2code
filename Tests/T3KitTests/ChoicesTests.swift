@@ -40,10 +40,10 @@ struct ChoiceEffectTests {
     let broken = try entry("broken", ["type": "command_execution", "status": "completed", "input": "ls", "exitCode": 1])
     let thought = try entry("thought", ["type": "reasoning", "status": "completed", "text": "Hm"])
     let answer = try entry("answer", ["type": "assistant_message", "status": "completed", "text": "Done"])
-    let blocks: [Block] = [.work(id: "work:1", entries: [fine, broken, thought], duration: 3, isRunning: false), .answer(answer)]
+    let blocks: [Block] = [.work(Stretch(id: "work:1", entries: [fine, broken, thought], fold: "Worked for 3s")), .answer(answer)]
     func left(_ toolCalls: Transcript.ToolCalls, isRunning: Bool = false) -> [String] {
       Transcript.blocks(blocks, showing: toolCalls, isRunning: isRunning).flatMap { block in
-        if case .work(_, let entries, _, _) = block { entries.map(\.id) } else { [block.id] }
+        if case .work(let stretch) = block { stretch.entries.map(\.id) } else { [block.id] }
       }
     }
     #expect(left(.all) == ["fine", "broken", "thought", "answer"])

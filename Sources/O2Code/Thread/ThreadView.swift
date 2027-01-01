@@ -84,7 +84,10 @@ struct ThreadView: View {
 
   private var bottom: some View {
     VStack(alignment: .leading, spacing: 10) {
-      if let run = thread.detail.activeRun, thread.pending.isEmpty { WorkingLine(since: run.startedAt).id(run.id) }
+      if !map.isAtEnd {
+        Button { map.goToEnd() } label: { Label("Scroll to End", systemImage: "chevron.down").font(.callout).padding(.horizontal, 2) }
+          .buttonStyle(.glass).buttonBorderShape(.capsule).frame(maxWidth: .infinity).transition(.opacity)
+      }
       ForEach(thread.pending.prefix(1)) { request in
         RequestCard(threadId: thread.id.id, request: request, waiting: thread.pending.count - 1).id(request.id)
       }
@@ -99,26 +102,10 @@ struct ThreadView: View {
       ForEach(Extensions.app.threadBanners.indices, id: \.self) { Extensions.app.threadBanners[$0](thread).id(thread.id) }
       MessageBox(isRunning: thread.detail.activeRun != nil)
     }
+    .animation(.easeOut(duration: 0.15), value: map.isAtEnd)
     .frame(maxWidth: Column.text)
     .padding(.horizontal, Column.margin).padding(.bottom, 16).padding(.top, 8)
     .frame(maxWidth: .infinity)
-  }
-}
-
-private struct WorkingLine: View {
-  let since: Date?
-
-  var body: some View {
-    TimelineView(.periodic(from: since ?? .now, by: 1)) { context in
-      HStack(spacing: 6) {
-        ProgressView().controlSize(.mini)
-        Text(since.map { "Working for \(Transcript.format(duration: context.date.timeIntervalSince($0)))" } ?? "Working")
-          .monospacedDigit()
-      }
-      .font(.callout).foregroundStyle(.secondary)
-      .padding(.horizontal, 10).padding(.vertical, 5)
-      .glassEffect()
-    }
   }
 }
 

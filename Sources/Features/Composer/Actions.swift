@@ -18,7 +18,7 @@ extension ComposerFeature {
     add("modelPicker.toggle", "Choose Model", "m")
     add("composer.host", "Choose Machine", "h", when: new)
     add("composer.effort", "Model Options", "e")
-    add("composer.mode", "Choose Access", "a")
+    add("composer.mode", "Choose Permissions", "a")
     add("composer.workspace", "Choose Workspace", "x", when: new)
     add("composer.branch", "Choose Branch", "g", when: new)
     add("composer.previousWorktree", "Choose Earlier Worktree", "l", when: new)

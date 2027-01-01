@@ -296,12 +296,14 @@ func thread(_ name: String) throws -> ThreadDetail {
       case .error: "error"
       case .notice: "notice"
       case .resume: "resume"
+      case .live: "live"
+      case .working: "working"
       }
     }
     #expect(kinds == ["user", "work", "answer", "changes"])
-    guard case .work(_, let entries, let duration, let isRunning) = blocks[1] else { return #expect(Bool(false)) }
-    #expect(!isRunning && (duration ?? 0) > 1)
-    #expect(entries.contains { $0.content == .command("rg -n 'sendEdit' src", output: nil, exitCode: 0) })
+    guard case .work(let stretch) = blocks[1] else { return #expect(Bool(false)) }
+    #expect(stretch.fold?.hasPrefix("Worked for ") == true)
+    #expect(stretch.entries.contains { $0.content == .command("rg -n 'sendEdit' src", output: nil, exitCode: 0) })
   }
 
   @Test func unwrapsShellCommands() {

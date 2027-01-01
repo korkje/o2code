@@ -183,17 +183,18 @@ struct ModelButton: View {
 
   var body: some View {
     let extra = draft.additional.count
-    Button((model.picked?.name ?? model.choice?.model ?? "Model") + (extra > 0 ? " +\(extra)" : "")) {
-      draft.popup = "modelPicker.toggle"
+    let name = model.picked?.name ?? model.choice?.model ?? "Model"
+    let effort = model.effort.map { effort in effort.choices.first { $0.id == model.value(effort) }?.label ?? effort.label }
+    Button { draft.popup = "modelPicker.toggle" } label: {
+      HStack(spacing: 5) {
+        if let agent = model.server?.agent(model.choice?.agentId) { AgentMark(driver: agent.driver, name: agent.name) }
+        Text(name + (extra > 0 ? " +\(extra)" : "")).foregroundStyle(.primary)
+        if let effort { Text(effort).foregroundStyle(.secondary).layoutPriority(1) }
+      }
     }
-    .lineLimit(1).truncationMode(.middle).help("Choose a model (⇧⌘M)")
-    .accessibilityLabel("Model, \(model.picked?.name ?? "none")" + (extra > 0 ? " and \(extra) more" : ""))
+    .lineLimit(1).truncationMode(.middle).help("Choose a model, how hard it thinks and what it may do (⇧⌘M)")
+    .accessibilityLabel("Model, \(name)" + (effort.map { ", \($0)" } ?? "") + (extra > 0 ? " and \(extra) more" : ""))
     .popover(isPresented: draft.popover("modelPicker.toggle")) { ModelPicker(draft: draft) }
-    if let effort = model.effort {
-      let label = effort.choices.first { $0.id == model.value(effort) }?.label ?? effort.label
-      Button(label) { draft.popup = "composer.effort" }
-        .fixedSize().help("Model options (⇧⌘E)").accessibilityLabel("\(effort.label), \(label)")
-    }
   }
 }
 
@@ -312,6 +313,8 @@ private struct ModelPicker: View {
       if !searching { limits }
       Divider()
       Options(draft: draft)
+      Divider()
+      Permissions(draft: draft)
     }
     .frame(width: 340).padding().buttonStyle(.borderless).toggleStyle(.switch)
     .onAppear { focus = true }.onDisappear { draft.providerId = nil }

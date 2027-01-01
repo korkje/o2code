@@ -8,6 +8,8 @@ struct Piece: Equatable {
   enum Content: Equatable {
     case block(Block)
     case answer(String, isLast: Bool)
+    /// The steps of a running turn, one by one.
+    case steps([Entry])
     /// Room for a view: its id and name.
     case inline(String, name: String)
   }
@@ -27,7 +29,7 @@ struct Piece: Equatable {
   var footer: Footer?
   /// The pictures in it that have arrived.
   var pictures: [String: NSImage] = [:]
-  /// The opened rows of a work block, with the output of the commands among them.
+  /// The opened rows of a work block, with what the steps among them did.
   var opened: [String: String] = [:]
   /// Set for blocks whose layout depends on the column.
   var width: Double?
@@ -39,6 +41,8 @@ struct Piece: Equatable {
     var name: String
     var link: URL?
   }
+  /// Set when what comes next belongs to it.
+  var isFollowed = false
   /// How tall an inline view is.
   var height: Double?
 
@@ -47,7 +51,8 @@ struct Piece: Equatable {
     switch content {
     case .answer(let text, _): text.utf8.count + 50
     case .block(.user(let entry)): entry.isFolded && opened.isEmpty ? 200 : entry.content.text.utf8.count + 200
-    case .block(.work(_, let entries, _, let isRunning)): opened.isEmpty && !isRunning ? 100 : entries.count * 100
+    case .block(.work(let stretch)): opened.isEmpty && stretch.fold != nil ? 100 : stretch.entries.count * 100
+    case .steps(let entries): entries.count * 100
     case .block(.plan(let entry)): entry.content.text.utf8.count + 200
     case .block(.changes(_, let files, _)): min(files.count, 13) * 60 + 60
     default: 200
@@ -57,6 +62,8 @@ struct Piece: Equatable {
 
 struct BlockRenderer {
   var size = 14.0
+  /// Where the thread works, which goes without saying in the paths of its files.
+  var folder: String?
   /// Rows of work, and what else stands back.
   private var small: Double { size - 1 }
   private var secondary: [NSAttributedString.Key: Any] { [.font: NSFont.systemFont(ofSize: small), .foregroundColor: NSColor.secondaryLabelColor] }
@@ -71,6 +78,12 @@ struct BlockRenderer {
     if case .inline(let id, let name) = piece.content {
       let out = NSMutableAttributedString(attributedString: room(id, name, NSSize(width: piece.width ?? 400, height: piece.height ?? 100)))
       if let footer = piece.footer { out.append(self.footer(footer, alignment: .left)) }
+      if !piece.isFollowed { out.append(gap) }
+      return out
+    }
+    if case .steps(let entries) = piece.content {
+      let out = NSMutableAttributedString()
+      for entry in entries { append(entry, piece.opened, indent: 24, to: out) }
       out.append(gap)
       return out
     }
@@ -81,13 +94,16 @@ struct BlockRenderer {
       let sender = piece.sender.map { ($0, isOpen: piece.opened[entry.id] != nil) }
       out = user(entry, width: piece.width ?? 720, pictures: piece.pictures, sender: sender)
       if let footer = piece.footer { out.append(self.footer(footer, alignment: .right)) }
-    case .work(let id, let entries, let duration, let isRunning): out = work(id, entries, duration, isRunning, piece.opened)
+    case .work(let stretch): out = work(stretch, piece.opened, piece.pictures)
+    // Both are views.
+    case .live, .working: return NSAttributedString()
     case .answer(let entry): out = Markdown(size: size).render(entry.content.text)
     case .plan(let entry): out = plan(entry)
     case .changes(_, let files, let turn): out = changes(files, turn)
     case .visual(let entry): out = line(entry.visual?["htmlRender"]?["title"]?.string ?? "Something to look at in T3 Code", symbol: "photo", color: .secondaryLabelColor)
     case .error(let entry): out = line(entry.content.text, symbol: "exclamationmark.triangle", color: .systemRed)
-    case .notice(let entry): out = line(entry.content.text, symbol: "info.circle", color: .secondaryLabelColor)
+    case .notice(let entry):
+      out = line(entry.content.text, symbol: entry.isCompaction ? "arrow.down.right.and.arrow.up.left" : "info.circle", color: .secondaryLabelColor)
     case .resume(let runId):
       out = line("Stopped before it was done", symbol: "pause.circle", color: .secondaryLabelColor)
       out.insert(button("Resume", .init(.resume, runId)), at: out.length - 1)
@@ -302,62 +318,131 @@ struct BlockRenderer {
 
   // MARK: Work
 
-  private static let shownWhileRunning = 6
+  private static let agentsShown = 3
 
-  private func work(_ id: String, _ entries: [Entry], _ duration: TimeInterval?, _ isRunning: Bool, _ opened: [String: String]) -> NSMutableAttributedString {
+  private func work(_ stretch: Stretch, _ opened: [String: String], _ pictures: [String: NSImage]) -> NSMutableAttributedString {
     let out = NSMutableAttributedString()
-    let isOpen = opened[id] != nil
-    var shown = entries[...]
-    if isRunning {
-      if entries.count > Self.shownWhileRunning, !isOpen {
-        let hidden = entries.count - Self.shownWhileRunning
-        shown = entries.suffix(Self.shownWhileRunning)
-        out.append(link("\(hidden) earlier steps", .init(.toggle, id), chevron: "chevron.right"))
-      }
-    } else {
-      let title = duration.map { "Worked for \(Transcript.format(duration: $0))" } ?? "\(entries.count) steps"
-      out.append(link(title, .init(.toggle, id), chevron: isOpen ? "chevron.down" : "chevron.right"))
+    if let fold = stretch.fold {
+      let isOpen = opened[stretch.id] != nil
+      out.append(link(fold, .init(.toggle, stretch.id), chevron: isOpen ? "chevron.down" : "chevron.right"))
       if !isOpen { return out }
     }
-    for entry in shown { append(entry, opened, to: out) }
+    for row in stretch.rows {
+      switch row {
+      case .steps(let entries):
+        if entries.count == 1 { append(entries[0], opened, to: out) } else { group(entries, opened, to: out) }
+        out.append(looked(entries, pictures))
+      case .agents(let entries):
+        let id = "agents:\(entries[0].id)"
+        let isOpen = opened[id] != nil || entries.count <= Self.agentsShown + 1
+        for entry in isOpen ? entries : Array(entries.prefix(Self.agentsShown)) { append(entry, opened, to: out) }
+        if !isOpen { out.append(step("ellipsis", "\(entries.count - Self.agentsShown) more agents", action: .init(.toggle, id))) }
+      case .other(let entry): append(entry, opened, to: out)
+      }
+    }
     return out
   }
 
-  private func append(_ entry: Entry, _ opened: [String: String], to out: NSMutableAttributedString) {
-    switch entry.content {
-    case .command(let command, _, let code):
-      let failed = entry.failed || (code ?? 0) != 0
-      let first = command.split(whereSeparator: \.isNewline).first.map(String.init) ?? command
-      out.append(step("terminal", first, isCode: true, failed: failed, isRunning: entry.isRunning, action: .init(.toggle, entry.id)))
-      if let output = opened[entry.id] {
-        let text = [command == first ? nil : command, output.isEmpty ? "…" : output].compactMap { $0 }.joined(separator: "\n\n")
-        out.append(box(String(text.suffix(20_000))))
-      }
-    case .fileChange(let files):
-      let names = files.map { ($0.path as NSString).lastPathComponent }.joined(separator: ", ")
-      let counts = files.reduce(into: (0, 0)) { $0.0 += $1.added; $0.1 += $1.removed }
-      out.append(step("pencil", "Edited \(names)", failed: entry.failed, isRunning: entry.isRunning, counts: counts == (0, 0) ? nil : counts))
-    case .search(let text): out.append(step("magnifyingglass", "Searched for \(text)", failed: entry.failed, isRunning: entry.isRunning))
-    case .tool(let name, let detail):
-      out.append(step("wrench.and.screwdriver", [name, detail].compactMap { $0 }.joined(separator: ": "), failed: entry.failed, isRunning: entry.isRunning))
-    case .subagent(let title, let threadId):
-      out.append(step("person.2", "Subagent: \(title)", failed: entry.failed, isRunning: entry.isRunning, action: threadId.map { .init(.thread, $0) }))
-    case .steps(let steps):
-      for item in steps {
-        let symbol = ["completed": "checkmark.circle", "running": "circle.dotted"][item.state.rawValue] ?? "circle"
-        out.append(step(symbol, item.text, failed: false, isRunning: false))
-      }
-    case .assistant(let text): out.append(Markdown(size: small, color: .secondaryLabelColor).render(text))
-    case .reasoning(let text): out.append(Markdown(size: small, color: .tertiaryLabelColor).render(text))
-    case .unknown(let type): out.append(step("questionmark.square.dashed", type.replacing("_", with: " ").capitalized, failed: false, isRunning: false))
-    default: break
+  /// Several steps in one line, and under it each of them when it is open.
+  private func group(_ entries: [Entry], _ opened: [String: String], to out: NSMutableAttributedString) {
+    let id = Self.group(entries)
+    let steps = entries.compactMap(\.work)
+    out.append(step(Self.symbol(Work.symbol(steps)), Work.summary(steps), failed: steps.last { $0.action != .thought }?.failed == true, action: .init(.toggle, id)))
+    if opened[id] != nil { for entry in entries { append(entry, opened, indent: 24, to: out) } }
+  }
+
+  /// A group keeps its name while steps are added to it.
+  static func group(_ entries: [Entry]) -> String { "group:\(entries.first?.id ?? "")" }
+
+  /// What an agent looked at, small.
+  private func looked(_ entries: [Entry], _ pictures: [String: NSImage]) -> NSAttributedString {
+    let out = NSMutableAttributedString()
+    var seen: Set<String> = []
+    for path in entries.compactMap({ $0.work?.image }) where seen.insert(path).inserted {
+      guard let image = pictures["file:\(path)"] else { continue }
+      let drawn = Self.picture(image, name: (path as NSString).lastPathComponent, within: NSSize(width: 240, height: 160))
+      drawn.addAttribute(.link, value: TranscriptAction(.picture, "file:\(path)").url, range: NSRange(location: 0, length: drawn.length))
+      if out.length > 0 { out.append(NSAttributedString(string: "  ")) }
+      out.append(drawn)
+    }
+    guard out.length > 0 else { return out }
+    out.append(NSAttributedString(string: "\n"))
+    let style = NSMutableParagraphStyle()
+    style.paragraphSpacing = 8
+    style.lineSpacing = 6
+    out.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: out.length))
+    return out
+  }
+
+  static func symbol(_ symbol: Work.Symbol) -> String {
+    switch symbol {
+    case .thought: "brain"
+    case .command: "terminal"
+    case .edit: "square.and.pencil"
+    case .read: "eye"
+    case .search: "magnifyingglass"
+    case .web: "globe"
+    case .browser: "macwindow"
+    case .device: "iphone"
+    case .pullRequest: "arrow.triangle.pull"
+    case .t3: "bubble.left.and.bubble.right"
+    case .code: "curlybraces"
+    case .computer: "desktopcomputer"
+    case .tool: "wrench.and.screwdriver"
+    case .mixed: "hammer"
     }
   }
 
-  private var rowStyle: NSParagraphStyle {
+  private func append(_ entry: Entry, _ opened: [String: String], indent: Double = 0, to out: NSMutableAttributedString) {
+    switch entry.content {
+    case .subagent(let title, let threadId):
+      out.append(step("person.2", title, failed: entry.failed, isRunning: entry.isRunning, action: threadId.map { .init(.thread, $0) }))
+    case .steps(let steps):
+      for item in steps {
+        let symbol = ["completed": "checkmark.circle", "running": "circle.dotted"][item.state.rawValue] ?? "circle"
+        out.append(step(symbol, item.text))
+      }
+    case .assistant(let text):
+      if out.length > 0 { out.append(gap) }
+      out.append(Markdown(size: size).render(text))
+      out.append(gap)
+    case .notice(let text): out.append(line(text, symbol: entry.isCompaction ? "arrow.down.right.and.arrow.up.left" : "info.circle", color: .secondaryLabelColor))
+    case .unknown(let type): out.append(step("questionmark.square.dashed", type.replacing("_", with: " ").capitalized))
+    default:
+      guard let work = entry.work else { return }
+      let detail = opened[entry.id]
+      let isThought = work.action == .thought
+      let counts: (Int, Int)? = if case .fileChange(let files) = entry.content { files.reduce(into: (0, 0)) { $0.0 += $1.added; $0.1 += $1.removed } } else { nil }
+      let label = isThought && detail != nil ? "Thought" : Work.short(work.label, in: folder)
+      out.append(step(
+        Self.symbol(work.symbol), label, failed: work.failed, isRunning: entry.isRunning, counts: counts.flatMap { $0 == (0, 0) ? nil : $0 }, indent: indent,
+        help: entry.startedAt?.formatted(date: .omitted, time: .shortened), action: .init(.toggle, entry.id)))
+      guard let detail else { return }
+      if isThought {
+        let text = detail.count > entry.content.text.count ? detail : entry.content.text
+        let thought = Markdown(size: small, color: .secondaryLabelColor).render(text)
+        thought.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: thought.length)) { value, range, _ in
+          guard let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle, style.textBlocks.isEmpty else { return }
+          style.firstLineHeadIndent += indent + 24
+          style.headIndent += indent + 24
+          thought.addAttribute(.paragraphStyle, value: style, range: range)
+        }
+        out.append(thought)
+      } else if case .command(let command, _, _) = entry.content {
+        out.append(box([command, detail.isEmpty ? "…" : String(detail.suffix(20_000))].joined(separator: "\n\n"), indent: indent + 24))
+      } else {
+        out.append(box(detail.isEmpty ? "…" : String(detail.prefix(20_000)), indent: indent + 24, isDiff: work.action == .edit))
+      }
+    }
+  }
+
+  private var rowStyle: NSParagraphStyle { rowStyle() }
+
+  private func rowStyle(indent: Double = 0) -> NSParagraphStyle {
     let style = NSMutableParagraphStyle()
-    style.headIndent = 24
-    style.tabStops = [NSTextTab(textAlignment: .left, location: 24)]
+    style.firstLineHeadIndent = indent
+    style.headIndent = indent + 24
+    style.tabStops = [NSTextTab(textAlignment: .left, location: indent + 24)]
     style.paragraphSpacing = 7
     style.lineBreakMode = .byTruncatingTail
     return style
@@ -371,19 +456,21 @@ struct BlockRenderer {
   }
 
   private func step(
-    _ symbol: String, _ text: String, isCode: Bool = false, failed: Bool, isRunning: Bool, counts: (Int, Int)? = nil, action: TranscriptAction? = nil
+    _ symbol: String, _ text: String, failed: Bool = false, isRunning: Bool = false, counts: (Int, Int)? = nil, indent: Double = 0,
+    help: String? = nil, action: TranscriptAction? = nil
   ) -> NSAttributedString {
-    let color: NSColor = failed ? .systemRed : isRunning ? .labelColor : .secondaryLabelColor
-    let out = row(symbol: symbol, color: color)
+    // That a step failed is for the agent to deal with, so only its symbol says so.
+    let out = row(symbol: symbol, color: failed ? .systemRed : .secondaryLabelColor)
     let one = text.split(whereSeparator: \.isNewline).joined(separator: " ")
     out.append(NSAttributedString(string: String(one.prefix(300)), attributes: [
-      .font: isCode ? Markdown.code(size: size) : NSFont.systemFont(ofSize: small), .foregroundColor: color,
+      .font: NSFont.systemFont(ofSize: small), .foregroundColor: isRunning ? NSColor.labelColor : .secondaryLabelColor,
     ]))
     if let counts { out.append(self.counts(counts.0, counts.1)) }
     out.append(NSAttributedString(string: "\n"))
-    let all = NSRange(location: 0, length: out.length)
-    out.addAttribute(.paragraphStyle, value: rowStyle, range: all)
-    if let action { out.addAttribute(.link, value: action.url, range: NSRange(location: 0, length: out.length - 1)) }
+    let all = NSRange(location: 0, length: out.length), line = NSRange(location: 0, length: out.length - 1)
+    out.addAttribute(.paragraphStyle, value: rowStyle(indent: indent), range: all)
+    if let action { out.addAttribute(.link, value: action.url, range: line) }
+    if let help { out.addAttribute(.toolTip, value: help, range: line) }
     return out
   }
 
@@ -398,13 +485,21 @@ struct BlockRenderer {
     return out
   }
 
-  private func box(_ text: String) -> NSAttributedString {
+  private func box(_ text: String, indent: Double, isDiff: Bool = false) -> NSAttributedString {
     let style = NSMutableParagraphStyle()
     style.lineSpacing = 3
-    style.textBlocks = [Markdown.codeBlock(indent: 24)]
-    return NSAttributedString(string: text.trimmingCharacters(in: .newlines) + "\n", attributes: [
+    style.textBlocks = [Markdown.codeBlock(indent: indent)]
+    let out = NSMutableAttributedString(string: text.trimmingCharacters(in: .newlines) + "\n", attributes: [
       .font: Markdown.code(size: size), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style,
     ])
+    guard isDiff else { return out }
+    let whole = out.string as NSString
+    whole.enumerateSubstrings(in: NSRange(location: 0, length: whole.length), options: .byLines) { line, range, _, _ in
+      guard let line, !line.hasPrefix("+++"), !line.hasPrefix("---") else { return }
+      if line.hasPrefix("+") { out.addAttribute(.foregroundColor, value: NSColor.systemGreen, range: range) }
+      if line.hasPrefix("-") { out.addAttribute(.foregroundColor, value: NSColor.systemRed, range: range) }
+    }
+    return out
   }
 
   private func counts(_ added: Int, _ removed: Int) -> NSAttributedString {

@@ -6,8 +6,8 @@ extension RuntimeMode {
   /// The names the message box uses, with T3's description of each.
   var access: (name: String, detail: String) {
     switch self {
-    case .askFirst: ("Ask First", "Ask before commands and file changes.")
-    case .acceptEdits: ("Accept Edits", "Auto-approve edits, ask before other actions.")
+    case .askFirst: ("Supervised", "Ask before commands and file changes.")
+    case .acceptEdits: ("Auto-Accept Edits", "Auto-approve edits, ask before other actions.")
     case .auto: ("Auto", "Supported providers approve routine actions; others still ask.")
     case .fullAccess: ("Full Access", "Allow commands and edits without prompts.")
     }

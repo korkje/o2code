@@ -6,6 +6,13 @@ import Testing
 
 @testable import Composer
 
+/// A menu button answers with an attributed string, which the typed accessor crashes on.
+private func text(_ element: AnyObject, _ name: String) -> String? {
+  let selector = NSSelectorFromString(name)
+  guard element.responds?(to: selector) == true, let value = element.perform?(selector)?.takeUnretainedValue() else { return nil }
+  return (value as? NSAttributedString)?.string ?? (value as? String)
+}
+
 /// What VoiceOver reads, from views hosted in a window that is never ordered in.
 private func labels(_ view: some View) async throws -> [String] {
   // SwiftUI only builds its elements once something asks as an assistive app does.
@@ -20,8 +27,8 @@ private func labels(_ view: some View) async throws -> [String] {
   func walk(_ element: AnyObject, _ depth: Int) {
     guard depth < 60 else { return }
     let role = (element.accessibilityRole?() ?? nil)?.rawValue ?? ""
-    if ["AXButton", "AXTextArea", "AXTextField", "AXCheckBox", "AXPopUpButton"].contains(role) {
-      found.append((element.accessibilityLabel?() ?? nil) ?? (element.accessibilityTitle?() ?? nil) ?? "")
+    if ["AXButton", "AXTextArea", "AXTextField", "AXCheckBox", "AXPopUpButton", "AXMenuButton"].contains(role) {
+      found.append(text(element, "accessibilityLabel") ?? text(element, "accessibilityTitle") ?? "")
     }
     for child in (element.accessibilityChildren?() ?? nil) ?? [] { walk(child as AnyObject, depth + 1) }
   }
@@ -35,7 +42,7 @@ private func labels(_ view: some View) async throws -> [String] {
     model.contexts = [DraftContext(kind: "quote", label: "Edits replay", fields: ["link": "x"])]
     defer { model.contexts = [] }
     let found = try await labels(ComposerView(isRunning: false).environment(model))
-    for name in ["Message", "Attach Files", "Plan", "Send", "Quote, Edits replay", "Remove Edits replay"] {
+    for name in ["Message", "Add", "Send", "Quote, Edits replay", "Remove Edits replay"] {
       #expect(found.contains(name), "\(name) in \(found)")
     }
     #expect(!found.contains(""))

@@ -7,6 +7,7 @@
 //   [tools] reasoning, commands, a file edit and a to-do list    [approval] asks to run a command
 //   [question] asks a question    [plan] proposes a plan    [fail] ends in an error
 // dev/showcase.sh has its own prompts without tags; FAKE_SCENES names a file with the tags for each.
+//   [pace=N] milliseconds a step takes
 //   [long=N] streams N words (default 120)    [rate=N] words per second (default 80)
 import fs from "node:fs";
 import path from "node:path";
@@ -99,7 +100,7 @@ async function runTurn(id, threadId, input) {
   // `[answer=visuals]` says what is in dev/fake-answers/visuals.md.
   const written = prompt.match(/\[answer=([\w-]+)\]/)?.[1];
   const answer = written && fs.readFileSync(new URL(`./fake-answers/${written}.md`, import.meta.url), "utf8");
-  const pace = has("tools") ? 350 : 0;
+  const pace = has("tools") ? amount("pace", 350) : 0;
 
   notify("turn/started", { turn });
   const said = { type: "userMessage", id: randomUUID(), clientId: null, content: input };

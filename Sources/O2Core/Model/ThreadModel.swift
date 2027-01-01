@@ -108,13 +108,12 @@ import T3Kit
     } catch {}
   }
 
-  // MARK: Command output
+  // MARK: What steps did
 
   package func loadOutput(of entryId: String) async {
     guard outputs[entryId] == nil, let connection else { return }
     outputs[entryId] = ""
     let reply = try? await connection.call("orchestration.getTurnItem", ["threadId": .string(id.id), "itemId": .string(entryId)])
-    let output = reply?["item"]?["output"]
-    outputs[entryId] = output?.string ?? output?.serialized() ?? "No output"
+    outputs[entryId] = reply?["item"].map(EntryDetail.text) ?? "This is no longer there."
   }
 }

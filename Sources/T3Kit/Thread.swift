@@ -90,6 +90,12 @@ public struct Entry: Identifiable, Equatable, Sendable {
   public var planId: String?
   /// What a tool made to be looked at in the thread: T3's `htmlRender` or `t3McpApp`, by that name.
   public var visual: JSON?
+  /// Set for commands, edits, searches, tools and thoughts.
+  public var work: Work?
+  /// Set on the line that says the agent's memory was cut down.
+  public var isCompaction = false
+  /// A notice that stands for itself, also once its turn is done.
+  var isLasting = false
   /// Set on an error that a waiting period cures.
   public var isLimit = false
   /// The message a person started or queued a turn with, rather than one given to a running turn.
@@ -116,6 +122,9 @@ public struct Entry: Identifiable, Equatable, Sendable {
     startedAt = json["startedAt"]?.date
     completedAt = json["completedAt"]?.date
     let text = json["text"]?.string ?? ""
+    work = Work(json, type: type, status: status)
+    isCompaction = type == "compaction"
+    isLasting = type == "notification" || type == "run_interrupt_result" || type == "secret_request" || type == "handoff_request"
     switch type {
     case "user_message":
       sender = Sender(json)
@@ -165,7 +174,7 @@ public struct Entry: Identifiable, Equatable, Sendable {
     case "error": content = .error(json["failure"]?["message"]?.string ?? "Something went wrong.")
     case "system_notice", "run_interrupt_result", "run_interrupt_request": content = .notice(json["message"]?.string ?? "")
     case "notification": content = .notice(json["summary"]?.string ?? "Notification")
-    case "compaction": content = .notice("Conversation compacted")
+    case "compaction": content = .notice(Self.compaction(json, status: status))
     case "handoff": content = .notice("Continued with another agent")
     case "handoff_request":
       let answer: String? = switch json["handoffStatus"]?.string {
@@ -185,6 +194,18 @@ public struct Entry: Identifiable, Equatable, Sendable {
     guard let match = command.wholeMatch(of: /(?:\/\S+\/)?(?:ba|z)?sh -l?c (['"])(.*)\1/.dotMatchesNewlines()) else { return command }
     let inner = String(match.2)
     return match.1 == "\"" ? inner.replacing("\\\"", with: "\"").replacing("\\\\", with: "\\") : inner
+  }
+
+  /// "Context compacted (372K → 25.8K tokens)".
+  private static func compaction(_ json: JSON, status: String) -> String {
+    switch status {
+    case "failed": return "Context compaction failed"
+    case "cancelled", "interrupted": return "Context compaction stopped"
+    case "running", "pending": return "Compacting context…"
+    default:
+      guard let before = json["beforeTokenCount"]?.number, let after = json["afterTokenCount"]?.number else { return "Context compacted" }
+      return "Context compacted (\(Tokens.short(before)) → \(Tokens.short(after)) tokens)"
+    }
   }
 
   /// The most telling argument of a tool call, for its one-line row.

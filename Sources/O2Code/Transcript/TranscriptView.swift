@@ -63,6 +63,7 @@ struct TranscriptView: NSViewRepresentable {
     /// The views inside the text, by id. Nil for those no part wants to draw.
     private var items: [String: InlineItem?] = [:]
     private var lengths: [Int] = []
+    private let activity = LiveActivity()
     private var opened: Set<String> = []
     private var outputs: [String: String] = [:]
     private var pictures: [String: NSImage] = [:]
@@ -111,12 +112,17 @@ struct TranscriptView: NSViewRepresentable {
         }
       }
       map?.go = { [weak self] in self?.show(message: $0) }
+      map?.goToEnd = { [weak self] in
+        self?.followsEnd = true
+        self?.scrollToEnd()
+      }
     }
 
     func update(blocks: [Block], size: Double, width: Double, outputs: [String: String], pictures: [String: NSImage], hasOlder: Bool, insets: EdgeInsets, reserve: Double) {
       let isSame = size == renderer.size && width == widest && blocks == self.blocks && outputs == self.outputs && pictures == self.pictures && reserve == self.reserve
       self.blocks = blocks
       renderer.size = size
+      renderer.folder = folder
       if widest != 0, width != widest { column = 0 }
       widest = width
       self.outputs = outputs
@@ -143,6 +149,11 @@ struct TranscriptView: NSViewRepresentable {
     private var settling: Task<Void, Never>?
     /// What wrapping everything took the last time.
     private var wrapTime = Duration.zero
+
+    private var folder: String? {
+      let summary = model.server(thread.id.server)?.shell.threads[thread.id.id]
+      return summary.flatMap { $0.worktree ?? model.project($0.projectRef)?.path }
+    }
 
     private var available: Double { scroll.contentSize.width - reserve }
 
@@ -247,6 +258,22 @@ struct TranscriptView: NSViewRepresentable {
             return piece
           }
         }
+        if case .working(_, let since) = block {
+          activity.since = since
+          return [live(Piece(id: block.id, content: .block(block)), "working", "Working", height: 34) { [activity] in WorkingRow(activity: activity, item: $0) }]
+        }
+        if case .live(_, let entries) = block {
+          let group = BlockRenderer.group(entries)
+          let isOpen = !entries.isEmpty && opened.contains(group)
+          activity.show(entries, isOpen: isOpen, folder: renderer.folder, size: renderer.size) { [weak self] in self?.toggle(group) }
+          var row = live(Piece(id: block.id, content: .block(block)), "activity", "What the agent does now", height: 26) { [activity] in ActivityRow(activity: activity, item: $0) }
+          guard isOpen else { return [row] }
+          row.isFollowed = true
+          // Each step on its own, as the line above already tells what they come to.
+          var steps = Piece(id: "\(block.id)#steps", content: .steps(entries))
+          for entry in entries where opened.contains(entry.id) { steps.opened[entry.id] = outputs[entry.id] ?? "" }
+          return [row, steps]
+        }
         var piece = Piece(id: block.id, content: .block(block))
         switch block {
         case .user(let entry):
@@ -257,9 +284,20 @@ struct TranscriptView: NSViewRepresentable {
             piece.footer = .init(entryId: entry.id, date: entry.startedAt ?? entry.completedAt, canEdit: thread.detail.checkpoint(before: entry) != nil)
           }
           if case .user(_, let attachments) = entry.content { piece.pictures = arrived(attachments.filter(\.isImage).map { "attachment:\($0.id)" }) }
-        case .work(let id, let entries, _, _):
-          if opened.contains(id) { piece.opened[id] = "" }
-          for entry in entries where opened.contains(entry.id) { piece.opened[entry.id] = outputs[entry.id] ?? "" }
+        case .work(let stretch):
+          if opened.contains(stretch.id) { piece.opened[stretch.id] = "" }
+          guard stretch.fold == nil || opened.contains(stretch.id) else { break }
+          for row in stretch.rows {
+            switch row {
+            case .steps(let entries):
+              if case let group = BlockRenderer.group(entries), opened.contains(group) { piece.opened[group] = "" }
+            case .agents(let entries):
+              if case let id = "agents:\(entries[0].id)", opened.contains(id) { piece.opened[id] = "" }
+            case .other: break
+            }
+          }
+          for entry in stretch.entries where opened.contains(entry.id) { piece.opened[entry.id] = outputs[entry.id] ?? "" }
+          piece.pictures = arrived(stretch.entries.compactMap { entry in entry.work?.image.map { "file:\($0)" } })
         case .visual(let entry):
           let id = "visual:\(entry.id)"
           if items[id] == nil { items[id] = .some(Extensions.app.visuals.lazy.compactMap { $0(entry, self.thread) }.first) }
@@ -276,6 +314,15 @@ struct TranscriptView: NSViewRepresentable {
       if shown != pieces { apply(shown) }
       if isOpening, !blocks.isEmpty { open() }
       fillLater()
+    }
+
+    /// Room for one of the two views that say what a running turn is at. They look at `activity` themselves.
+    private func live(_ piece: Piece, _ id: String, _ name: String, height: Double, view: @escaping (InlineItem) -> some View) -> Piece {
+      var piece = piece
+      let item = (items[id] ?? nil) ?? InlineItem(id: id, name: name, height: height, view: view)
+      items[id] = .some(item)
+      fill(&piece, with: item)
+      return piece
     }
 
     /// The name a folded message goes by: the title the sender's thread has now, or had then.
@@ -477,7 +524,9 @@ struct TranscriptView: NSViewRepresentable {
 
     /// Tells the map which message the reader is at.
     private func updatePlace() {
-      guard let map, waiting == 0, !starts.isEmpty else { return }
+      guard let map else { return }
+      map.stand(atEnd: followsEnd || end - scroll.contentView.bounds.minY < 120)
+      guard waiting == 0, !starts.isEmpty else { return }
       let seen = text.firstVisibleCharacter + 1
       map.reach(end - scroll.contentView.bounds.minY < 30 ? starts.count - 1 : max(0, starts.partitioningIndex { $0 > seen } - 1))
     }
@@ -630,7 +679,8 @@ struct TranscriptView: NSViewRepresentable {
     func toggle(_ id: String) {
       if opened.remove(id) == nil {
         opened.insert(id)
-        if !id.hasPrefix("work:"), !blocks.contains(where: { $0.id == id }) { Task { await thread.loadOutput(of: id) } }
+        // Names with a colon are of several steps, which have nothing of their own to load.
+        if thread.detail.entries.last(where: { $0.id == id })?.work != nil { Task { await thread.loadOutput(of: id) } }
       }
       followsEnd = false
       refresh()
@@ -643,10 +693,16 @@ struct TranscriptView: NSViewRepresentable {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
       case "end": followsEnd = true; scrollToEnd()
       case "open":
-        for case .work(let id, let entries, _, _) in blocks where !opened.contains(id) {
-          toggle(id)
-          if let command = entries.first(where: { if case .command = $0.content { true } else { false } }) { toggle(command.id) }
+        for case .work(let stretch) in blocks where stretch.fold != nil && !opened.contains(stretch.id) { toggle(stretch.id) }
+      case "steps":  // And the first step of each kind.
+        for case .work(let stretch) in blocks {
+          var seen: Set<Work.Action> = []
+          for case .steps(let entries) in stretch.rows {
+            if entries.count > 1 { toggle(BlockRenderer.group(entries)) }
+            for entry in entries { if let action = entry.work?.action, seen.insert(action).inserted { toggle(entry.id) } }
+          }
         }
+        if case .live(_, let entries)? = blocks.last, !entries.isEmpty { toggle(BlockRenderer.group(entries)) }
       case "scroll": Studio.measureScroll(scroll)
       case "point":  // At the first message a person wrote, then its answer.
         if let index = pieces.firstIndex(where: { $0.footer != nil }) {

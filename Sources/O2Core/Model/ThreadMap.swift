@@ -21,6 +21,10 @@ import Foundation
   package private(set) var current: Int?
   /// The one the pointer is over.
   package var pointed: Int?
+  /// Whether the newest is in view, or close to it.
+  package private(set) var isAtEnd = true
+  package func stand(atEnd: Bool) { if atEnd != isAtEnd { isAtEnd = atEnd } }
+  @ObservationIgnored package var goToEnd: () -> Void = {}
   @ObservationIgnored package var go: (String) -> Void = { _ in }
 
   package init() {}

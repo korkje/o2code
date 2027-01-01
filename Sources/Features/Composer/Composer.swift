@@ -59,22 +59,15 @@ private struct ComposerBox: View {
       if model.composingNew { StartOptions(draft: draft) }
       HStack(spacing: 0) {
         attachButton.disabled(model.server == nil || draft.sending)
-        Button(model.mode.title, systemImage: model.mode.symbol) { draft.popup = "composer.mode" }
-          .labelStyle(ComposerLabelStyle(isShort: isNarrow)).fixedSize().help("What the agent may do without asking")
-          .accessibilityLabel("Access, \(model.mode.title)")
-          .popover(isPresented: draft.popover("composer.mode")) {
-            VStack(alignment: .leading) {
-              Picker("Access", selection: $model.mode) {
-                ForEach(RuntimeMode.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
-              }.pickerStyle(.radioGroup)
-              Divider()
-              Picker("Follow-up", selection: $draft.queue) { Text("Steer").tag(false); Text("Queue").tag(true) }
-                .pickerStyle(.segmented)
-            }.frame(width: 220).padding()
-          }
-        Toggle("Plan", systemImage: "list.clipboard", isOn: $model.isPlanning)
-          .labelStyle(ComposerLabelStyle(isShort: isNarrow))
-          .help("Plan first, without changing files").fixedSize()
+        if !hidesMode {
+          Button(model.mode.title, systemImage: model.mode.symbol) { draft.popup = "composer.mode" }
+            .labelStyle(ComposerLabelStyle(isShort: isNarrow)).fixedSize().help("What the agent may do without asking")
+            .accessibilityLabel("Permissions, \(model.mode.title)")
+        }
+        if model.isPlanning {
+          Toggle("Plan", systemImage: "list.clipboard", isOn: $model.isPlanning)
+            .labelStyle(ComposerLabelStyle(isShort: isNarrow)).fixedSize().help("It plans first, without changing files")
+        }
         Spacer(minLength: 0)
         ModelButton(draft: draft)
         ForEach(Extensions.app.composerButtons.indices, id: \.self) { Extensions.app.composerButtons[$0]() }
@@ -85,6 +78,7 @@ private struct ComposerBox: View {
     .onGeometryChange(for: Bool.self) { $0.size.width < 460 } action: { isNarrow = $0 }
     .glassEffect(isTargeted ? .regular.tint(.accentColor.opacity(0.15)) : .regular, in: .rect(cornerRadius: 20))
     .onDrop(of: [.fileURL, .png, .tiff, Self.threadType], isTargeted: $isTargeted, perform: drop)
+    .popover(isPresented: draft.popover("composer.mode")) { Permissions(draft: draft).frame(width: 260).padding() }
     .popover(isPresented: draft.popover("composer.effort")) {
       VStack(alignment: .leading) { Options(draft: draft, isOpen: true) }.toggleStyle(.switch).padding().frame(minWidth: 180)
     }
@@ -103,17 +97,20 @@ private struct ComposerBox: View {
     }
   }
 
-  /// A menu where there is more to attach than files.
-  @ViewBuilder private var attachButton: some View {
-    if draft.canStoreSecrets(model) {
-      Menu {
-        Button("Files…", systemImage: "doc") { attach() }
-        Button("Secret…", systemImage: "key") { draft.startAddingSecret(model) }
-      } label: { Label("Attach", systemImage: "paperclip").labelStyle(.iconOnly) }
-        .menuStyle(.button).menuIndicator(.hidden).fixedSize().help("Attach files or a secret")
-    } else {
-      Button("Attach Files", systemImage: "paperclip") { attach() }.labelStyle(.iconOnly).help("Attach files")
-    }
+  /// What is the same in every thread goes without saying. The model menu always has it.
+  private var hidesMode: Bool {
+    guard let project = model.composerProject else { return false }
+    return model.mode == model.server?.defaultMode(projectId: project.id)
+  }
+
+  private var attachButton: some View {
+    Menu {
+      Button("Files…", systemImage: "doc") { attach() }
+      if draft.canStoreSecrets(model) { Button("Secret…", systemImage: "key") { draft.startAddingSecret(model) } }
+      Divider()
+      Toggle("Plan First", systemImage: "list.clipboard", isOn: Binding(get: { model.isPlanning }, set: { model.isPlanning = $0 }))
+    } label: { Label("Add", systemImage: "plus").labelStyle(.iconOnly) }
+      .menuStyle(.button).menuIndicator(.hidden).fixedSize().help("Add files and more")
   }
 
   private struct Followed: Hashable {
@@ -210,12 +207,11 @@ private struct ComposerBox: View {
   private var prompt: String {
     if draft.editing != nil { return "Change the queued message" }
     if model.server?.status != .online { return model.server == nil ? "Choose a machine or project" : "Offline — your draft stays here" }
-    if model.composingNew { return "Describe a task" }
     if let departure = model.selectedThread?.departure, departure.closesComposer {
       return "\(departure.state == .departing ? "Moving to" : "Continues on") \(departure.label)"
     }
-    if !isRunning, model.contexts.isEmpty, draft.files.isEmpty, let suggestion = draft.suggestion { return suggestion }
-    return isRunning ? "Add to what it’s doing" : "Ask for follow-up changes"
+    if !isRunning, !model.composingNew, model.contexts.isEmpty, draft.files.isEmpty, let suggestion = draft.suggestion { return suggestion }
+    return "Ask anything. @ files, $ skills, / commands"
   }
 
   private var sendButton: some View {
@@ -231,7 +227,7 @@ private struct ComposerBox: View {
           .font(.system(size: 13, weight: .bold)).frame(width: 18, height: 18)
       }
     }
-    .buttonStyle(.glassProminent).buttonBorderShape(.circle)
+    .buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(stops ? .red : nil)
     .disabled(!stops && !draft.canSend(model)).help(draft.secretBlock(model) ?? label).accessibilityLabel(label)
     .contextMenu {
       if (model.composingNew || isRunning) && !saves {
@@ -241,6 +237,28 @@ private struct ComposerBox: View {
       }
       if isRunning { Button("Stop") { model.stop() } }
     }.padding(.leading, 6)
+  }
+}
+
+/// What the agent may do on its own, and what a message does while it works.
+struct Permissions: View {
+  @Environment(AppModel.self) private var model
+  @Bindable var draft: Draft
+
+  var body: some View {
+    @Bindable var model = model
+    VStack(alignment: .leading, spacing: 8) {
+      Text("Permissions").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+      Picker("Permissions", selection: $model.mode) {
+        ForEach(RuntimeMode.allCases, id: \.self) { Image(systemName: $0.symbol).help($0.title).accessibilityLabel($0.title).tag($0) }
+      }.pickerStyle(.segmented).labelsHidden()
+      VStack(alignment: .leading, spacing: 2) {
+        Text(model.mode.title)
+        Text(model.mode.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+      Picker("While It Works", selection: $draft.queue) { Text("Steer").tag(false); Text("Queue").tag(true) }
+        .pickerStyle(.segmented).padding(.top, 4)
+    }
   }
 }
 
@@ -321,10 +339,19 @@ private struct ComposerToggleStyle: ToggleStyle {
 extension RuntimeMode {
   var title: String {
     switch self {
-    case .askFirst: "Ask First"
-    case .acceptEdits: "Accept Edits"
+    case .askFirst: "Supervised"
+    case .acceptEdits: "Auto-Accept Edits"
     case .auto: "Auto"
     case .fullAccess: "Full Access"
+    }
+  }
+
+  var detail: String {
+    switch self {
+    case .askFirst: "Ask before commands and file changes."
+    case .acceptEdits: "Approve edits by itself, ask before other actions."
+    case .auto: "Agents that can approve routine actions, others still ask."
+    case .fullAccess: "Allow commands and edits without asking."
     }
   }
 
