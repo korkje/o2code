@@ -72,7 +72,6 @@ struct ReadingKey: Hashable {
 
   /// Made-up limits and settings a studio run puts in place of a server's own.
   var madeUp: [Server.ID: (providers: [LimitProvider], sources: [LimitSource])] = [:]
-  var cardOverride: Bool?
   /// Machines a studio run asks for a method they do not have, as a T3 older than the method would be.
   var madeOld: Set<Server.ID> = []
   /// Where a studio run scrolls the page to.
@@ -328,26 +327,5 @@ struct ReadingKey: Hashable {
     } catch {
       resetResult = "\(LimitRules.outcome(nil)) \(Self.describe(error))"
     }
-  }
-
-  // MARK: The details card's setting
-
-  /// T3 keeps which rows the details card shows on each computer, in its app's own settings.
-  static func cardSetting(_ settings: JSON) -> Bool {
-    let settings = settings["settings"] ?? settings
-    if let chosen = UserDefaults.standard.object(forKey: "usage.inDetails") as? Bool { return chosen }
-    return settings["threadDetailsItems"]?["usage"]?.bool ?? settings["threadDetailsUsageEnabled"]?.bool ?? false
-  }
-
-  static var cardSettingFile: URL {
-    let home = ProcessInfo.processInfo.environment["O2_T3_HOME"].map { URL(filePath: $0) }
-      ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".t3")
-    return home.appending(path: "userdata/client-settings.json")
-  }
-
-  var showsCard: Bool {
-    cardOverride
-      ?? (try? Data(contentsOf: Self.cardSettingFile)).flatMap { try? JSON.parse($0) }.map(Self.cardSetting)
-      ?? false
   }
 }

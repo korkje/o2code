@@ -6,6 +6,8 @@ import T3Kit
 @Observable package final class AppModel {
   package private(set) var servers: [Server] = []
   package private(set) var git: GitStatus?
+  /// The server has said whether the folder is a repository.
+  package private(set) var gitIsKnown = false
   /// A failed action, shown once in an alert.
   package var problem: String?
 
@@ -165,6 +167,12 @@ import T3Kit
     do { try save() } catch { problem = error.localizedDescription }
   }
 
+  /// Paired through a network address, a server can still turn out to be on this Mac.
+  package func foundHere(_ server: Server) {
+    server.isThisMac = true
+    try? save()
+  }
+
   private func save() throws { try store.save(servers.map(\.saved)) }
 
   package func server(_ id: Server.ID?) -> Server? { servers.first { $0.id == id } }
@@ -311,10 +319,17 @@ import T3Kit
   }
 
   package func followGit(in folder: String) async {
-    git = nil
+    (git, gitIsKnown) = (nil, false)
     try? await server?.connection?.stream(GitStatus.method, GitStatus.request(folder: folder)) { events in
-      for event in events where event["local"] != nil { git = GitStatus(event: event) }
+      for event in events where event["local"] != nil { (git, gitIsKnown) = (GitStatus(event: event), true) }
     }
+  }
+
+  /// Whether the thread's folder is a repository. Until the server has answered, the branch the thread
+  /// was given speaks for it. Threads without a project share a folder that never gets Git.
+  package func hasRepository(_ thread: ThreadSummary) -> Bool {
+    guard folder != nil, project(thread.projectRef)?.isScratch != true else { return false }
+    return gitIsKnown ? git != nil : git != nil || thread.branch != nil || thread.worktree != nil
   }
 
   package func open(_ path: String, in editor: String, line: Int? = nil) {
@@ -336,7 +351,7 @@ import T3Kit
       NSWorkspace.shared.open(link)
       return
     }
-    guard link.scheme == nil || link.isFileURL, let server, server.isThisMac, let editor = server.editors.first else { return NSSound.beep() }
+    guard link.scheme == nil || link.isFileURL, let server, let editor = server.editor else { return NSSound.beep() }
     // Agents write `path/file.swift:12` or `path/file.swift#L12`.
     var path = link.path(percentEncoded: false)
     var line = link.fragment.flatMap { Int($0.trimmingPrefix("L").prefix { $0.isNumber }) }

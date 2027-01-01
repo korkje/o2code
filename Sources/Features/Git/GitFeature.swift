@@ -7,11 +7,11 @@ import T3Kit
 package enum GitFeature: FeatureModule {
   package static func add(to app: inout Extensions) {
     app.detailRows += [
-      DetailRow("scripts", in: .machine, order: 30) { _ in ScriptRow() },
+      DetailRow("scripts", in: .machine, order: 30, item: .scripts) { _ in ScriptRow() },
       DetailRow("worktreeSetup", in: .machine, order: 40) { SetupRow(thread: $0) },
-      DetailRow("branch", in: .git, order: 10) { BranchRow(thread: $0) },
-      DetailRow("gitAction", in: .git, order: 40) { _ in ActionRow() },
-      DetailRow("repositories", in: .git, order: 50) { RepositoryRows(thread: $0).id($0.ref) },
+      DetailRow("branch", in: .git, order: 10, item: .branch) { BranchRow(thread: $0) },
+      DetailRow("gitAction", in: .git, order: 30, item: .gitActions) { ActionRow(thread: $0) },
+      DetailRow("repositories", in: .git, order: 50, item: .repositories) { RepositoryRows(thread: $0).id($0.ref) },
     ]
     app.overlay { GitHost() }
     // The message box has T3's same command for where a new thread starts, so it keeps that half.
@@ -35,7 +35,7 @@ package enum GitFeature: FeatureModule {
       let center = GitCenter.shared
       guard let place = model.gitPlace else { return }
       // A narrow window has no card for the picker to hang from.
-      if center.rowsShown > 0 { center.showsBranches.toggle() } else { center.sheet = .branches(place) }
+      if center.branchRowsShown > 0 { center.showsBranches.toggle() } else { center.sheet = .branches(place) }
     }
   }
 

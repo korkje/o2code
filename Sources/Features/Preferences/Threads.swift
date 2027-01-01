@@ -54,7 +54,11 @@ struct ThreadsPane: View {
         }
         .jumpSection("replies")
         Section("Thread Details") {
-          Kept(key: "usage.inDetails", fallback: false, title: "Usage limits", note: "Shows what is left of the agent’s limits beside the thread. Kept on this Mac.")
+          ForEach(CardItem.allCases) { item in
+            Toggle(item.title, isOn: .init(get: { Choices.shared.shows(item) }, set: { Choices.shared.show(item, $0) }))
+          }
+          .id("threadDetailsItems")
+          Button("Reset to Default") { Choices.shared.resetCard() }.disabled(Choices.shared.hasDefaultCard)
         }
         .jumpSection("details")
       }

@@ -160,29 +160,12 @@ struct LinkedIssues: View {
   @State private var states = [IssueRef: IssueState]()
   @State private var revision = 0
   @State private var problem: String?
-  @State private var input = ""
-  @State private var linking = false
   @State private var expanded = false
   @State private var busy = false
 
   private var server: Server? { model.server(thread.serverId) }
-  private var parsed: IssueRef? {
-    guard let url = Web.url(input.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-    return IssueLinks.resolve(
-      url, projects: IssueList.projects(server.map { [$0] } ?? []), preferred: thread.projectId,
-      trackers: Tracking.shared.connections[thread.serverId])
-  }
-
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
-      Button { linking = true } label: {
-        HStack {
-          Label("Issues", systemImage: Page.issues.symbol)
-          Spacer()
-          Image(systemName: "plus")
-        }
-      }.buttonStyle(CardButtonStyle()).help("Link an issue")
-        .popover(isPresented: $linking) { form }
       let refs = links.compactMap { link in IssueRef(link, server: thread.serverId).map { (ref: $0, link: link) } }
       ForEach(expanded ? refs : Array(refs.prefix(1)), id: \.ref) { row(ref: $0.ref, link: $0.link) }
       if refs.count > 1 {
@@ -211,8 +194,6 @@ struct LinkedIssues: View {
     .onReceive(NotificationCenter.default.publisher(for: .issueStep)) { event in
       let step = IssueStep(event)
       switch step.what {
-      case "link-url": (input, linking) = (step.argument, true)
-      case "link-confirm": link()
       case "row": print("[\(step.argument)] linked issues", links.map { $0.text("displayKey") }, "| problem", problem ?? "none")
       default: break
       }
@@ -240,25 +221,57 @@ struct LinkedIssues: View {
     }
   }
 
-  private var form: some View {
-    VStack(alignment: .leading) {
+  private func unlink(_ ref: IssueRef) {
+    busy = true
+    Task {
+      defer { busy = false }
+      do { try await ThreadLinks.send(ThreadLinks.unlink(ref, from: thread.id), to: server) }
+      catch { problem = "Could not unlink the issue. \(explain(error))" }
+    }
+  }
+}
+
+/// Links an issue to a thread by its address.
+struct LinkIssueSheet: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.dismiss) private var dismiss
+  let thread: ThreadSummary
+  @State var input = ""
+  @State private var problem: String?
+  @State private var busy = false
+
+  private var server: Server? { model.server(thread.serverId) }
+  private var parsed: IssueRef? {
+    guard let url = Web.url(input.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+    return IssueLinks.resolve(
+      url, projects: IssueList.projects(server.map { [$0] } ?? []), preferred: thread.projectId,
+      trackers: Tracking.shared.connections[thread.serverId])
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
       Text("Link Issue").font(.headline)
-      TextField("Issue link", text: $input).textFieldStyle(.roundedBorder)
+      TextField("Issue link", text: $input).textFieldStyle(.roundedBorder).onSubmit(link)
       if !input.isEmpty && parsed == nil {
         Text("Paste the full link of an issue from one of this machine’s projects.").font(.caption).foregroundStyle(.secondary)
       }
+      if let problem { Text(problem).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
       HStack {
+        if busy { ProgressView().controlSize(.small) }
         Spacer()
-        Button("Cancel") { linking = false }.keyboardShortcut(.cancelAction)
-        Button("Link") { link() }.keyboardShortcut(.defaultAction).disabled(parsed == nil || busy)
+        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+        Button("Link", action: link).keyboardShortcut(.defaultAction).disabled(parsed == nil || busy)
       }
-    }.padding().frame(width: 330)
+    }
+    .padding(20).frame(width: 400)
+    .onReceive(NotificationCenter.default.publisher(for: .issueStep)) { event in
+      if IssueStep(event).what == "link-confirm" { link() }
+    }
   }
 
   /// The link records what the tracker calls the issue, so it is read first.
   private func link() {
-    guard let ref = parsed else { return }
-    linking = false
+    guard let ref = parsed, !busy else { return }
     busy = true
     Task {
       defer { busy = false }
@@ -266,17 +279,8 @@ struct LinkedIssues: View {
         let detail = try await Tracking.shared.call("issues.detail", ref.input, on: server)
         guard let issue = Issue(detail.adding(["projectId": JSON(ref.project)]), server: ref.server) else { return }
         try await ThreadLinks.send(ThreadLinks.link(issue, to: thread.id), to: server)
-        input = ""
+        dismiss()
       } catch { problem = "Could not link the issue. \(explain(error))" }
-    }
-  }
-
-  private func unlink(_ ref: IssueRef) {
-    busy = true
-    Task {
-      defer { busy = false }
-      do { try await ThreadLinks.send(ThreadLinks.unlink(ref, from: thread.id), to: server) }
-      catch { problem = "Could not unlink the issue. \(explain(error))" }
     }
   }
 }

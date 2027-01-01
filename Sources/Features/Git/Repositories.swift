@@ -164,7 +164,7 @@ struct RepositoryRows: View {
       thread: thread.ref, connection: connection.map(ObjectIdentifier.init), worktree: thread.worktree,
       isRunning: thread.status == .working, reload: reload)
     ) {
-      guard let connection else { return }
+      guard let connection, model.project(thread.projectRef)?.isScratch != true else { return }
       await load(connection)
     }
   }

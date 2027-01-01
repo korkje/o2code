@@ -43,7 +43,10 @@ package enum PullRequestsFeature: FeatureModule {
         ContentUnavailableView("Invalid Pull Request", systemImage: "link.badge.plus", description: Text("Open a pull request from the list or a message."))
       }
     } }
-    app.detailRows.append(DetailRow("pullRequests", in: .git, order: 35) { LinkedRequests(thread: $0).id($0.ref) })
+    app.detailRows.append(DetailRow("pullRequests", in: .git, order: 20, item: .branch) { LinkedRequests(thread: $0).id($0.ref) })
+    app.overlay { RequestLinkingHost() }
+    app.commands.append(AppCommand("pullRequest.link", "Link Pull Request…", symbol: "arrow.triangle.pull", menu: .thread, group: 42,
+                                   isAvailable: { $0.selectedThread != nil }) { RequestLinking.shared.thread = $0.selectedThread })
     app.linkHandlers.append { url, model in
       guard let data = Request.parse(url) else { return false }
       let projects = model.servers.flatMap(\.shell.projects).map { (id: $0.id, server: $0.serverId, repository: $0.repository) }

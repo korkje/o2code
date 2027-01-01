@@ -20,7 +20,10 @@ struct CardRow: View {
     let tasks = feed.tasks.filter { $0.threadId == thread.id }
     // Always there, so it can ask once the server is known.
     VStack(alignment: .leading, spacing: 2) {
-      if let server {
+      if let server, !runs.isEmpty || !tasks.isEmpty {
+        CardHeading("Automations") {
+          Button("Manage Scheduled Tasks", systemImage: "slider.horizontal.3") { model.destination = .page(.workflows) }.help("Manage scheduled tasks")
+        }
         ForEach(runs) { run in row(run, on: server, feed: feed) }
         ForEach(tasks) { task in row(task, on: server, feed: feed) }
       }

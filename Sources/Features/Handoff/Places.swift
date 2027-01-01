@@ -22,12 +22,6 @@ struct MoveRow: View {
       } else if let departure, departure.state != .failed {
         let text = departure.state == .pending ? "Moves to \(departure.label) after this turn" : "Moving to \(departure.label)…"
         row(text, "laptopcomputer.and.arrow.down").padding(.horizontal, 8).padding(.vertical, 5)
-      } else {
-        let refusal = store.jobs[ref] != nil ? "The thread is being moved." : Rules.refusal(thread.id, thread.moveFacts)
-        let isOff = refusal != nil || server.status != .online
-        Button { store.ask(ref) } label: { row("Continue on Another Machine…", "laptopcomputer.and.arrow.down") }
-          .disabled(isOff)
-          .help(refusal ?? "")
       }
     }
   }

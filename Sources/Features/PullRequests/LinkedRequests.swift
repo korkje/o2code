@@ -11,8 +11,6 @@ struct LinkedRequests: View {
   /// Bumped when the host may have something new, which is rarer than the thread changing.
   @State private var stale = 0
   @State private var problem: String?
-  @State private var input = ""
-  @State private var linking = false
   @State private var busy = false
   /// The threads that show all their pull requests.
   @AppStorage("pullRequests.unfolded") private var unfolded = ""
@@ -22,27 +20,6 @@ struct LinkedRequests: View {
     let ordered = Self.ordered(links)
     let isOpen = unfolded.split(separator: " ").contains(Substring(thread.id))
     VStack(alignment: .leading, spacing: 2) {
-      Button { linking = true } label: {
-        HStack {
-          Label { Text("Pull Requests") } icon: { PullRequestIcon(size: 13) }
-          Spacer()
-          Image(systemName: "plus")
-        }
-      }.buttonStyle(CardButtonStyle()).help("Link a pull request")
-        .popover(isPresented: $linking) {
-          VStack(alignment: .leading) {
-            Text("Link Pull Request").font(.headline)
-            TextField("URL or #number", text: $input).textFieldStyle(.roundedBorder)
-            if !input.isEmpty && parsed == nil { Text("Paste the full pull request URL.").font(.caption).foregroundStyle(.secondary) }
-            HStack {
-              Spacer()
-              Button("Cancel") { linking = false }.keyboardShortcut(.cancelAction)
-              Button("Link") {
-                if let parsed { change(parsed.ref, url: parsed.url) }
-              }.keyboardShortcut(.defaultAction).disabled(parsed == nil || busy)
-            }
-          }.padding().frame(width: 330)
-        }
       if let current = ordered.first { row(current) }
       // It stays above the rows it shows, so the same place folds them again.
       if ordered.count > 1 {
@@ -72,11 +49,12 @@ struct LinkedRequests: View {
       } catch { if !Task.isCancelled { problem = explain(error) } }
     }
     .onChange(of: thread) { revision += 1 }
+    .onChange(of: RequestLinking.shared.revision) { revision += 1 }
   }
 
   @ViewBuilder private func row(_ item: JSON) -> some View {
     if let ref = Request(item.adding(["projectId": item["projectId"] ?? JSON(thread.projectId)]), server: thread.serverId) {
-      LinkedRow(ref: ref, item: item, stale: stale, linking: busy) { change(ref, url: nil) }.id(item)
+      LinkedRow(ref: ref, item: item, stale: stale, linking: busy) { unlink(ref) }.id(item)
     }
   }
 
@@ -108,23 +86,79 @@ struct LinkedRequests: View {
     return rows
   }
 
-  private var parsed: (ref: Request, url: String)? {
-    let repository = model.project(Ref(server: thread.serverId, id: thread.projectId))?.repository
-    return Request.named(input, repository: repository, project: thread.projectId, server: thread.serverId)
-  }
-
-  private func change(_ ref: Request, url: String?) {
-    linking = false
+  private func unlink(_ ref: Request) {
     guard let connection else { problem = "This machine is offline."; return }
     busy = true
     Task {
       defer { busy = false }
       do {
-        _ = try await connection.call("orchestration.dispatchCommand", ref.link(thread.id, url: url), limit: .seconds(60))
-        input = ""
+        _ = try await connection.call("orchestration.dispatchCommand", ref.link(thread.id, url: nil), limit: .seconds(60))
         revision += 1
       } catch { problem = explain(error) }
     }
+  }
+}
+
+/// Links a pull request to a thread by its address or number.
+struct LinkRequestSheet: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.dismiss) private var dismiss
+  let thread: ThreadSummary
+  @State private var input = ""
+  @State private var problem: String?
+  @State private var busy = false
+
+  private var parsed: (ref: Request, url: String)? {
+    let repository = model.project(thread.projectRef)?.repository
+    return Request.named(input, repository: repository, project: thread.projectId, server: thread.serverId)
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Link Pull Request").font(.headline)
+      TextField("URL or #number", text: $input).textFieldStyle(.roundedBorder).onSubmit(link)
+      if !input.isEmpty && parsed == nil { Text("Paste the full pull request URL.").font(.caption).foregroundStyle(.secondary) }
+      if let problem { Text(problem).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+      HStack {
+        if busy { ProgressView().controlSize(.small) }
+        Spacer()
+        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+        Button("Link", action: link).keyboardShortcut(.defaultAction).disabled(parsed == nil || busy)
+      }
+    }
+    .padding(20).frame(width: 400)
+  }
+
+  private func link() {
+    guard let parsed, !busy else { return }
+    guard let connection = model.server(thread.serverId)?.connection else { problem = "This machine is offline."; return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        _ = try await connection.call("orchestration.dispatchCommand", parsed.ref.link(thread.id, url: parsed.url), limit: .seconds(60))
+        RequestLinking.shared.revision += 1
+        dismiss()
+      } catch { problem = explain(error) }
+    }
+  }
+}
+
+/// Asked for from the Thread menu, so it does not need the details card.
+@Observable final class RequestLinking {
+  static let shared = RequestLinking()
+  var thread: ThreadSummary?
+  /// Bumped when something was linked, for the rows to read again.
+  var revision = 0
+}
+
+struct RequestLinkingHost: View {
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    @Bindable var linking = RequestLinking.shared
+    Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+      .sheet(item: $linking.thread) { LinkRequestSheet(thread: $0).environment(model) }
   }
 }
 
@@ -152,14 +186,17 @@ private struct LinkedRow: View {
     VStack(alignment: .leading, spacing: 2) {
       HStack {
         Button { model.show(ref.panel) } label: {
-          VStack(alignment: .leading, spacing: 2) {
-            Text("\(ref.label)  \(shown["title"]?.string ?? ref.repository)").lineLimit(2)
-            HStack {
-              Text(shown.stateLabel.isEmpty ? ref.host : shown.stateLabel)
-              StatusMark(state: detail.isNull ? snapshot.text("checksState") : Permissions(detail: detail).checksState ?? "")
-              StatusMark(state: shown.text("reviewDecision"))
-            }.font(.caption).foregroundStyle(.secondary)
-          }.padding(.leading, 26).frame(maxWidth: .infinity, alignment: .leading)
+          HStack(alignment: .top, spacing: 8) {
+            PullRequestIcon(size: 13).foregroundStyle(.secondary).frame(width: 18).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+              Text("\(ref.label)  \(shown["title"]?.string ?? ref.repository)").lineLimit(2)
+              HStack {
+                Text(shown.stateLabel.isEmpty ? ref.host : shown.stateLabel)
+                StatusMark(state: detail.isNull ? snapshot.text("checksState") : Permissions(detail: detail).checksState ?? "")
+                StatusMark(state: shown.text("reviewDecision"))
+              }.font(.caption).foregroundStyle(.secondary)
+            }
+          }.frame(maxWidth: .infinity, alignment: .leading)
         }.buttonStyle(CardButtonStyle())
         if busy { ProgressView().controlSize(.small) } else { action.controlSize(.small) }
         Menu("More", systemImage: "ellipsis") {

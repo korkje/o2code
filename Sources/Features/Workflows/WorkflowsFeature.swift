@@ -7,7 +7,7 @@ import T3Kit
 package enum WorkflowsFeature: FeatureModule {
   package static func add(to app: inout Extensions) {
     app.page(.workflows) { WorkflowsPage() }
-    app.detailRows.append(DetailRow("workflows", in: .activity, order: 20) { CardRow(thread: $0).id($0.ref) })
+    app.detailRows.append(DetailRow("workflows", in: .automations, order: 10, item: .automations) { CardRow(thread: $0).id($0.ref) })
     app.commands += [
       AppCommand("workflows.open", "Open Workflows", symbol: Page.workflows.symbol, menu: .go, group: 30) { model in
         PageState.shared.section = .runs

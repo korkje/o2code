@@ -139,61 +139,12 @@ struct SubagentsView: View {
       ContentUnavailableView("No Subagents", systemImage: "person.2", description: Text("Agents that this thread starts show up here."))
     } else {
       ScrollView {
-        LazyVStack(alignment: .leading, spacing: 2) { ForEach(subagents) { ChildRow(thread: $0) } }.padding(8)
+        LazyVStack(alignment: .leading, spacing: 2) { ForEach(subagents) { agent in
+            let found = model.server(agent.serverId)?.agent(agent.model?.agentId)
+            RelativeRow(thread: agent, opensBeside: true) { AgentMark(driver: found?.driver ?? agent.model?.agentId ?? "", name: found?.name ?? "") }
+          } }.padding(8)
       }
-      .buttonStyle(CardButtonStyle())
-    }
-  }
-}
-
-private struct ChildRow: View {
-  @Environment(AppModel.self) private var model
-  let thread: ThreadSummary
-
-  var body: some View {
-    Button { model.show(.thread(thread.id, title: thread.title)) } label: {
-      HStack(spacing: 8) {
-        Text(thread.title).lineLimit(1)
-        Spacer(minLength: 4)
-        switch thread.status {
-        case .working: ProgressView().controlSize(.mini).accessibilityLabel("Working")
-        case .approval, .question, .waiting: Text("Needs You").foregroundStyle(.orange)
-        case .failed, .limited: Text("Stopped").foregroundStyle(.red)
-        default: Text(thread.lastMessageAt, format: .relative(presentation: .numeric)).foregroundStyle(.tertiary)
-        }
-      }
-      .contentShape(.rect)
-    }
-  }
-}
-
-/// Rows of the details card: the subagents, the side chats, and a way to start one.
-struct ChildrenRows: View {
-  @Environment(AppModel.self) private var model
-  let thread: ThreadSummary
-
-  var body: some View {
-    let subagents = model.children(of: thread.ref, areSideChats: false)
-    let working = subagents.count { $0.status == .working }
-    if !subagents.isEmpty {
-      Button { model.show(Panel(.subagents)) } label: {
-        HStack {
-          Label("Subagents", systemImage: "person.2")
-          Spacer(minLength: 4)
-          Text(working > 0 ? "\(working) working" : "\(subagents.count)").foregroundStyle(.secondary)
-        }
-        .contentShape(.rect)
-      }
-    }
-    if !thread.isChild {
-      ForEach(model.children(of: thread.ref, areSideChats: true).prefix(3)) { chat in
-        Button { model.show(.thread(chat.id, title: chat.title)) } label: {
-          Label(chat.title, systemImage: "bubble.left.and.bubble.right").lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-        }
-      }
-      Button { model.startSideChat() } label: {
-        Label("New Side Chat", systemImage: "plus.bubble").frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-      }
+      .buttonStyle(CardButtonStyle()).labelStyle(CardLabelStyle())
     }
   }
 }

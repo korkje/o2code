@@ -8,7 +8,6 @@ struct CardRow: View {
   @Environment(AppModel.self) private var model
   let thread: ThreadSummary
   private let store = UsageStore.shared
-  @State private var on = false
   @State private var expanded: Bool?
   @State private var asking = false
 
@@ -26,19 +25,14 @@ struct CardRow: View {
 
   var body: some View {
     let server = model.server(thread.serverId)
-    // The row is there even when empty, so it can notice the setting and the server.
+    // The row is there even when empty, so it can notice the server.
     VStack(alignment: .leading, spacing: 0) {
-      if on, let server, server.status == .online, let choice = thread.model {
+      if let server, server.status == .online, let choice = thread.model {
         TimelineView(.periodic(from: .now, by: 60)) { time in content(server, choice, now: time.date) }
       }
     }
     .task(id: server?.connection.map(ObjectIdentifier.init)) {
-      on = store.showsCard
-      if let server, on { store.follow(server) }
-    }
-    .onChange(of: store.cardOverride) {
-      on = store.showsCard
-      if let server, on { store.follow(server) }
+      if let server { store.follow(server) }
     }
     // A studio run cannot click the Set Up button.
     .onChange(of: store.anchor) { if AppModel.isStudio, store.anchor == "card-setup" { asking = true } }

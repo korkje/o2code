@@ -6,7 +6,7 @@ import T3Kit
 package enum UsageFeature: FeatureModule {
   package static func add(to app: inout Extensions) {
     app.page(.usage) { UsagePage() }
-    app.detailRows.append(DetailRow("usage.limits", in: .activity, order: 60) { CardRow(thread: $0).id($0.ref) })
+    app.detailRows.append(DetailRow("usage.limits", in: .usage, order: 10, item: .usage) { CardRow(thread: $0).id($0.ref) })
     let onPage = { (model: AppModel) in model.destination == .page(.usage) }
     // T3's keys for these are bare letters, which its key settings give and a menu must not take.
     app.commands += Metric.allCases.map { metric in

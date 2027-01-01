@@ -214,7 +214,7 @@ private struct FileContent: View {
       // Side by side they are wider than a narrow panel.
       VStack(spacing: 8) {
         if server.isThisMac, let editor = server.editors.first(where: { $0 != "file-manager" }) {
-          Button("Open in \(FileMenu.editorName(editor))") { model.open(FileMenu.absolute(path, in: document.key.root), in: editor) }
+          Button("Open in \(Editors.name(editor))") { model.open(FileMenu.absolute(path, in: document.key.root), in: editor) }
         }
         if server.isThisMac {
           Button("Reveal in Finder") {

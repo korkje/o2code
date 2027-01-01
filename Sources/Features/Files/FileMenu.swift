@@ -13,13 +13,6 @@ struct FileAction: Identifiable {
 }
 
 enum FileMenu {
-  static func editorName(_ editor: String) -> String {
-    [
-      "vscode": "Visual Studio Code", "vscode-insiders": "VS Code Insiders", "vscodium": "VSCodium", "file-manager": "Finder", "cursor": "Cursor",
-      "zed": "Zed", "xcode": "Xcode", "idea": "IntelliJ IDEA", "goland": "GoLand", "phpstorm": "PhpStorm", "clion": "CLion", "datagrip": "DataGrip",
-    ][editor] ?? editor.capitalized
-  }
-
   /// `path` is relative to `root`, or absolute for a file outside it.
   static func absolute(_ path: String, in root: String) -> String {
     path.hasPrefix("/") || root.isEmpty ? path : "\(root.hasSuffix("/") ? String(root.dropLast()) : root)/\(path)"
@@ -64,7 +57,7 @@ enum FileMenu {
     let editors = server?.editors.filter { $0 != "file-manager" } ?? []
     if !editors.isEmpty, server?.isThisMac == true {
       let children = editors.map { editor in
-        FileAction(title: editorName(editor), symbol: "arrow.up.forward.app") { model.open(full, in: editor, line: line) }
+        FileAction(title: Editors.name(editor), symbol: "arrow.up.forward.app") { model.open(full, in: editor, line: line) }
       }
       actions.append(FileAction(title: "Open in Editor", symbol: "arrow.up.forward.app", children: children))
     }

@@ -69,5 +69,10 @@ struct IssuesBackground: View {
       }
       .sheet(isPresented: $ui.composing) { NewIssueSheet() }
       .sheet(item: $ui.linking) { ThreadPicker(issue: $0) }
+      .sheet(item: $ui.linkingTo) { LinkIssueSheet(thread: $0, input: ui.address) }
+      .onReceive(NotificationCenter.default.publisher(for: .issueStep)) { event in
+        let step = IssueStep(event)
+        if step.what == "link-url" { (ui.address, ui.linkingTo) = (step.argument, model.selectedThread) }
+      }
   }
 }

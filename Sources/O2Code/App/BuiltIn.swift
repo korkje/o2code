@@ -16,10 +16,12 @@ enum BuiltIn: FeatureModule {
     app.panels[.thread] = { panel in AnyView(SidePanel(threadId: panel.value)) }
     app.panels[.subagents] = { _ in AnyView(SubagentsView()) }
     app.detailRows += [
-      DetailRow("machine", in: .machine, order: 10) { _ in MachineRow() },
-      DetailRow("editor", in: .machine, order: 20) { _ in EditorRow() },
-      DetailRow("changes", in: .git, order: 30) { _ in ChangesRow() },
-      DetailRow("children", in: .activity, order: 10) { ChildrenRows(thread: $0) },
+      DetailRow("machine", in: .machine, order: 10, item: .environment) { MachineRow(thread: $0) },
+      DetailRow("workspace", in: .machine, order: 15, item: .workspace) { WorkspaceRow(thread: $0) },
+      DetailRow("editor", in: .machine, order: 20, item: .openIn) { _ in EditorRow() },
+      DetailRow("changes", in: .git, order: 40, item: .changes) { ChangesRow(thread: $0) },
+      DetailRow("lineage", in: .lineage, order: 10, item: .lineage) { LineageRows(thread: $0).id($0.ref) },
+      DetailRow("sideChats", in: .sideChats, order: 10, item: .sideChats) { SideChatRows(thread: $0) },
     ]
   }
 
@@ -54,8 +56,8 @@ enum BuiltIn: FeatureModule {
   ]
 
   private static let thread = [
-    AppCommand("editor.openFavorite", "Open in Editor", symbol: "arrow.up.forward.app", menu: .thread, shortcut: .init("o"), isAvailable: { $0.server?.isThisMac == true && $0.folder != nil && $0.server?.editors.isEmpty == false }) { model in
-      if let folder = model.folder, let editor = model.server?.editors.first { model.open(folder, in: editor) }
+    AppCommand("editor.openFavorite", title: { $0.server?.editor.map { "Open in \(Editors.name($0))" } ?? "Open in Editor" }, symbol: "arrow.up.forward.app", menu: .thread, shortcut: .init("o"), isAvailable: { $0.folder != nil && $0.server?.editor != nil }) { model in
+      if let folder = model.folder, let editor = model.server?.editor { model.open(folder, in: editor) }
     },
     AppCommand("thread.stop", "Stop", symbol: "stop.fill", menu: .thread, shortcut: .init("."), isAvailable: { $0.openThread?.detail.activeRun != nil }) { $0.stop() },
     AppCommand("thread.sideChat", "New Side Chat", symbol: "plus.bubble", menu: .thread, isAvailable: { $0.selectedThread?.isChild == false }) { $0.startSideChat() },

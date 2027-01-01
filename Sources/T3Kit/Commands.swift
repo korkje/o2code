@@ -20,6 +20,10 @@ public enum Command: Sendable {
   /// Takes the conversation back, and the files too if asked.
   case rewind(threadId: String, ThreadDetail.Checkpoint, restoringFiles: Bool)
   case stop(threadId: String)
+  /// Brings what a fork came to back into the thread it was made from.
+  case mergeBack(threadId: String, into: String, runId: String)
+  /// Lets go of the agent's process. The next message starts it again.
+  case disconnect(threadId: String, sessionId: String)
   /// Takes back a waiting message, or gives it to the running turn at once.
   case unqueue(threadId: String, runId: String), sendQueuedNow(threadId: String, runId: String, activeRunId: String)
   case decide(threadId: String, requestId: String, decision: String)
@@ -77,6 +81,13 @@ public enum Command: Sendable {
       fields = command("checkpoint.rollback", id, [
         "scopeId": .string(checkpoint.scopeId), "checkpointId": .string(checkpoint.id), "restoreFiles": .bool(restoringFiles),
       ])
+    case .mergeBack(let id, let target, let run):
+      fields = [
+        "type": "thread.merge_back", "createdBy": "user", "creationSource": "web", "sourceThreadId": .string(id),
+        "targetThreadId": .string(target), "sourcePoint": ["type": "run", "runId": .string(run)],
+      ]
+    case .disconnect(let id, let session):
+      fields = command("provider-session.detach", id, ["providerSessionId": .string(session), "reason": "client-requested"])
     case .stop(let id): fields = command("thread.stop", id)
     case .unqueue(let id, let run): fields = command("queued-run.cancel", id, ["runId": .string(run)])
     case .sendQueuedNow(let id, let run, let active):

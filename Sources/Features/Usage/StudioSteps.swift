@@ -29,7 +29,7 @@ enum StudioSteps {
       guard let index = Int(value), model.servers.indices.contains(index) else { return }
       UsageStore.shared.madeOld.insert(model.servers[index].id)
     },
-    "usage-card": { @MainActor value, _, _ in UsageStore.shared.cardOverride = value == "on" },
+    "usage-card": { @MainActor value, _, _ in Choices.shared.show(.usage, value == "on") },
     "usage-metric": { @MainActor value, _, _ in Metric(rawValue: value).map { UsageStore.shared.metric = $0 } },
     "usage-period": { @MainActor value, _, _ in Int(value).flatMap(Period.init(rawValue:)).map { UsageStore.shared.period = $0 } },
     // usage-scroll:totals|shares|models|time|chart|notices|pool-<driver>|split-model|hover-<n>|account-<driver>

@@ -15,6 +15,8 @@ package enum BrowserFeature: FeatureModule {
     app.settings.append(SettingsPane("browser", title: "Browser", symbol: "globe", order: 60) { BrowserSettingsPane() })
     app.linkHandlers.append(Links.handle)
     app.overlay { PanelWatcher() }
+    app.overlay { HereFinder() }
+    app.detailRows.append(DetailRow("servers", in: .servers, order: 10, item: .servers) { ServerRows(thread: $0).id($0.ref) })
     addStudioSteps(to: &app)
   }
 }

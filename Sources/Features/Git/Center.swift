@@ -110,6 +110,8 @@ struct Warning {
   var commitDrafts: [Checkout: (message: String, excluded: Set<String>)] = [:]
   /// Git rows on screen, so progress can be shown elsewhere when there are none.
   var rowsShown = 0
+  /// Rows the branch picker can hang from.
+  var branchRowsShown = 0
   /// The repositories a person added to a thread, ahead of what is remembered.
   var pins: [Ref: [String]] = [:]
 

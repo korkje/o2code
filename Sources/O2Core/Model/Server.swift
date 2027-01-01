@@ -34,6 +34,18 @@ extension Project {
   package let session: Session
   package var isThisMac: Bool
   package private(set) var name: String
+  /// The kind of machine it says it is, by T3's names.
+  private var kind: String?
+  package var symbol: String {
+    switch kind {
+    case "laptop": "laptopcomputer"
+    case "mac-mini": "macmini"
+    case "mac-studio": "macstudio"
+    case "server", "linux": "server.rack"
+    case "cloud": "cloud"
+    default: "desktopcomputer"
+    }
+  }
   /// The same for every address that leads to this server.
   package private(set) var environmentId: String?
   package private(set) var status = Status.connecting
@@ -126,6 +138,7 @@ extension Project {
           editors = (config["availableEditors"]?.array ?? []).compactMap(\.string)
           name = config["environment"]?["label"]?.string ?? name
           environmentId = config["environment"]?["environmentId"]?.string
+          kind = config["environment"]?["machine"]?.string
           version = config["environment"]?["serverVersion"]?.string
           capabilities = config["environment"]?["capabilities"] ?? [:]
           settings = config["settings"] ?? [:]

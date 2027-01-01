@@ -5,9 +5,10 @@ import T3Kit
 /// The details card's row for the next Git step in the thread's folder.
 struct ActionRow: View {
   @Environment(AppModel.self) private var model
+  let thread: ThreadSummary
 
   var body: some View {
-    if let place = model.gitPlace {
+    if let place = model.gitPlace, model.project(thread.projectRef)?.isScratch != true {
       ActionControl(place: place, repo: GitCenter.shared.watch.repo(at: place), problem: GitCenter.shared.watch.problem)
         .onAppear { GitCenter.shared.rowsShown += 1 }
         .onDisappear { GitCenter.shared.rowsShown -= 1 }

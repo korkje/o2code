@@ -9,6 +9,10 @@ struct LocalServer: Identifiable, Equatable {
   var port: Int
   var url: String
   var processName: String?
+  var pid: Int?
+  /// The thread whose terminal or agent started it.
+  var threadId: String?
+  var isFromTerminal = false
   /// From an action of the project rather than only found running.
   var isConfigured = false
 
@@ -20,6 +24,10 @@ struct LocalServer: Identifiable, Equatable {
     self.port = port
     self.url = url
     processName = json["processName"]?.string
+    pid = json["pid"]?.int
+    let terminal = json["terminal"]?["threadId"]?.string
+    isFromTerminal = terminal != nil
+    threadId = terminal ?? json["agent"]?["threadId"]?.string
   }
 
   private static func key(_ host: String, _ port: Int) -> String {

@@ -11,7 +11,7 @@ struct BranchRow: View {
     @Bindable var center = GitCenter.shared
     let place = model.gitPlace
     let repo = place.flatMap { center.watch.repo(at: $0) }
-    if repo?.isRepo != false {
+    if model.hasRepository(thread) {
       VStack(alignment: .leading, spacing: 0) {
         Button { center.showsBranches = true } label: {
           HStack(spacing: 6) {
@@ -29,9 +29,11 @@ struct BranchRow: View {
         }
         if let caption = caption(repo) {
           Text(caption).font(.caption).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
-            .padding(.leading, 34).padding(.trailing, 8).padding(.bottom, 2).help(thread.worktree ?? caption)
+            .padding(.leading, 34).padding(.trailing, 8).padding(.bottom, 2).help(caption)
         }
       }
+      .onAppear { center.branchRowsShown += 1 }
+      .onDisappear { center.branchRowsShown -= 1 }
     }
   }
 
@@ -41,7 +43,6 @@ struct BranchRow: View {
   }
 
   private func caption(_ repo: Repo?) -> String? {
-    if let worktree = thread.worktree { return "Worktree \(URL(filePath: worktree).lastPathComponent)" }
     let mismatch = BranchMismatch.find(isWorktreeMode: false, worktree: thread.worktree, thread: thread.branch, current: repo?.branch)
     return mismatch.map { "This thread was on \($0.thread)" }
   }

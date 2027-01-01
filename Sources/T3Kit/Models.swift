@@ -218,6 +218,8 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   /// Shown under its parent rather than in the list: a subagent or a side chat.
   public var isChild: Bool
   public var parentId: String?
+  /// The thread this one was split off from with its conversation, while staying a thread of its own.
+  public private(set) var forkedFromId: String?
   /// What this thread itself asks for, with the time it asked.
   var request: (status: Status, date: Date?)? { requestStatus.map { ($0, askedAt) } }
   private var requestStatus: Status?
@@ -277,6 +279,9 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     isSideChat = lineage?["sideChat"]?.bool == true
     isChild = isSideChat || lineage?["relationshipToParent"]?.string == "subagent" || lineage?["workflowStep"]?.bool == true
     parentId = lineage?["parentThreadId"]?.string
+    if !isChild, lineage?["relationshipToParent"]?.string == "fork" {
+      forkedFromId = (json["forkedFrom"]?["type"]?.string == "run" ? json["forkedFrom"]?["threadId"]?.string : nil) ?? parentId
+    }
     pullRequests = LinkedPullRequest.of(json)
     group = json["group"].flatMap(ThreadGroup.init)
     moveFacts = MoveFacts(json, archived: archived)

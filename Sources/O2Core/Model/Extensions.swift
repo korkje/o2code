@@ -92,17 +92,20 @@ package struct PanelClosing {
 
 /// A row in the details card beside a thread.
 package struct DetailRow: Identifiable {
-  package enum Section: Int, CaseIterable { case machine, git, activity }
+  package enum Section: Int, CaseIterable { case machine, git, servers, automations, lineage, sideChats, usage }
   package let id: String
   package let section: Section
   /// Low numbers first. The built-in rows use 10, 20 and so on.
   package let order: Int
+  /// What to choose to have the row. Without one it is always there.
+  package let item: CardItem?
   package let view: (ThreadSummary) -> AnyView
 
-  package init(_ id: String, in section: Section, order: Int, _ view: @escaping (ThreadSummary) -> some View) {
+  package init(_ id: String, in section: Section, order: Int, item: CardItem? = nil, _ view: @escaping (ThreadSummary) -> some View) {
     self.id = id
     self.section = section
     self.order = order
+    self.item = item
     self.view = { AnyView(view($0)) }
   }
 }

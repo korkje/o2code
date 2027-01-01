@@ -26,6 +26,9 @@ struct IssueStep {
   static let shared = IssuesUI()
   var composing = false
   var linking: Issue?
+  /// The thread an issue is being linked to, by its address.
+  var linkingTo: ThreadSummary?
+  var address = ""
 }
 
 /// The issues page.
@@ -51,7 +54,7 @@ package enum IssuesFeature: FeatureModule {
         }
       }
     }
-    app.detailRows.append(DetailRow("issues", in: .activity, order: 30) { LinkedIssues(thread: $0).id($0.ref) })
+    app.detailRows.append(DetailRow("issues", in: .git, order: 25, item: .branch) { LinkedIssues(thread: $0).id($0.ref) })
     app.overlay { IssuesBackground() }
     app.linkHandlers.append { url, model in
       let thread = model.selectedThread
@@ -71,6 +74,11 @@ package enum IssuesFeature: FeatureModule {
     app.commands.append(AppCommand("issue.copyLink", "Copy Issue Link", symbol: "link", menu: .edit,
                                    isAvailable: { current($0).flatMap { Known.shared[$0] } != nil }) { model in
       if let url = current(model).flatMap({ Known.shared[$0] })?.url { model.copy(url) }
+    })
+    app.commands.append(AppCommand("issue.link", "Link Issue…", symbol: Page.issues.symbol, menu: .thread, group: 42,
+                                   isAvailable: { $0.selectedThread != nil }) { model in
+      IssuesUI.shared.address = ""
+      IssuesUI.shared.linkingTo = model.selectedThread
     })
     app.openLinks.append { model in current(model).flatMap { Known.shared[$0] }?.url }
     addStudioSteps(to: &app)

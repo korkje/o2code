@@ -69,6 +69,12 @@ extension AppModel {
   }
 
   /// Threads that belong to one thread: its subagents or its side chats, newest first.
+  /// Threads made from this one that stand on their own.
+  package func forks(of thread: ThreadSummary) -> [ThreadSummary] {
+    guard let threads = server(thread.serverId)?.shell.threads.values else { return [] }
+    return threads.filter { $0.forkedFromId == thread.id && !$0.isArchived }.sorted { ($0.createdAt, $0.id) > ($1.createdAt, $1.id) }
+  }
+
   package func children(of ref: Ref, areSideChats: Bool) -> [ThreadSummary] {
     guard let threads = server(ref.server)?.shell.threads.values else { return [] }
     return threads.filter { $0.isChild && !$0.isArchived && $0.parentId == ref.id && $0.isSideChat == areSideChats }.sorted { ($0.createdAt, $0.id) > ($1.createdAt, $1.id) }
