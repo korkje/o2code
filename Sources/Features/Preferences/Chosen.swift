@@ -8,9 +8,36 @@ struct Chosen: View {
   let title: String
   var note = ""
   let fallback: Bool
+  /// Off for a checkbox in a group, which has no room for a button of its own.
+  var canReset = true
 
   var body: some View {
-    Toggle(isOn: Binding(get: { Choices.shared[name]?.bool ?? fallback }, set: { Choices.shared[name] = .bool($0) })) {
+    let isOn = Binding(get: { Choices.shared[name]?.bool ?? fallback }, set: { Choices.shared[name] = .bool($0) })
+    if canReset {
+      DeviceRow(name: name, title: title, note: note) { Toggle(title, isOn: isOn).toggleStyle(.switch) }
+    } else {
+      Toggle(title, isOn: isOn).id(name)
+    }
+  }
+}
+
+/// One setting of this Mac, with the way back to its default as the server's rows have it.
+struct DeviceRow<Control: View>: View {
+  let name: String
+  let title: String
+  var note = ""
+  @ViewBuilder let control: () -> Control
+
+  var body: some View {
+    LabeledContent {
+      HStack(spacing: 8) {
+        if let setting = DeviceSetting.named(name), setting.isChanged {
+          Button("Reset to Default", systemImage: "arrow.uturn.backward") { setting.reset() }
+            .labelStyle(.iconOnly).buttonStyle(.borderless).help("Reset to Default")
+        }
+        control().labelsHidden()
+      }
+    } label: {
       Text(title)
       if !note.isEmpty { Text(note) }
     }
@@ -25,21 +52,20 @@ struct SidebarRows: View {
     Chosen(name: "boringSidebarEnabled", title: "Group by project", note: "A folder for each project, with its latest thread first.", fallback: false)
     Chosen(name: "sidebarWorkingShelfEnabled", title: "Working section", note: "Threads that are busy fold away below the others until they need you or finish.", fallback: true)
       .disabled(choices.groupsByProject)
-    Picker(selection: $choices.projectOrder) {
-      Text("Last Used").tag(Choices.ProjectOrder.recent)
-      Text("Newest").tag(Choices.ProjectOrder.created)
-      Text("Name").tag(Choices.ProjectOrder.name)
-    } label: {
-      Text("Project order")
-      Text("In the sidebar and for new threads.")
+    DeviceRow(name: "sidebarProjectSortOrder", title: "Project order", note: "In the sidebar and for new threads.") {
+      Picker("Project order", selection: $choices.projectOrder) {
+        Text("Last Used").tag(Choices.ProjectOrder.recent)
+        Text("Newest").tag(Choices.ProjectOrder.created)
+        Text("Name").tag(Choices.ProjectOrder.name)
+      }
+      .fixedSize()
     }
-    .id("sidebarProjectSortOrder")
     LabeledContent {
       VStack(alignment: .leading) {
-        Chosen(name: "row.branch", title: "Branch", fallback: false)
-        Chosen(name: "row.machine", title: "Machine", fallback: true)
-        Chosen(name: "row.pullRequest", title: "Pull requests", fallback: true)
-        Chosen(name: "row.agent", title: "Agent", fallback: true)
+        Chosen(name: "row.branch", title: "Branch", fallback: false, canReset: false)
+        Chosen(name: "row.machine", title: "Machine", fallback: true, canReset: false)
+        Chosen(name: "row.pullRequest", title: "Pull requests", fallback: true, canReset: false)
+        Chosen(name: "row.agent", title: "Agent", fallback: true, canReset: false)
       }
       .toggleStyle(.checkbox)
     } label: {
@@ -63,15 +89,14 @@ struct MessageBoxRows: View {
   @Bindable private var choices = Choices.shared
 
   var body: some View {
-    Picker(selection: $choices.sendKey) {
-      Text("Return").tag(Choices.SendKey.enter)
-      Text("⌘Return for several lines").tag(Choices.SendKey.commandForSeveralLines)
-      Text("⌘Return").tag(Choices.SendKey.command)
-    } label: {
-      Text("Send with")
-      Text("⇧Return always starts a new line.")
+    DeviceRow(name: "sendShortcut", title: "Send with", note: "⇧Return always starts a new line.") {
+      Picker("Send with", selection: $choices.sendKey) {
+        Text("Return").tag(Choices.SendKey.enter)
+        Text("⌘Return for several lines").tag(Choices.SendKey.commandForSeveralLines)
+        Text("⌘Return").tag(Choices.SendKey.command)
+      }
+      .fixedSize()
     }
-    .id("sendShortcut")
     Chosen(name: "showSkillsInSlashMenu", title: "Skills in the / menu", note: "They are always there after $.", fallback: true)
   }
 }
@@ -80,32 +105,29 @@ struct ReadingRows: View {
   @Bindable private var choices = Choices.shared
 
   var body: some View {
-    LabeledContent {
+    DeviceRow(name: "textSize", title: "Text size", note: "Of messages. Also ⌥⌘+ and ⌥⌘−.") {
       HStack {
         Text("\(Int(choices.textSize)) pt").monospacedDigit()
         Stepper("Text size", value: $choices.textSize, in: Choices.textSizes).labelsHidden()
       }
-    } label: {
-      Text("Text size")
-      Text("Of messages. Also ⌥⌘+ and ⌥⌘−.")
     }
-    .id("textSize")
-    Picker("Message width", selection: $choices.chatWidth) {
-      Text("Comfortable").tag(Choices.ChatWidth.comfortable)
-      Text("Wide").tag(Choices.ChatWidth.wide)
-      Text("Full").tag(Choices.ChatWidth.full)
+    DeviceRow(name: "chatWidth", title: "Message width") {
+      Picker("Message width", selection: $choices.chatWidth) {
+        Text("Comfortable").tag(Choices.ChatWidth.comfortable)
+        Text("Wide").tag(Choices.ChatWidth.wide)
+        Text("Full").tag(Choices.ChatWidth.full)
+      }
+      .fixedSize()
     }
-    .id("chatWidth")
-    Picker(selection: $choices.toolCalls) {
-      Text("Show All").tag(Transcript.ToolCalls.all)
-      Text("Hide Successful").tag(Transcript.ToolCalls.failures)
-      Text("Hide All").tag(Transcript.ToolCalls.none)
-      Text("Answers Only").tag(Transcript.ToolCalls.answersOnly)
-    } label: {
-      Text("Tool calls")
-      Text("The commands, edits and searches of agents. Approvals, questions and errors always show.")
+    DeviceRow(name: "toolCallVisibility", title: "Tool calls", note: "The commands, edits and searches of agents. Approvals, questions and errors always show.") {
+      Picker("Tool calls", selection: $choices.toolCalls) {
+        Text("Show All").tag(Transcript.ToolCalls.all)
+        Text("Hide Successful").tag(Transcript.ToolCalls.failures)
+        Text("Hide All").tag(Transcript.ToolCalls.none)
+        Text("Answers Only").tag(Transcript.ToolCalls.answersOnly)
+      }
+      .fixedSize()
     }
-    .id("toolCallVisibility")
     Chosen(name: "openThreadsAtLastUserMessage", title: "Open threads at your last message", note: "With the reply below it, instead of at the end.", fallback: false)
   }
 }

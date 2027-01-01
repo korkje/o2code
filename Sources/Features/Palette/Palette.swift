@@ -14,24 +14,38 @@ struct Choice: Identifiable {
   var detail = ""
   var mark: Mark
   var shortcut = ""
+  /// It leads to another step, so the palette stays.
+  var keepsOpen = false
+  /// What ⌘↩ does while something else is chosen.
+  var isSubmit = false
   var run: (AppModel) -> Void
 }
 
 struct Group: Identifiable {
   let title: String
   var choices: [Choice]
-  var id: String { title }
+  var id: String { title.isEmpty ? choices.first?.id ?? "" : title }
 }
 
 /// What the palette shows. ⌘K looks through everything, ⌘P only through the files of the project.
 @Observable final class Palette {
   static let shared = Palette()
 
-  enum Mode { case everything, files, projects }
-  private(set) var mode: Mode?
+  enum Mode { case everything, files, steps }
+  var mode: Mode?
   var query = "" { didSet { if query != oldValue { selected = nil } } }
   /// The chosen line. Nil means the first.
   var selected: Choice.ID?
+  /// The steps opened on the way, each with what was typed there.
+  var steps: [(step: Step, query: String)] = []
+  var beforeSteps: String?
+  /// The folders of the path in the field.
+  var entries: [String] = []
+  /// What the machine of the step offers.
+  var facts: (newProjectsRoot: String?, sources: [CloneSource])?
+  var isBusy = false
+  var clone: Cloning?
+  @ObservationIgnored var following: Task<Void, Never>?
 
   struct Found: Equatable {
     var thread: Ref
@@ -41,12 +55,13 @@ struct Group: Identifiable {
   private(set) var messages: [Found] = []
   private(set) var files: [String] = []
   private(set) var isSearching = false
-  private(set) var problem: String?
+  var problem: String?
 
   func toggle(_ mode: Mode) {
     let same = self.mode == mode
     self.mode = same ? nil : mode
     (query, selected, messages, files, problem) = ("", nil, [], [], nil)
+    (steps, beforeSteps, entries, facts, isBusy) = ([], nil, [], nil, false)
   }
 
   func close() { if let mode { toggle(mode) } }
@@ -59,17 +74,9 @@ struct Group: Identifiable {
 
   func groups(_ model: AppModel) -> [Group] {
     guard let mode else { return [] }
+    if mode == .steps { return stepGroups(model) }
     if mode == .files { return [Group(title: "Files", choices: files.map { file($0) })].filter { !$0.choices.isEmpty } }
     let ranking = Ranking(term)
-    if mode == .projects {
-      let found = model.projects.compactMap { project in ranking.score(project.title, more: [project.path]).map { (project, $0) } }
-      let sorted = ranking.isEmpty ? found : found.enumerated().sorted { ($0.element.1, -$0.offset) > ($1.element.1, -$1.offset) }.map(\.element)
-      let others = Extensions.app.commands.filter { ["chat.newWithoutProject", "project.add"].contains($0.id) && $0.isAvailable(model) }
-      return [
-        Group(title: "Projects", choices: sorted.filter { !$0.0.isScratch }.map { self.project($0.0, model) }),
-        Group(title: "", choices: others.filter { ranking.score($0.title(model), more: []) != nil }.map { command($0, $0.title(model), model) }),
-      ].filter { !$0.choices.isEmpty }
-    }
     var groups: [(group: Group, best: Double)] = []
     func add(_ title: String, _ all: [(Choice, Double)], limit: Int) {
       let sorted = all.enumerated().sorted { ($0.element.1, -$0.offset) > ($1.element.1, -$1.offset) }.prefix(limit).map(\.element)
@@ -104,12 +111,14 @@ struct Group: Identifiable {
     }
     if !onlyCommands {
       if !ranking.isEmpty {
-        add("New Thread In", model.projects.compactMap { project in ranking.score(project.title, more: [project.path]).map { (self.project(project, model), $0) } }, limit: 4)
-        add("Settings", Extensions.app.settings.compactMap { pane in
-          ranking.score(pane.title, more: ["settings"]).map { score in
-            (Choice(id: "pane \(pane.id)", title: pane.title, detail: "Settings", mark: .symbol(pane.symbol)) { $0.settingsPane = pane.id; $0.destination = .settings }, score)
+        add("Projects", model.projects.filter { !$0.isScratch }.compactMap { project in
+          ranking.score(project.title, more: [project.path]).map { score in
+            var choice = self.project(project, model)
+            choice.run = { [weak self] in self?.open(project.ref, $0) }
+            return (choice, score)
           }
         }, limit: 4)
+        add("Settings", settings(ranking), limit: 6)
       }
     }
     // What fits best stands first; without a query the order is as written.
@@ -133,12 +142,29 @@ struct Group: Identifiable {
       mark: project.map(Choice.Mark.project) ?? .symbol("bubble.left")) { $0.destination = .thread(thread.ref) }
   }
 
-  private func project(_ project: Project, _ model: AppModel) -> Choice {
+  /// The panes, and each setting by name, which its pane then brings into view.
+  private func settings(_ ranking: Ranking) -> [(Choice, Double)] {
+    let panes = Extensions.app.settings
+    let found: [(Choice, Double)] = panes.compactMap { pane in
+      ranking.score(pane.title, more: ["settings"]).map { score in
+        (Choice(id: "pane \(pane.id)", title: pane.title, detail: "Settings", mark: .symbol(pane.symbol)) { $0.settingsPane = pane.id; $0.destination = .settings }, score)
+      }
+    }
+    // Keys are commands, which are found as such.
+    return found + Extensions.app.settingsEntries.filter { entry in !entry.id.hasPrefix("command ") && !panes.contains { $0.title == entry.title } }.compactMap { entry in
+      guard let pane = panes.first(where: { $0.id == entry.pane }), let score = ranking.score(entry.title, more: [entry.terms]) else { return nil }
+      return (Choice(id: "setting \(entry.id)", title: entry.title, detail: pane.title, mark: .symbol(pane.symbol)) {
+        ($0.foundSetting, $0.settingsPane, $0.destination) = (entry.id, entry.pane, .settings)
+      }, score)
+    }
+  }
+
+  func project(_ project: Project, _ model: AppModel) -> Choice {
     let machine = model.servers.count > 1 ? model.server(project.serverId)?.name : nil
     return Choice(id: "project \(project.serverId) \(project.id)", title: project.title, detail: machine ?? "", mark: .project(project)) { $0.chose(project.ref) }
   }
 
-  private func command(_ command: AppCommand, _ title: String, _ model: AppModel) -> Choice {
+  func command(_ command: AppCommand, _ title: String, _ model: AppModel) -> Choice {
     Choice(id: "command \(command.id)", title: title, mark: .symbol(command.symbol ?? "command"), shortcut: Self.shown(model.shortcuts[command.id])) { command.run($0) }
   }
 
@@ -158,6 +184,7 @@ struct Group: Identifiable {
   // MARK: Asking the servers
 
   func search(_ model: AppModel) async {
+    if mode == .steps { return await load(model) }
     let term = term
     problem = nil
     if mode == .files {

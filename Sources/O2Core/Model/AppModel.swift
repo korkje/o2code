@@ -34,6 +34,8 @@ import T3Kit
   private var isTravelling = false
   /// What is searched for in Settings.
   package var settingsQuery = ""
+  /// Counts how often the person asked for that search by a key.
+  package var settingsSearchRequest = 0
   package private(set) var openThread: ThreadModel?
   private var isVisiting = false
   /// Recently opened threads, so going back to one shows it at once while it refreshes.
@@ -193,6 +195,12 @@ import T3Kit
   /// Paired through a network address, a server can still turn out to be on this Mac.
   package func foundHere(_ server: Server) {
     server.isThisMac = true
+    try? save()
+  }
+
+  /// An empty name brings back the machine's own.
+  package func rename(_ server: Server, to name: String) {
+    server.rename(to: name)
     try? save()
   }
 
@@ -904,6 +912,12 @@ import T3Kit
 
   /// The server that can use folders picked on this Mac.
   package var localServer: Server? { servers.first(where: \.isThisMac) }
+
+  /// Through the part that knows all the ways, when this build has it.
+  package func startAddingProject() {
+    if let command = Extensions.app.commands.last(where: { $0.id == "project.add" }) { command.run(self) } else { isAddingProject = true }
+  }
+  package var canAddProject: Bool { Extensions.app.commands.last { $0.id == "project.add" }?.isAvailable(self) ?? (localServer != nil) }
 
   package func addProject(at url: URL) async {
     await deliver(Command.addProject(title: url.lastPathComponent, path: url.path(percentEncoded: false)), to: localServer)

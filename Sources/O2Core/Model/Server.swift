@@ -40,7 +40,10 @@ extension Project {
   package let id: String
   package let session: Session
   package var isThisMac: Bool
-  package private(set) var name: String
+  /// What the person calls the machine, or else its own name.
+  package var name: String { nickname ?? ownName }
+  package private(set) var ownName: String
+  package private(set) var nickname: String?
   /// The kind of machine it says it is, by T3's names.
   private var kind: String?
   package var symbol: String {
@@ -92,11 +95,17 @@ extension Project {
     id = saved.session.server.base.absoluteString
     session = saved.session
     isThisMac = saved.isThisMac
-    name = saved.name
+    ownName = saved.name
+    nickname = saved.nickname
     shell = Shell(serverId: id)
   }
 
-  package var saved: SavedServer { SavedServer(session: session, name: name, isThisMac: isThisMac) }
+  package var saved: SavedServer { SavedServer(session: session, name: ownName, isThisMac: isThisMac, nickname: nickname) }
+  /// An empty name brings back the machine's own.
+  func rename(to name: String) {
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    nickname = name.isEmpty || name == ownName ? nil : name
+  }
   package var address: String { session.server.base.host() ?? id }
 
   package func connect() {
@@ -150,7 +159,7 @@ extension Project {
           agents = Agent.list(config["providers"])
           providers = config["providers"]?.array ?? []
           editors = (config["availableEditors"]?.array ?? []).compactMap(\.string)
-          name = config["environment"]?["label"]?.string ?? name
+          ownName = config["environment"]?["label"]?.string ?? ownName
           environmentId = config["environment"]?["environmentId"]?.string
           kind = config["environment"]?["machine"]?.string
           version = config["environment"]?["serverVersion"]?.string
@@ -228,9 +237,16 @@ extension Project {
   package var hasGroups: Bool { capabilities["threadGroups"]?.bool == true && settings["threadGroupsEnabled"]?.bool == true }
 
   /// The threads for the sidebar, without their groups where those are not shown.
+  private func withoutHiddenTags(_ threads: [ThreadSummary]) -> [ThreadSummary] {
+    guard settings["hideTaggedThreads"]?.bool == true else { return threads }
+    let hidden = Set((settings["hiddenThreadTags"]?.array ?? []).compactMap { $0.string?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+    return threads.filter { hidden.isDisjoint(with: $0.tags) }
+  }
+
   package var listed: [ThreadSummary] {
-    if hasGroups, !Choices.shared.groupsByProject { return shell.listed }
-    return shell.listed.map {
+    let shown = withoutHiddenTags(shell.listed)
+    if hasGroups, !Choices.shared.groupsByProject { return shown }
+    return shown.map {
       var thread = $0
       thread.group = nil
       return thread

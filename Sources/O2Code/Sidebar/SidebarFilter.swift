@@ -26,7 +26,7 @@ struct FilterMenu: View {
         }
       }
       Divider()
-      Button("Add Project…", systemImage: "folder.badge.plus") { model.isAddingProject = true }.disabled(model.localServer == nil)
+      Button("Add Project…", systemImage: "folder.badge.plus") { model.startAddingProject() }.disabled(!model.canAddProject)
     }
     .menuIndicator(.hidden)
     .help("Filter. Hold ⇧ to choose several projects")
@@ -97,7 +97,7 @@ struct NoThreads: View {
     VStack(spacing: 10) {
       Text(words).foregroundStyle(.secondary).multilineTextAlignment(.center)
       if model.projects.isEmpty {
-        Button("Add Project…") { model.isAddingProject = true }.disabled(model.localServer == nil)
+        Button("Add Project…") { model.startAddingProject() }.disabled(!model.canAddProject)
       } else if !model.filteredProjects.isEmpty || model.serverFilter != nil {
         Button("Show All") { model.showAllThreads() }
       }

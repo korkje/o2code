@@ -10,10 +10,17 @@ public struct NoticeGate: Sendable {
     var asked: Set<String> = []
     /// The newest finished turn that was told about, or skipped on purpose.
     var done = Date.distantPast
+    /// A progress wake's turn that waits to see whether another follows, and since when.
+    var waiting: (done: Date, since: Date)?
   }
+  /// As T3 and its push relay: a final wake can start right after a progress wake.
+  static let grace: TimeInterval = 5
   private var known: [String: Known] = [:]
 
   public init() {}
+
+  /// When to look again, for a finished turn that is waiting out the grace.
+  public var releaseAt: Date? { known.values.compactMap { $0.waiting?.since.addingTimeInterval(Self.grace) }.min() }
 
   public mutating func observe(_ threads: [ThreadSummary], now: Date) -> [(thread: ThreadSummary, kind: Kind)] {
     let first = known.isEmpty
@@ -29,9 +36,17 @@ public struct NoticeGate: Sendable {
       } else {
         state.asked = []
       }
-      if let done = thread.finishedAt, done > state.done {
-        state.done = done
-        if !isNew, !thread.isArchived, thread.attention == nil, thread.shelf(at: now) != .snoozed { out.append((thread, .done)) }
+      if let done = thread.finishedAt, done > state.done, !thread.monitorHolds {
+        let tells = !isNew && !thread.isArchived && !thread.isQuiet && thread.attention == nil && thread.shelf(at: now) != .snoozed
+        let since = state.waiting.flatMap { $0.done == done ? $0.since : nil } ?? now
+        if tells, thread.isWakeCompletion, now.timeIntervalSince(since) < Self.grace {
+          state.waiting = (done, since)
+        } else {
+          (state.done, state.waiting) = (done, nil)
+          if tells { out.append((thread, .done)) }
+        }
+      } else {
+        state.waiting = nil
       }
       next[thread.id] = state
     }

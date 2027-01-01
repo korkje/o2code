@@ -6,12 +6,12 @@ import T3Kit
 /// The commands, settings and details that belong to the window itself.
 enum BuiltIn: FeatureModule {
   static func add(to app: inout Extensions) {
-    app.settings.append(SettingsPane("connections", title: "Machines", symbol: "desktopcomputer", order: 10) { MachinesPane() })
+    app.settings.append(SettingsPane("connections", title: "Machines", symbol: "desktopcomputer", order: 80) { MachinesPane() })
     app.settingsEntries += [
       SettingsEntry(id: "connections", title: "Machines", pane: "connections", section: "Machines", terms: "connect pair server environment add remove"),
       SettingsEntry(id: "notifications", title: "Notifications", pane: "notifications", section: "Notifications", terms: "alerts sound badge"),
     ]
-    app.settings.append(SettingsPane("notifications", title: "Notifications", symbol: "bell", order: 20) { NoticesPane() })
+    app.settings.append(SettingsPane("notifications", title: "Notifications", symbol: "bell", order: 7) { NoticesPane() })
     app.commands += Self.app + file + edit + view + thread + go
     app.panels[.thread] = { panel in AnyView(SidePanel(threadId: panel.value)) }
     app.panels[.subagents] = { _ in AnyView(SubagentsView()) }

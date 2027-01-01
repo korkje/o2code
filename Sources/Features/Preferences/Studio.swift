@@ -39,6 +39,24 @@ extension PreferencesFeature {
       if parts.count > 1 { draft.chord = Chord(parsing: parts[1]) }
       Store.shared.keyDraft = draft
     }
+    // `settings-device:name=json` changes a setting of this Mac, and `settings-restore:` puts all back.
+    app.studioSteps["settings-device"] = { value, _, _ in
+      let parts = value.split(separator: "=", maxSplits: 1).map(String.init)
+      guard parts.count == 2, let setting = DeviceSetting.named(parts[0]), let new = try? JSON.parse(parts[1]) else { return print("settings-device wants name=json") }
+      if setting.isDevice { Device.shared[setting.name] = new } else { Choices.shared[setting.name] = new }
+    }
+    app.studioSteps["settings-restore"] = { _, _, _ in
+      print("changed:", DeviceSetting.changedNow.map(\.name))
+      DeviceSetting.changedNow.forEach { $0.reset() }
+      print("after:", DeviceSetting.changedNow.map(\.name))
+    }
+    // `settings-add:command keys` opens the sheet for a new shortcut.
+    app.studioSteps["settings-add"] = { value, _, _ in
+      let parts = value.split(separator: " ").map(String.init)
+      let draft = KeyDraft.adding(parts.first ?? "sidebar.toggle")
+      if parts.count > 1 { draft.chord = Chord(parsing: parts[1]) }
+      Store.shared.keyDraft = draft
+    }
     // `settings-save:save`, `reset` or `remove` does what the sheet's button does; the sheet itself can't be clicked.
     app.studioSteps["settings-save"] = { value, _, model in
       guard let draft = Store.shared.keyDraft else { return print("no sheet") }

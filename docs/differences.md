@@ -216,32 +216,32 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 
 ## Settings, palette, notifications
 
-- ⬜ Deleting a thread never offers to delete its worktree
-- ⬜ No way to add a project from the palette or by URL
+- ✅ Deleting a thread never offers to delete its worktree
+- ✅ No way to add a project from the palette or by URL
 - ✅ The palette opens on a much shorter list
-- ⬜ No nested steps or key hints in the palette
-- ⬜ File links open in the side panel, not a dialog
-- ⬜ Notification sounds: one, and only in the background
-- ⬜ No "Sound only"
-- ⬜ No in-app notifications
-- ⬜ Threads of filtered-out projects still notify
-- ⬜ Side chats and background wakes notify too much
-- ⬜ Search finds projects and settings differently
-- ⬜ ⌘T, ⌘⌥E and F6 do nothing
-- ⬜ Cannot add a keyboard shortcut or open the file
-- ⬜ Machines cannot be renamed
-- ⬜ First run has no project or import step
-- ⬜ Time format setting ignored
-- ⬜ Choices made in T3 that O2 drops
+- ✅ No nested steps or key hints in the palette
+- ➖ File links open in the side panel, not a dialog: the panel keeps the conversation in view
+- ✅ Notification sounds: one, and only in the background
+- ✅ No "Sound only"
+- ✅ No in-app notifications
+- ✅ Threads of filtered-out projects still notify
+- ✅ Side chats and background wakes notify too much
+- ✅ Search finds projects and settings differently
+- ⬜ ⌘T and ⌘⌥E do nothing (F6 is the Mac’s own keyboard navigation)
+- ✅ Cannot add a keyboard shortcut or open the file
+- ✅ Machines cannot be renamed
+- ✅ First run has no project step (importing old threads is left to T3 Code)
+- ➖ Time format setting ignored: times follow the Mac’s own setting
+- ✅ Choices made in T3 that O2 drops
 - ⬜ Rows O2 lacks for behavior it could follow
-- ⬜ No row for where new projects go
-- ⬜ No "Restore defaults"
+- ✅ No row for where new projects go
+- ✅ No "Restore defaults"
 - ➖ Errors are modal: alerts are the Mac way
-- ⬜ Settings are one flat list in another order
-- ⬜ Undo notice wording
-- ⬜ Older server is not flagged
-- ⬜ Project order options differ
+- ✅ Settings are one flat list in another order
+- ➖ Undo notice wording: short, since the button is beside it
+- ✅ Older server is not flagged
+- ➖ Project order options differ: by name instead of by hand, as projects are only listed in menus
 - ➖ Tool call level name: clearer words
-- ⬜ Notification toggle wording
-- ⬜ No key to search settings
-- ⬜ Hidden thread tags not applied
+- ✅ Notification toggle wording
+- ✅ No key to search settings
+- ✅ Hidden thread tags not applied

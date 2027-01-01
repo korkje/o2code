@@ -19,7 +19,10 @@ struct PaletteOverlay: View {
     .onChange(of: model.asksForProject) {
       guard model.asksForProject else { return }
       model.asksForProject = false
-      if palette.mode != .projects { palette.toggle(.projects) }
+      if palette.step != .thread {
+        palette.close()
+        palette.push(.thread)
+      }
     }
   }
 }
@@ -28,7 +31,7 @@ struct PaletteView: View {
   @Environment(AppModel.self) private var model
   @Bindable var palette: Palette
 
-  private struct Asked: Hashable { var term: String; var mode: Palette.Mode?; var onlyCommands: Bool; var folder: String? }
+  private struct Asked: Hashable { var term: String; var mode: Palette.Mode?; var onlyCommands: Bool; var folder: String?; var steps: Int }
 
   var body: some View {
     let groups = palette.groups(model)
@@ -36,41 +39,88 @@ struct PaletteView: View {
     let selected = choices.first { $0.id == palette.selected } ?? choices.first
     VStack(spacing: 0) {
       HStack(spacing: 10) {
-        Image(systemName: palette.mode == .files ? "doc.text.magnifyingglass" : "magnifyingglass").foregroundStyle(.secondary)
+        if let step = palette.step {
+          Button(action: palette.back) {
+            Label(step.title, systemImage: "chevron.left").font(.callout.weight(.medium)).labelStyle(.titleAndIcon)
+          }
+          .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).help("Back")
+        } else {
+          Image(systemName: palette.mode == .files ? "doc.text.magnifyingglass" : "magnifyingglass").foregroundStyle(.secondary)
+        }
         QueryField(
           text: $palette.query, prompt: prompt,
           move: { step in
             guard let index = choices.firstIndex(where: { $0.id == selected?.id }) else { return }
             palette.selected = choices[(index + step + choices.count) % choices.count].id
           },
-          submit: { if let selected { run(selected) } }, cancel: palette.close)
-        if palette.isSearching { ProgressView().controlSize(.small) }
+          submit: { if let selected { run(selected) } },
+          submitAll: { if let choice = choices.first(where: \.isSubmit) ?? selected { run(choice) } },
+          back: { palette.step == nil ? false : { palette.back(); return true }() }, cancel: palette.close)
+        if palette.isSearching || palette.isBusy { ProgressView().controlSize(.small) }
       }
       .font(.title2).padding(.horizontal, 18).padding(.vertical, 14)
+      if case .cloning = palette.step, let clone = palette.clone {
+        Divider()
+        VStack(spacing: 8) {
+          if !clone.failed { ProgressView(value: clone.percent.map { min($0, 100) / 100 }) }
+          Text(clone.text).foregroundStyle(.secondary).textSelection(.enabled)
+          if !clone.failed { Text("Closing this does not stop the clone.").font(.callout).foregroundStyle(.tertiary) }
+        }
+        .padding(20)
+      }
       if !choices.isEmpty {
         Divider()
         list(groups, selected?.id)
-      } else if let message {
-        Divider()
-        Text(message).foregroundStyle(.secondary).padding(20)
       }
+      if let message, choices.isEmpty || palette.problem != nil {
+        Divider()
+        Text(message).foregroundStyle(.secondary).textSelection(.enabled).padding(20)
+      }
+      if let step = palette.step { foot(step) }
     }
     .frame(maxWidth: 640)
     .glassEffect(.regular, in: .rect(cornerRadius: 22))
-    .task(id: Asked(term: palette.term, mode: palette.mode, onlyCommands: palette.onlyCommands, folder: model.folder)) { await palette.search(model) }
+    .task(id: Asked(
+      // A folder step asks again only when the folder changes, not with each letter of a name.
+      term: palette.step?.browses == true ? Paths.directory(palette.query) : palette.step == nil ? palette.term : "",
+      mode: palette.mode, onlyCommands: palette.onlyCommands, folder: model.folder, steps: palette.steps.count)
+    ) { await palette.search(model) }
   }
 
   private var prompt: String {
-    if palette.mode == .projects { return "Start a thread in…" }
+    if let step = palette.step { return step.prompt }
     if palette.mode == .everything { return "Search threads, commands and projects" }
     return model.folder == nil ? "Open a thread to search its files" : "Open a file"
   }
 
   private var message: String? {
     if let problem = palette.problem { return problem }
-    if palette.isSearching { return nil }
+    if palette.isSearching || palette.isBusy { return nil }
+    if let step = palette.step {
+      switch step {
+      case .thread, .machine, .source: return palette.term.isEmpty ? nil : "Nothing found"
+      default: return nil
+      }
+    }
     if palette.mode == .files, model.folder == nil { return "Files belong to a project. Open one of its threads first." }
     return palette.term.isEmpty ? nil : "Nothing found"
+  }
+
+  private func foot(_ step: Step) -> some View {
+    VStack(spacing: 0) {
+      Divider()
+      HStack(spacing: 16) {
+        if !step.action.isEmpty {
+          Text("↑↓ Navigate")
+          Text("↩ \(step.action)")
+        }
+        if step.browses { Text("⌘↩ Confirm") }
+        Text("⌫ Back")
+        Spacer()
+        Text("esc Close")
+      }
+      .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.vertical, 8)
+    }
   }
 
   private func list(_ groups: [Group], _ selected: Choice.ID?) -> some View {
@@ -114,7 +164,7 @@ struct PaletteView: View {
   }
 
   private func run(_ choice: Choice) {
-    palette.close()
+    if !choice.keepsOpen { palette.close() }
     choice.run(model)
   }
 }
@@ -126,10 +176,22 @@ private struct QueryField: NSViewRepresentable {
   let prompt: String
   let move: (Int) -> Void
   let submit: () -> Void
+  let submitAll: () -> Void
+  /// Goes a step back, if there is one.
+  let back: () -> Bool
   let cancel: () -> Void
 
   final class Field: NSTextField {
     private weak var before: NSResponder?
+    var submitAll: () -> Void = {}
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+      guard currentEditor() != nil, event.keyCode == 36, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else {
+        return super.performKeyEquivalent(with: event)
+      }
+      submitAll()
+      return true
+    }
 
     override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
@@ -156,6 +218,7 @@ private struct QueryField: NSViewRepresentable {
       case #selector(NSResponder.moveDown), #selector(NSResponder.insertTab): view.move(1)
       case #selector(NSResponder.moveUp), #selector(NSResponder.insertBacktab): view.move(-1)
       case #selector(NSResponder.insertNewline): view.submit()
+      case #selector(NSResponder.deleteBackward) where textView.string.isEmpty: return view.back()
       case #selector(NSResponder.cancelOperation): view.cancel()
       default: return false
       }
@@ -178,7 +241,12 @@ private struct QueryField: NSViewRepresentable {
 
   func updateNSView(_ field: Field, context: Context) {
     context.coordinator.view = self
-    if field.stringValue != text { field.stringValue = text }
+    field.submitAll = submitAll
+    if field.stringValue != text {
+      field.stringValue = text
+      // A path set by a choice is typed on at its end.
+      field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+    }
     field.placeholderString = prompt
   }
 }

@@ -22,6 +22,15 @@ struct GeneralPane: View {
           BackgroundActivity(targets: targets)
         }
         .jumpSection("agents")
+        Section("New Projects") {
+          Line(
+            path: "addProjectBaseDirectory", title: "Add project starts in",
+            note: "Leave empty to use “~/” when Add Project opens its folder list.", prompt: "~/", targets: targets)
+          Flag(
+            path: "ghqCloneLayout", title: "Clone into host folders",
+            note: "Clones go to github.com/owner/repo under the folder above, like ghq.", targets: targets)
+        }
+        .jumpSection("new-projects")
         Section("Privacy") {
           Telemetry(servers: servers)
           Choice(
@@ -32,6 +41,7 @@ struct GeneralPane: View {
         .jumpSection("privacy")
         Section { SidebarRows() } header: { Text("Sidebar") } footer: { Text("Kept on this Mac.") }.jumpSection("sidebar")
         Section { ConfirmationRows() } header: { Text("Ask Before") } footer: { Text("Kept on this Mac.") }.jumpSection("confirmations")
+        Section { RestoreDefaults() }.jumpSection("restore")
       }
     }
   }

@@ -46,19 +46,17 @@ struct ChatPane: View {
 
 /// Kept on this Mac, where the message box reads it.
 private struct FollowUps: View {
-  @State private var behavior = UserDefaults.standard.string(forKey: "followUpBehavior") ?? "steer"
-
   var body: some View {
-    Picker(selection: $behavior) {
-      Text("Queue").tag("queue")
-      Text("Steer").tag("steer")
-    } label: {
-      Text("Follow-up behavior")
-      Text("Queue follow-ups while the agent runs, or steer the current run. \(Choices.shared.sendKey == .command ? "⇧⌘Return" : "⌘Return") does the opposite for one message.")
+    DeviceRow(
+      name: "followUpBehavior", title: "Follow-up behavior",
+      note: "Queue follow-ups while the agent runs, or steer the current run. \(Choices.shared.sendKey == .command ? "⇧⌘Return" : "⌘Return") does the opposite for one message."
+    ) {
+      Picker("Follow-up behavior", selection: Binding(get: { Device.shared["followUpBehavior"]?.string ?? "steer" }, set: { Device.shared["followUpBehavior"] = .string($0) })) {
+        Text("Queue").tag("queue")
+        Text("Steer").tag("steer")
+      }
+      .pickerStyle(.segmented).fixedSize()
     }
-    .pickerStyle(.segmented)
-    .id("followUpBehavior")
-    .onChange(of: behavior) { if !AppModel.isStudio { UserDefaults.standard.set(behavior, forKey: "followUpBehavior") } }
   }
 }
 

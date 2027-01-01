@@ -35,10 +35,15 @@ private struct ServerRow: View {
   @Environment(AppModel.self) private var model
   let server: Server
   @State private var isRemoving = false
+  @State private var isRenaming = false
+  @State private var name = ""
 
   var body: some View {
     LabeledContent {
-      Button("Remove") { isRemoving = true }
+      HStack {
+        Button("Rename…") { (name, isRenaming) = (server.name, true) }
+        Button("Remove…") { isRemoving = true }
+      }
     } label: {
       Label {
         VStack(alignment: .leading, spacing: 2) {
@@ -47,11 +52,21 @@ private struct ServerRow: View {
           if server.status == .online, let version = server.version, T3Version.isNewer(version) {
             Text("Runs T3 Code \(version). O2 Code is tested with \(T3Version.tested), so something new may be missing.")
               .font(.callout).foregroundStyle(.secondary)
+          } else if server.status == .online, let version = server.version, T3Version.isOlder(version) {
+            Text("Runs T3 Code \(version), and O2 Code is made for \(T3Version.tested). Update T3 Code there if something does not work.")
+              .font(.callout).foregroundStyle(.secondary)
           }
         }
       } icon: {
         Image(systemName: "desktopcomputer").foregroundStyle(server.status == .online ? .green : .secondary)
       }
+    }
+    .alert("Rename \(server.name)", isPresented: $isRenaming) {
+      TextField("Name", text: $name, prompt: Text(server.ownName))
+      Button("Rename") { model.rename(server, to: name) }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("Only O2 Code on this Mac uses this name. Leave it empty to use the machine’s own.")
     }
     .confirmationDialog("Remove \(server.name)?", isPresented: $isRemoving) {
       Button("Remove", role: .destructive) { model.remove(server) }

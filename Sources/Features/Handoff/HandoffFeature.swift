@@ -15,7 +15,7 @@ package enum HandoffFeature: FeatureModule {
       })
     app.continueElsewhere = { ref, model in HandoffStore.shared.movable(model, ref).map { thread in { HandoffStore.shared.ask(thread) } } }
     // T3 has these under its environments, so they sit right below Machines.
-    app.settings.append(SettingsPane("linked-machines", title: "Linked Machines", symbol: "link", order: 15) { LinkedMachinesPane() })
+    app.settings.append(SettingsPane("linked-machines", title: "Linked Machines", symbol: "link", order: 82) { LinkedMachinesPane() })
     app.settingsEntries.append(SettingsEntry(
       id: "linked-environments", title: "Linked machines", pane: "linked-machines", section: "Linked Machines",
       terms: "link peer another machine vps agents work there handoff pairing code access forget"))

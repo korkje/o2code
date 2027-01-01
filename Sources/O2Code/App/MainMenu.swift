@@ -16,7 +16,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
   private func command(of item: NSMenuItem) -> AppCommand? { (item.representedObject as? String).flatMap { commands[$0] } }
 
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
-    if item.action == #selector(find(_:)) { return Self.searchable != nil || ThreadFind.front != nil }
+    if item.action == #selector(find(_:)) { return Self.searchable != nil || ThreadFind.front != nil || model.destination == .settings }
     guard let command = command(of: item) else { return true }
     item.title = command.title(model)
     if ThreadWindow.hasKeyboard, command.menu != .app { return false }
@@ -160,6 +160,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
   /// Searches the text the keyboard is in when that has a search of its own, else the open thread.
   @objc private func find(_ item: NSMenuItem) {
     if let text = Self.searchable { return text.performTextFinderAction(item) }
+    if model.destination == .settings { return model.settingsSearchRequest += 1 }
     switch NSTextFinder.Action(rawValue: item.tag) {
     case .nextMatch: ThreadFind.front?.step(1)
     case .previousMatch: ThreadFind.front?.step(-1)

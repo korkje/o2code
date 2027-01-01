@@ -6,7 +6,10 @@ package struct SavedServer: Codable {
   package var session: Session
   package var name: String
   package var isThisMac: Bool
-  package init(session: Session, name: String, isThisMac: Bool) {
+  /// What the person calls it, in place of its own name.
+  package var nickname: String?
+  package init(session: Session, name: String, isThisMac: Bool, nickname: String? = nil) {
+    self.nickname = nickname
     self.session = session
     self.name = name
     self.isThisMac = isThisMac

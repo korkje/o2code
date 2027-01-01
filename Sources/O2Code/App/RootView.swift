@@ -123,7 +123,7 @@ private struct StartView: View {
       if isLoaded, latest == nil {
         Text("What should we work on?").font(.largeTitle.weight(.semibold))
         HStack {
-          Button("Add Project…") { model.isAddingProject = true }.buttonStyle(.glassProminent).disabled(model.localServer == nil)
+          Button("Add Project…") { model.startAddingProject() }.buttonStyle(.glassProminent).disabled(!model.canAddProject)
           if let start = Extensions.app.commands.first(where: { $0.id == "chat.newWithoutProject" }) { Button("Start Without a Project") { start.run(model) } }
         }
         .controlSize(.large)

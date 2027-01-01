@@ -34,6 +34,8 @@ enum Search {
     "writing-messages": ["sendShortcut", "showSkillsInSlashMenu", "followUpBehavior"],
     "reading": ["textSize", "chatWidth", "toolCallVisibility", "openThreadsAtLastUserMessage"],
     "privacy": ["telemetryTier", "agentFeedback.mode"],
+    "new-projects": ["addProjectBaseDirectory", "ghqCloneLayout"],
+    "restore": ["restore-defaults"],
     "groups": ["threadGroupsEnabled"],
     "snooze": ["snoozePresets", "snoozeLimitedThreads", "autoResumeLimitedThreads"],
     "settle": ["sidebarAutoSettleOnMerge", "sidebarAutoSettleAfterDays", "sidebarAutoSettleKeepPullRequests"],
@@ -70,6 +72,9 @@ enum Search {
       ("sidebarRowLayout", "Shown under a title", "sidebar rows branch machine pull request agent"),
       ("confirmThreadUnpin", "Ask before unpinning a thread", "confirm confirmation"), ("confirmThreadArchive", "Ask before archiving a thread", "confirm confirmation"),
       ("confirmThreadDelete", "Ask before deleting a thread", "confirm confirmation"), ("confirmTerminalClose", "Ask before closing a terminal", "confirm confirmation"),
+      ("addProjectBaseDirectory", "Add project starts in", "folder directory browse new project"),
+      ("ghqCloneLayout", "Clone into host folders", "ghq clone layout"),
+      ("restore-defaults", "Restore defaults", "reset"),
     ])
     all += pane("threads", "Threads", [
       ("snoozePresets", "Snooze options", "later tomorrow menu"), ("snoozeLimitedThreads", "Snooze until limits reset", "usage limit"),
@@ -139,7 +144,7 @@ struct Results: View {
   @Environment(AppModel.self) private var model
 
   var body: some View {
-    let all = Search.entries + Extensions.app.settingsEntries
+    let all = Extensions.app.settingsEntries
     // The many shortcuts come after the settings, or they would bury them.
     let found = Search.results(model.settingsQuery, in: all.filter { !$0.id.hasPrefix("command ") })
       + Search.results(model.settingsQuery, in: all.filter { $0.id.hasPrefix("command ") })

@@ -259,6 +259,12 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   /// What a row in the list says. A failure the person has opened steps back, as an answer does.
   public var rowStatus: Status { status == .failed && failureIsSeen ? .ready : status }
   private var failureIsSeen: Bool
+  /// The person stopped the latest turn, or it was one that reports nothing.
+  private(set) var isQuiet = false
+  /// The latest turn only answered a line from background work.
+  private(set) var isWakeCompletion = false
+  /// A monitor of such a turn still runs, so the thread is not done yet.
+  private(set) var monitorHolds = false
   /// The thread is being set up before its agent starts.
   public private(set) var isPreparing: Bool
   public var settledAt: Date?
@@ -290,11 +296,15 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   /// The thread is moving to another machine, or has moved there.
   public var departure: Departure? { moveFacts.departure }
 
+  /// Words that T3 Code, or an agent, filed it under.
+  public private(set) var tags: [String]
+
   init?(_ json: JSON, archived: Bool = false) {
     guard let id = json["id"]?.string, let projectId = json["projectId"]?.string else { return nil }
     self.id = id
     self.projectId = projectId
     title = json["title"]?.string ?? "Untitled"
+    tags = (json["tags"]?.array ?? []).compactMap(\.string)
     branch = json["branch"]?.string
     worktree = json["worktreePath"]?.string
     model = json["modelSelection"].flatMap(ModelChoice.init)
@@ -360,6 +370,12 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     canBeUnread = json["latestRunCompletedAt"]?.date != nil && wakesOnAnswer && !isLive && json["latestRunQuiet"]?.bool != true
     isRetitling = json["titleRegeneration"]?.object != nil
     status = ThreadSummary.status(json)
+    isQuiet = json["latestRunStopRequested"]?.bool == true || json["latestRunQuiet"]?.bool == true
+    isWakeCompletion = json["latestRunBackgroundWake"]?.bool == true
+    // A pull request watch wakes only on news, so it holds nothing here.
+    monitorHolds = isWakeCompletion && (json["pendingBackgroundTasks"]?.array ?? []).contains {
+      $0["kind"]?.string == "monitor" && $0["taskId"]?.string?.hasPrefix("pull-request-watch:") != true
+    }
     // The latest run finished after the thread was last opened.
     let finished = json["latestRunQuiet"]?.bool == true ? json["lastResultAt"]?.date : json["latestRunCompletedAt"]?.date
     if let finished, let visited = json["lastVisitedAt"]?.date { isUnread = finished > visited } else { isUnread = false }

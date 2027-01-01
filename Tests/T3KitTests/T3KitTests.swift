@@ -725,4 +725,36 @@ func thread(_ name: String) throws -> ThreadDetail {
     let snoozed = try thread("b", done(1).merging(["snoozedAt": .date(now), "snoozedUntil": .date(now + 900)]) { $1 })
     #expect(gate.observe([stopped, snoozed, try thread("c", done(1))], now: now + 2).isEmpty)
   }
+
+  @Test func staysQuietAboutATurnThePersonStoppedOrThatReportsNothing() throws {
+    var gate = NoticeGate()
+    _ = gate.observe([try thread("a"), try thread("b")], now: now)
+    let stopped = try thread("a", done(1).merging(["latestRunStopRequested": true]) { $1 })
+    let silent = try thread("b", done(1).merging(["latestRunQuiet": true]) { $1 })
+    #expect(gate.observe([stopped, silent], now: now + 2).isEmpty)
+  }
+
+  // T3's "waits out the grace before notifying a wake's completion, and a final wake replaces it".
+  @Test func waitsOutTheGraceForAWake() throws {
+    var gate = NoticeGate()
+    _ = gate.observe([try thread()], now: now)
+    let wake = done(1).merging(["latestRunBackgroundWake": true]) { $1 }
+    #expect(gate.observe([try thread("t", wake)], now: now).isEmpty)
+    #expect(gate.releaseAt == now + 5)
+    #expect(gate.observe([try thread("t", ["status": "running", "activityRunStatus": "running"])], now: now + 2).isEmpty)
+    #expect(gate.releaseAt == nil)
+    #expect(gate.observe([try thread("t", done(3))], now: now + 3).map(\.kind) == [.done])
+    let later = done(4).merging(["latestRunBackgroundWake": true]) { $1 }
+    #expect(gate.observe([try thread("t", later)], now: now + 4).isEmpty)
+    #expect(gate.observe([try thread("t", later)], now: now + 9).map(\.kind) == [.done])
+  }
+
+  @Test func holdsAWakeWhileItsMonitorRuns() throws {
+    var gate = NoticeGate()
+    _ = gate.observe([try thread()], now: now)
+    let monitor: JSON = ["kind": "monitor", "taskId": "m"]
+    let held = done(1).merging(["latestRunBackgroundWake": true, "pendingBackgroundTasks": [monitor]]) { $1 }
+    #expect(gate.observe([try thread("t", held)], now: now + 9).isEmpty)
+    #expect(gate.releaseAt == nil)
+  }
 }

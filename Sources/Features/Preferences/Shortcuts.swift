@@ -3,9 +3,11 @@ import O2Core
 import SwiftUI
 import T3Kit
 
-/// The shortcut being changed.
+/// The shortcut being changed or added.
 @Observable final class KeyDraft: Identifiable {
-  let row: KeyRow
+  var row: KeyRow
+  /// A further binding for a command chosen in the sheet, beside those it has.
+  var isNew = false
   var chord: Chord?
   var when: String
   var problem: String?
@@ -15,6 +17,13 @@ import T3Kit
     self.row = row
     chord = row.isUnassigned ? nil : row.chord
     when = row.isUnassigned && row.when == "false" ? (Keys.standard(for: row, among: [])?.when ?? "") : row.when
+  }
+
+  /// T3's "Add keybinding": any command, which can have several.
+  static func adding(_ command: String) -> KeyDraft {
+    let draft = KeyDraft(KeyRow(command: command, source: command.hasPrefix("script.") ? .project : .custom))
+    draft.isNew = true
+    return draft
   }
 
   /// Sends one of the calls below and keeps the shortcuts the server answers with. False when it refused.
@@ -85,6 +94,14 @@ private struct ShortcutList: View {
       Section {
         SearchField("Command, Keys or Condition", text: $store.keyQuery)
           .id("keybindings")
+        HStack {
+          Button("Add Keybinding…", systemImage: "plus") { store.keyDraft = KeyDraft.adding(commands.first ?? "") }
+            .disabled(server.status != .online || rules == nil)
+          Spacer()
+          Button("Open keybindings.json") { openFile() }
+            .disabled(file == nil || server.editor == nil)
+            .help(server.editor == nil ? "Opening files needs an editor on this Mac" : "Open the file in your editor")
+        }
       } footer: {
         if let used, used.id != server.id { Text("This app uses the shortcuts of \(used.name).") }
       }
@@ -103,7 +120,19 @@ private struct ShortcutList: View {
         }
       }
     }
-    .sheet(item: $store.keyDraft) { KeyEditor(draft: $0, server: server, rows: rows) }
+    .sheet(item: $store.keyDraft) { KeyEditor(draft: $0, server: server, rows: rows, commands: commands) }
+  }
+
+  private var commands: [String] { (Keys.commands + scripts).sorted { Keys.label($0) < Keys.label($1) } }
+
+  /// Where the server keeps the shortcuts.
+  private var file: String? { store.configs[server.id]?["keybindingsConfigPath"]?.string }
+
+  private func openFile() {
+    guard let file, let editor = server.editor, let connection = server.connection else { return }
+    Task {
+      do { try await connection.open(file, in: editor, line: nil) } catch { store.failure = "Unable to open keybindings file: \(Failures.describe(error))" }
+    }
   }
 
   private var scripts: [String] {
@@ -136,6 +165,7 @@ private struct KeyEditor: View {
   @Bindable var draft: KeyDraft
   let server: Server
   let rows: [KeyRow]
+  var commands: [String] = []
   @State private var monitor: Any?
 
   private var row: KeyRow { draft.row }
@@ -146,7 +176,12 @@ private struct KeyEditor: View {
     let standard = Keys.standard(for: row, among: rows)
     VStack(spacing: 0) {
       Form {
-        Section(row.label) {
+        Section(draft.isNew ? "Add Keybinding" : row.label) {
+          if draft.isNew {
+            Picker("Command", selection: Binding(get: { row.command }, set: { draft.row = KeyRow(command: $0, source: .custom) })) {
+              ForEach(commands, id: \.self) { Text(Keys.label($0)).tag($0) }
+            }
+          }
           LabeledContent("Shortcut") {
             Text(monitor != nil ? "Press the keys… Esc cancels" : draft.chord?.label ?? "Unassigned")
               .foregroundStyle(monitor != nil || draft.chord == nil ? .secondary : .primary)
@@ -160,17 +195,17 @@ private struct KeyEditor: View {
       }
       .formStyle(.grouped)
       HStack {
-        if !row.isUnassigned { Button("Remove Shortcut") { send(KeyDraft.unassign(row)) } }
-        if let standard, standard.chord != row.chord || standard.when != row.when {
+        if !draft.isNew, !row.isUnassigned { Button("Remove Shortcut") { send(KeyDraft.unassign(row)) } }
+        if !draft.isNew, let standard, standard.chord != row.chord || standard.when != row.when {
           Button("Reset to Default") { send(KeyDraft.upsert(row.command, chord: standard.chord!, when: standard.when, replacing: row)) }
         }
         Spacer()
         Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-        Button("Save") {
+        Button(draft.isNew ? "Add" : "Save") {
           if let chord = draft.chord { send(KeyDraft.upsert(row.command, chord: chord, when: draft.when, replacing: row)) }
         }
         .keyboardShortcut(.defaultAction)
-        .disabled(draft.chord == nil || !isValid || (draft.chord == row.chord && When.tidy(draft.when) == row.when))
+        .disabled(draft.chord == nil || !isValid || (!draft.isNew && draft.chord == row.chord && When.tidy(draft.when) == row.when))
       }
       .disabled(draft.isSaving)
       .padding([.horizontal, .bottom], 20)
