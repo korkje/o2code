@@ -251,7 +251,11 @@ struct TranscriptView: NSViewRepresentable {
         switch block {
         case .user(let entry):
           piece.width = column
-          piece.footer = .init(entryId: entry.id, date: entry.startedAt ?? entry.completedAt, canEdit: thread.detail.checkpoint(before: entry) != nil)
+          piece.sender = sender(of: entry)
+          if opened.contains(entry.id) { piece.opened[entry.id] = "" }
+          if !entry.isFolded || opened.contains(entry.id) {
+            piece.footer = .init(entryId: entry.id, date: entry.startedAt ?? entry.completedAt, canEdit: thread.detail.checkpoint(before: entry) != nil)
+          }
           if case .user(_, let attachments) = entry.content { piece.pictures = arrived(attachments.filter(\.isImage).map { "attachment:\($0.id)" }) }
         case .work(let id, let entries, _, _):
           if opened.contains(id) { piece.opened[id] = "" }
@@ -272,6 +276,19 @@ struct TranscriptView: NSViewRepresentable {
       if shown != pieces { apply(shown) }
       if isOpening, !blocks.isEmpty { open() }
       fillLater()
+    }
+
+    /// The name a folded message goes by: the title the sender's thread has now, or had then.
+    private func sender(of entry: Entry) -> Piece.Sender? {
+      switch entry.sender {
+      case .schedule: return .init(name: "Automation")
+      case .agent(let id, let environment, let title):
+        let server = environment.map { environment in model.servers.first { $0.environmentId == environment } } ?? model.server(thread.id.server)
+        let known = id.flatMap { server?.shell.threads[$0] }
+        let link = known.flatMap { known in server?.environmentId.map { ThreadLink(environmentId: $0, threadId: known.id).url } }
+        return .init(name: known?.title ?? title.flatMap { $0.isEmpty ? nil : $0 } ?? "Agent", link: link)
+      case .t3Code, nil: return nil
+      }
     }
 
     /// Goes to where a person wants to start reading.
@@ -613,7 +630,7 @@ struct TranscriptView: NSViewRepresentable {
     func toggle(_ id: String) {
       if opened.remove(id) == nil {
         opened.insert(id)
-        if !id.hasPrefix("work:") { Task { await thread.loadOutput(of: id) } }
+        if !id.hasPrefix("work:"), !blocks.contains(where: { $0.id == id }) { Task { await thread.loadOutput(of: id) } }
       }
       followsEnd = false
       refresh()

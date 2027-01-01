@@ -33,6 +33,12 @@ struct Piece: Equatable {
   var width: Double?
   /// The size of the text, before Make Text Bigger and Smaller 14.
   var size = 14.0
+  /// Who sent a folded message, and the link to their thread.
+  var sender: Sender?
+  struct Sender: Equatable {
+    var name: String
+    var link: URL?
+  }
   /// How tall an inline view is.
   var height: Double?
 
@@ -40,7 +46,7 @@ struct Piece: Equatable {
   var weight: Int {
     switch content {
     case .answer(let text, _): text.utf8.count + 50
-    case .block(.user(let entry)): entry.content.text.utf8.count + 200
+    case .block(.user(let entry)): entry.isFolded && opened.isEmpty ? 200 : entry.content.text.utf8.count + 200
     case .block(.work(_, let entries, _, let isRunning)): opened.isEmpty && !isRunning ? 100 : entries.count * 100
     case .block(.plan(let entry)): entry.content.text.utf8.count + 200
     case .block(.changes(_, let files, _)): min(files.count, 13) * 60 + 60
@@ -72,7 +78,8 @@ struct BlockRenderer {
     let out: NSMutableAttributedString
     switch block {
     case .user(let entry): 
-      out = user(entry, width: piece.width ?? 720, pictures: piece.pictures)
+      let sender = piece.sender.map { ($0, isOpen: piece.opened[entry.id] != nil) }
+      out = user(entry, width: piece.width ?? 720, pictures: piece.pictures, sender: sender)
       if let footer = piece.footer { out.append(self.footer(footer, alignment: .right)) }
     case .work(let id, let entries, let duration, let isRunning): out = work(id, entries, duration, isRunning, piece.opened)
     case .answer(let entry): out = Markdown(size: size).render(entry.content.text)
@@ -177,24 +184,76 @@ struct BlockRenderer {
     return NSMutableAttributedString(attributedString: NSAttributedString(attachment: attachment))
   }
 
-  private func user(_ entry: Entry, width: Double, pictures: [String: NSImage]) -> NSMutableAttributedString {
+  /// The line a message from another agent or a schedule is folded into.
+  private func folded(_ entry: Entry, _ sender: Piece.Sender, isOpen: Bool, widest: Double) -> NSMutableAttributedString {
+    let font = NSFont.systemFont(ofSize: small)
+    func cut(_ text: String, to width: Double) -> String {
+      func fits(_ text: String) -> Bool { (text as NSString).size(withAttributes: [.font: font]).width <= width }
+      if fits(text) { return text }
+      var (low, high) = (0, text.count)
+      while low < high {
+        let middle = (low + high + 1) / 2
+        if fits(text.prefix(middle) + "…") { low = middle } else { high = middle - 1 }
+      }
+      return text.prefix(low).trimmingCharacters(in: .whitespaces) + "…"
+    }
+    let name = cut(sender.name, to: widest / 2)
+    let room = widest - 68 - (name as NSString).size(withAttributes: [.font: font]).width
+    let first = entry.content.text.split(whereSeparator: \.isNewline).first { !$0.allSatisfy(\.isWhitespace) }.map(String.init) ?? ""
+    let plain = MessageText.render(String(first.prefix(400)), [:]).string.trimmingCharacters(in: .whitespaces)
+    let toggle = TranscriptAction(.toggle, entry.id).url
+    let out = NSMutableAttributedString(attributedString: Self.symbol(entry.sender == .schedule ? "calendar.badge.clock" : "bubble.left.and.bubble.right", color: .secondaryLabelColor))
+    out.append(NSAttributedString(string: "  "))
+    out.addAttribute(.link, value: sender.link ?? toggle, range: NSRange(location: 0, length: out.length))
+    var named: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.secondaryLabelColor, .link: sender.link ?? toggle]
+    if sender.link != nil { named[.toolTip] = "Open \(sender.name)" }
+    out.append(NSAttributedString(string: name, attributes: named))
+    out.append(NSAttributedString(string: "  " + cut(plain, to: max(room, 40)) + "  ", attributes: [.foregroundColor: NSColor.labelColor, .link: toggle]))
+    let chevron = NSMutableAttributedString(attributedString: Self.symbol(isOpen ? "chevron.up" : "chevron.down", color: .secondaryLabelColor, size: 10))
+    chevron.addAttributes([.link: toggle, .toolTip: isOpen ? "Fold the message" : "Show the whole message"], range: NSRange(location: 0, length: chevron.length))
+    out.append(chevron)
+    out.addAttribute(.font, value: font, range: NSRange(location: 0, length: out.length))
+    return out
+  }
+
+  private func user(
+    _ entry: Entry, width: Double, pictures: [String: NSImage], sender: (Piece.Sender, isOpen: Bool)? = nil
+  ) -> NSMutableAttributedString {
     guard case .user(let text, let attachments) = entry.content else { return .init() }
+    if let (sender, isOpen) = sender, !isOpen {
+      return bubble(folded(entry, sender, isOpen: false, widest: width * 0.82 - 28), width: width, style: .init())
+    }
     let font = NSFont.systemFont(ofSize: size)
     let seen = attachments.compactMap { attachment in pictures["attachment:\(attachment.id)"].map { (attachment, $0) } }
     let unseen = attachments.filter { attachment in !seen.contains { $0.0.id == attachment.id } }
     let out = attached(seen)
     let shown = ([text] + unseen.map { "📎 \($0.name)" }).filter { !$0.isEmpty }.joined(separator: "\n")
-    guard !shown.isEmpty else { return out }
+    guard !shown.isEmpty || sender != nil else { return out }
     let style = NSMutableParagraphStyle()
     style.lineSpacing = 4
     let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style]
-    let padding = 14.0
-    let widest = width * 0.82 - 2 * padding
     let message = MessageText.render(shown, attributes)
     for file in unseen where file.isPlayable {
       let range = (message.string as NSString).range(of: "📎 \(file.name)", options: .backwards)
       if range.location != NSNotFound { message.addAttributes([.link: TranscriptAction(.play, file.id).url, .foregroundColor: NSColor.linkColor], range: range) }
     }
+    if let (sender, _) = sender {
+      message.insert(NSAttributedString(string: "\n", attributes: attributes), at: 0)
+      message.insert(folded(entry, sender, isOpen: true, widest: width * 0.82 - 28), at: 0)
+    }
+    let whole = bubble(message, width: width, style: style)
+    if sender != nil, let spaced = style.mutableCopy() as? NSMutableParagraphStyle {
+      spaced.paragraphSpacing = 6
+      whole.addAttribute(.paragraphStyle, value: spaced, range: (whole.string as NSString).paragraphRange(for: NSRange(location: 0, length: 0)))
+    }
+    out.append(whole)
+    return out
+  }
+
+  /// A message in its bubble, to the right.
+  private func bubble(_ message: NSMutableAttributedString, width: Double, style: NSMutableParagraphStyle) -> NSMutableAttributedString {
+    let padding = 14.0
+    let widest = width * 0.82 - 2 * padding
     let measured = message.boundingRect(with: NSSize(width: widest, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin)
     // Text views break lines a hair earlier than measuring does.
     let bubble = min(ceil(measured.width) + 4, widest) + 2 * padding
@@ -203,10 +262,9 @@ struct BlockRenderer {
         fill: .tertiarySystemFill, radius: 16, padding: NSSize(width: padding, height: 10),
         margin: .init(top: 0, left: width - bubble, bottom: 4, right: 0))
     ]
-    message.append(NSAttributedString(string: "\n", attributes: attributes))
+    message.append(NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: size)]))
     message.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: message.length))
-    out.append(message)
-    return out
+    return message
   }
 
   private func plan(_ entry: Entry) -> NSMutableAttributedString {

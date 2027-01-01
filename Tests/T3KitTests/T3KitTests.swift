@@ -638,6 +638,30 @@ func thread(_ name: String) throws -> ThreadDetail {
   }
 }
 
+@Suite struct SenderTests {
+  func message(_ more: [String: JSON]) throws -> Entry {
+    try #require(Entry(.object(["id": "m", "type": "user_message", "text": "Hi", "createdBy": "user", "creationSource": "web"].merging(more) { $1 })))
+  }
+
+  @Test func tellsWhoSentAMessage() throws {
+    #expect(try message([:]).sender == nil)
+    let agent = try message(["createdBy": "agent", "creationSource": "mcp", "senderThreadId": "t"])
+    #expect(agent.sender == .agent(threadId: "t", environmentId: nil, title: nil) && agent.isFolded)
+    let linked = try message(["createdBy": "agent", "linkedSender": ["environmentId": "e", "threadId": "u", "title": "There"]])
+    #expect(linked.sender == .agent(threadId: "u", environmentId: "e", title: "There"))
+    #expect(try message(["scheduledTaskId": "s"]).sender == .schedule)
+    let server = try message(["createdBy": "agent", "creationSource": "server"])
+    #expect(server.sender == .t3Code && !server.isFolded)
+  }
+
+  @Test func takesTheOldMarkOfAScheduleOutOfTheText() throws {
+    let old = try message(["createdBy": "agent", "text": "[Triggered by schedule task: Nightly]\n\nLook at it."])
+    #expect(old.sender == .schedule && old.content == .user("Look at it.", attachments: []))
+    // A person can write the same.
+    #expect(try message(["text": "[Triggered by schedule task: Nightly]\n\nLook at it."]).sender == nil)
+  }
+}
+
 @Suite struct BackgroundWorkTests {
   func thread(_ tasks: [JSON], _ id: String = "t", _ more: [String: JSON] = [:]) throws -> ThreadSummary {
     let json: [String: JSON] = ["id": .string(id), "projectId": "p", "latestRunId": "r", "status": "completed", "pendingBackgroundTasks": .array(tasks)]

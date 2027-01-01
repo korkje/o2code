@@ -48,7 +48,30 @@ public struct Entry: Identifiable, Equatable, Sendable {
     case unknown(String)
   }
 
+  /// Who sent a message that the person did not write.
+  public enum Sender: Equatable, Sendable {
+    /// Another agent. Its thread is known unless it came in some other way, and has an environment when it is on another machine.
+    case agent(threadId: String?, environmentId: String?, title: String?)
+    case schedule
+    case t3Code
+
+    init?(_ json: JSON) {
+      if json["context"]?["guest"]?.isNull == false { return nil }
+      if json["scheduledTaskId"]?.string != nil { self = .schedule; return }
+      guard json["createdBy"]?.string == "agent" else { return nil }
+      if json["creationSource"]?.string == "server" { self = .t3Code; return }
+      let linked = json["linkedSender"]
+      self = .agent(
+        threadId: linked?["threadId"]?.string ?? json["senderThreadId"]?.string, environmentId: linked?["environmentId"]?.string,
+        title: linked?["title"]?.string)
+    }
+  }
+
   public let id: String
+  /// Nil for what the person wrote.
+  public var sender: Sender?
+  /// Shown as one line until it is opened, so what the person wrote is easy to find.
+  public var isFolded: Bool { sender != nil && sender != .t3Code }
   /// The thread it was made in. A fork shows entries of the thread it came from.
   public var threadId: String?
   public var runId: String?
@@ -95,7 +118,11 @@ public struct Entry: Identifiable, Equatable, Sendable {
     let text = json["text"]?.string ?? ""
     switch type {
     case "user_message":
-      content = .user(text, attachments: (json["attachments"]?.array ?? []).map {
+      sender = Sender(json)
+      // Older versions of T3 Code put this in the text.
+      let words = sender == nil ? text : text.replacing(/^\[Triggered by schedule task: [^\r\n]+\]\r?\n\r?\n/, with: "")
+      if words != text { sender = .schedule }
+      content = .user(words, attachments: (json["attachments"]?.array ?? []).map {
         Attachment(
           id: $0["id"]?.string ?? "", name: $0["name"]?.string ?? "Attachment", mimeType: $0["mimeType"]?.string ?? "",
           isImage: $0["type"]?.string == "image")

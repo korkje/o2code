@@ -184,17 +184,28 @@ final class PromptTextView: NSTextView {
     undoManager?.registerUndo(withTarget: self) { $0.addChip(context, at: offset) }
   }
 
+  /// Where Paste takes from. A test has its own.
+  var board = NSPasteboard.general
+
   override func paste(_ sender: Any?) {
-    if !attach(.general) { super.paste(sender) }
+    if !attach(board) { super.paste(sender) }
   }
 
+  /// A field for plain text offers Paste only for text, and ⌘V does nothing while the menu item is off.
+  override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+    if item.action == #selector(paste(_:)), isEditable, canAttach(board) { return true }
+    return super.validateUserInterfaceItem(item)
+  }
+
+  func canAttach(_ board: NSPasteboard) -> Bool { board.availableType(from: [.fileURL, .png, .tiff]) != nil }
+
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    if sender.draggingPasteboard.availableType(from: [.fileURL, .png, .tiff]) != nil { return .copy }
+    if canAttach(sender.draggingPasteboard) { return .copy }
     return super.draggingEntered(sender)
   }
 
   override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-    if sender.draggingPasteboard.availableType(from: [.fileURL, .png, .tiff]) != nil { return .copy }
+    if canAttach(sender.draggingPasteboard) { return .copy }
     return super.draggingUpdated(sender)
   }
 

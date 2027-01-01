@@ -383,7 +383,7 @@ extension AppModel {
     let active = active(model)
     guard active != nil || model.draft.isEmpty && model.contexts.isEmpty && older else { return false }
     let entries = Recall.entries(thread.detail.entries.compactMap { entry in
-      guard case .user(let text, _) = entry.content, !text.hasPrefix("[Triggered by schedule task:") else { return nil }
+      guard case .user(let text, _) = entry.content, entry.sender == nil else { return nil }
       return text
     })
     var index = active.map { entries.count - 1 - $0.back }
