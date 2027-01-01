@@ -3,12 +3,19 @@ import Observation
 import T3Kit
 
 /// A thread or project on one of the connected servers.
-package struct Ref: Hashable {
+nonisolated package struct Ref: Hashable, Sendable {
   package var server: Server.ID
   package var id: String
   package init(server: Server.ID, id: String) {
     self.server = server
     self.id = id
+  }
+
+  /// As text for the settings of the app, and back.
+  var saved: String { server + "\n" + id }
+  init?(saved: String) {
+    guard let split = saved.firstIndex(of: "\n") else { return nil }
+    self.init(server: String(saved[..<split]), id: String(saved[saved.index(after: split)...]))
   }
 }
 
@@ -69,6 +76,11 @@ extension Project {
   /// Images found in projects without a chosen icon, by project.
   package private(set) var images: [String: NSImage] = [:]
 
+  /// Terminals in which something runs, by thread.
+  package private(set) var runningTerminals: [String: Set<String>] = [:]
+  /// What its machine is short of.
+  package private(set) var pressure: HostPressure?
+
   @ObservationIgnored package var onConnection: (Server) -> Void = { _ in }
   @ObservationIgnored package var onShell: (Server) -> Void = { _ in }
   @ObservationIgnored package var onIdentity: (Server) -> Void = { _ in }
@@ -97,6 +109,7 @@ extension Project {
         self.connection = connection
         self.onConnection(self)
         let config = Task { try? await self.followConfig(connection) }
+        let terminals = Task { try? await self.followTerminals(connection) }
         do {
           // The shell of a lost connection stays on screen; its successor starts from a new snapshot.
           var shell = Shell(serverId: self.id)
@@ -114,6 +127,7 @@ extension Project {
           if !Task.isCancelled { self.status = .offline(error.localizedDescription) }
         }
         config.cancel()
+        terminals.cancel()
         connection.close()
         if Task.isCancelled { return }
         try? await Task.sleep(for: .seconds(delay))
@@ -130,7 +144,7 @@ extension Project {
   }
 
   private func followConfig(_ connection: Connection) async throws {
-    try await connection.stream("subscribeServerConfig", [:]) { events in
+    try await connection.stream("subscribeServerConfig", ["hostPressure": true]) { events in
       for event in events {
         if let config = event["config"] {
           agents = Agent.list(config["providers"])
@@ -144,6 +158,7 @@ extension Project {
           settings = config["settings"] ?? [:]
           hasSettings = config["settings"] != nil
           keyRules = KeyRules(config["keybindings"])
+          pressure = config["hostPressure"].flatMap(HostPressure.init)
           onIdentity(self)
           continue
         }
@@ -151,9 +166,37 @@ extension Project {
         if let providers = payload["providers"] { (agents, self.providers) = (Agent.list(providers), providers.array ?? []) }
         if let rules = payload["keybindings"] { keyRules = KeyRules(rules) }
         if let settings = payload["settings"] { self.settings = settings }
+        if event["type"]?.string == "hostPressureUpdated" { pressure = HostPressure(payload) }
         if event["type"]?.string == "settingsPatched" { settings = settings.patched(set: payload["set"], reset: payload["reset"]) }
       }
     }
+  }
+
+  private func followTerminals(_ connection: Connection) async throws {
+    try await connection.stream("subscribeTerminalMetadata", [:]) { events in
+      var running = runningTerminals
+      func note(_ terminal: JSON, isRunning: Bool) {
+        guard let thread = terminal["threadId"]?.string, let id = terminal["terminalId"]?.string else { return }
+        if isRunning { running[thread, default: []].insert(id) } else { running[thread]?.remove(id) }
+        if running[thread]?.isEmpty == true { running[thread] = nil }
+      }
+      for event in events {
+        switch event["type"]?.string {
+        case "snapshot":
+          running = [:]
+          for terminal in event["terminals"]?.array ?? [] { note(terminal, isRunning: terminal["hasRunningSubprocess"] == true) }
+        case "upsert": if let terminal = event["terminal"] { note(terminal, isRunning: terminal["hasRunningSubprocess"] == true) }
+        case "remove": note(event, isRunning: false)
+        default: break
+        }
+      }
+      if running != runningTerminals { runningTerminals = running }
+    }
+  }
+
+  /// A tool server that an agent should have did not start.
+  package var hasFailedTools: Bool {
+    status == .online && providers.contains { $0["enabled"]?.bool != false && $0["mcpStartupFailures"]?.array?.isEmpty == false }
   }
 
   /// Asks for each project's image once per connection, and again when another file is chosen.

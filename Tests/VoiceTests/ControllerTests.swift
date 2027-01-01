@@ -144,9 +144,10 @@ import Testing
     await away.start()
     away.mac.hear(.words("for the new thread"))
     await until { away.model.draft == "for the new thread" }
+    let place = away.model.destination
     away.model.destination = .settings
     await until { away.dictation.phase == .idle }
-    away.model.destination = .newThread(nil)
+    away.model.destination = place
     #expect(away.model.draft == "for the new thread")
   }
 

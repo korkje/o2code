@@ -64,7 +64,7 @@ extension ComposerFeature {
     }
     app.commands.append(AppCommand("chat.newWithoutProject", "New Thread Without Project", shortcut: .init("n", [.command, .option])) { model in
       guard let server = model.server ?? model.servers.first else { return }
-      model.newThread()
+      if !model.composingNew { model.newThread() }
       Draft.current(model).chooseMachine(server, scratch: true, model: model)
     })
   }

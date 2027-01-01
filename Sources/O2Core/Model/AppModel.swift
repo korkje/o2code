@@ -14,7 +14,9 @@ import T3Kit
   package var destination: Destination? {
     didSet {
       guard destination != oldValue else { return }
-      if !isTravelling, let oldValue {
+      if let oldValue { noteUnsent(at: oldValue) }
+      asksToMoveDraft = false
+      if !isTravelling, let oldValue, !isSameDraft(oldValue, destination) {
         past = past.suffix(49) + [oldValue]
         future = []
       }
@@ -23,14 +25,7 @@ import T3Kit
         panelSets[destination] = tabs
         panelSets[oldValue] = nil
       }
-      if case .newThread(let project) = destination {
-        // What was picked for an earlier thread says nothing about this one.
-        if case .newThread = oldValue {} else {
-          if draft.isEmpty, contexts.isEmpty { setup = Setup() }
-          setup.group = nil
-        }
-        if let project { Task { await readProjectFile(project) } }
-      }
+      if case .newThread(let project?, _) = destination { Task { await readProjectFile(project) } }
       destinationChanged()
     }
   }
@@ -73,10 +68,29 @@ import T3Kit
   package var settingsPane: String? = AppModel.saved("settingsPane", else: nil) { didSet { if let settingsPane { save(settingsPane, "settingsPane") } } }
   /// The setting a search asked for, until its pane has brought it into view.
   package var foundSetting: String?
-  package var search = ""
-  /// Show the threads of one server or one project only.
-  package var serverFilter: Server.ID?
-  package var projectFilter: Ref?
+  package var search = "" { didSet { if search != oldValue { foundIndex = nil } } }
+  package let threadSearch = ThreadSearch()
+  /// The keyboard is in the search field of the sidebar.
+  package var isSearchFocused = false
+  /// The search result that Return opens.
+  package var foundIndex: Int?
+  /// Words to look for in the thread that is opening.
+  package var wordsToFind: [Ref: String] = [:]
+  /// Show the threads of one server or of some projects only.
+  package var serverFilter: Server.ID? = AppModel.saved("serverFilter", else: nil) {
+    didSet {
+      if !Self.isStudio { UserDefaults.standard.set(serverFilter, forKey: "serverFilter") }
+      settledLimit = 10
+    }
+  }
+  package private(set) var projectFilters = Set(AppModel.saved("projectFilters", else: [String]()).compactMap(Ref.init(saved:))) {
+    didSet {
+      save(projectFilters.map(\.saved).sorted(), "projectFilters")
+      settledLimit = 10
+    }
+  }
+  /// The keys that go with ⌘1 to ⌘9 stand beside the threads, while ⌘ is held.
+  package var showsNumbers = false
   /// The shelves at the bottom of the sidebar that are unfolded. T3 starts with all of them folded too.
   package private(set) var openShelves = Set((UserDefaults.standard.stringArray(forKey: "openShelves") ?? []).compactMap(ThreadSummary.Shelf.init))
   package var settledLimit = 10
@@ -172,7 +186,7 @@ import T3Kit
     recentThreads.removeAll { $0.id.server == server.id }
     if self.server == nil, destination != .settings { destination = nil }
     if serverFilter == server.id { serverFilter = nil }
-    if projectFilter?.server == server.id { projectFilter = nil }
+    projectFilters = projectFilters.filter { $0.server != server.id }
     do { try save() } catch { problem = error.localizedDescription }
   }
 
@@ -190,7 +204,7 @@ import T3Kit
   package var server: Server? {
     switch destination {
     case .thread(let ref): server(ref.server)
-    case .newThread(let ref): server(ref?.server)
+    case .newThread(let ref, _): server(ref?.server)
     default: nil
     }
   }
@@ -212,6 +226,11 @@ import T3Kit
     recentThreads = [model] + recentThreads.filter { $0.id != id }.prefix(7)
     openThread = model
     if let connection = server?.connection { model.attach(connection) }
+    // A thread that is opened from elsewhere is in the list too.
+    if let thread = selectedThread, !thread.isChild, !shows(thread) {
+      if let serverFilter, serverFilter != thread.serverId { self.serverFilter = nil }
+      if !projectFilters.isEmpty { projectFilters.formUnion(clones(of: thread.projectRef)) }
+    }
     visitOpenThread()
   }
 
@@ -234,6 +253,7 @@ import T3Kit
     // Threads that are gone since are passed over.
     while let next = self[keyPath: from].popLast() {
       if case .thread(let ref) = next, server(ref.server)?.shell.threads[ref.id] == nil { continue }
+      if case .newThread = next, !hasContent(key(next)) { continue }
       if let destination { self[keyPath: to].append(destination) }
       isTravelling = true
       destination = next
@@ -257,17 +277,37 @@ import T3Kit
   /// As in T3: the project the list is narrowed to, the only one there is, or else the person is asked.
   /// With `here` it is the project of what is open.
   package func askForNewThread(here: Bool = false) {
-    if here { newThread() } else if let project = projectFilter ?? (projects.count == 1 ? projects[0].ref : nil) { newThread(in: project) } else { asksForProject = true }
+    if here { newThread() } else if let project = projectFilter ?? (projects.count == 1 ? projects[0].ref : nil) { newThread(in: project) } else {
+      asksToMoveDraft = false
+      asksForProject = true
+    }
   }
   /// The palette lists the projects to start a thread in.
   package var asksForProject = false
+  /// The project is for the new thread that is open, which takes what is written along.
+  private var asksToMoveDraft = false
+  package func askToMoveDraft() { (asksToMoveDraft, asksForProject) = (true, true) }
+
+  /// The answer to `asksForProject`.
+  package func chose(_ project: Ref) { if asksToMoveDraft { moveDraft(to: project) } else { newThread(in: project) } }
+
+  /// The new thread that is open starts in another project.
+  package func moveDraft(to project: Ref?) {
+    if case .newThread(_, let draft) = destination { destination = .newThread(project, draft: draft) } else { destination = .newThread(project) }
+  }
   /// The person is choosing a folder to add as a project.
   package var isAddingProject = false
 
   package func newThread() { newThread(in: selectedThread?.projectRef ?? projectFilter ?? projects.first?.ref) }
 
   package func newThread(in project: Ref?, group: ThreadGroup? = nil) {
-    destination = .newThread(project)
+    // An empty one that is open serves again. One with something written in it waits in the list.
+    if case .newThread(let earlier, let draft) = destination, !hasContent(key(destination)) {
+      if earlier != project { setups[draft] = nil }
+      destination = .newThread(project, draft: draft)
+    } else {
+      destination = .newThread(project)
+    }
     setup.group = group
   }
 
@@ -332,7 +372,7 @@ import T3Kit
   package var folder: String? {
     switch destination {
     case .thread: selectedThread.flatMap { $0.worktree ?? project($0.projectRef)?.path }
-    case .newThread(let project): self.project(project)?.path
+    case .newThread(let project, _): self.project(project)?.path
     default: nil
     }
   }
@@ -412,16 +452,58 @@ import T3Kit
   }
 
   private func shelvesOnServer(now: Date) -> ThreadShelves {
-    let threads = withoutMovedCopies(
-      servers.filter { serverFilter == nil || $0.id == serverFilter }.flatMap(\.listed)
-        .filter { projectFilter == nil || $0.projectRef == projectFilter })
-    let separates = Choices.shared.showsWorkingSection
-    guard !search.isEmpty else { return ThreadShelves(threads, now: now, separatesWorking: separates) }
-    return ThreadShelves(
-      threads.filter {
-        $0.title.localizedStandardContains(search) || ($0.branch ?? "").localizedStandardContains(search)
-          || (project($0.projectRef)?.title ?? "").localizedStandardContains(search)
-      }, now: now, separatesWorking: separates)
+    ThreadShelves(withoutMovedCopies(servers.flatMap(\.listed).filter(shows)), now: now, separatesWorking: Choices.shared.showsWorkingSection)
+  }
+
+  // MARK: Filter and search
+
+  package func shows(_ thread: ThreadSummary) -> Bool {
+    (serverFilter == nil || serverFilter == thread.serverId) && (projectFilters.isEmpty || projectFilters.contains(thread.projectRef))
+  }
+
+  /// The one project the list is narrowed to.
+  package var projectFilter: Ref? { filteredProjects.count == 1 ? filteredProjects[0].first?.ref : nil }
+
+  package var filteredProjects: [[Project]] { projectFilters.isEmpty ? [] : projectFamilies.filter { $0.contains { projectFilters.contains($0.ref) } } }
+
+  /// Clones of one repository on several machines count as one project.
+  package var projectFamilies: [[Project]] {
+    var families: [[Project]] = []
+    var places: [String: Int] = [:]
+    for project in projects where serverFilter == nil || project.serverId == serverFilter {
+      if let place = project.repository.flatMap({ places[$0] }), !families[place].contains(where: { $0.serverId == project.serverId }) {
+        families[place].append(project)
+      } else {
+        if let repository = project.repository { places[repository] = families.count }
+        families.append([project])
+      }
+    }
+    return families
+  }
+
+  private func clones(of project: Ref) -> [Ref] { projectFamilies.first { $0.contains { $0.ref == project } }?.map(\.ref) ?? [project] }
+
+  /// Narrows the list to a project, or to one more or one less of them. Without one it shows all.
+  package func filter(by family: [Project], adding: Bool = false) {
+    let refs = Set(family.map(\.ref))
+    if !adding || refs.isEmpty { projectFilters = refs } else if projectFilters.isDisjoint(with: refs) { projectFilters.formUnion(refs) } else { projectFilters.subtract(refs) }
+  }
+
+  package func showAllThreads() { (serverFilter, projectFilters) = (nil, []) }
+
+  /// What the search finds, best first.
+  package var found: [ThreadResult] {
+    guard !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+    let shelves = shelvesOnServer(now: .now)
+    let threads = [shelves.pinned, shelves.active, shelves.working, shelves.snoozed, shelves.settled].flatMap(\.self)
+    return ThreadResult.list(search, in: threads, hits: threadSearch.hits) { self.project($0.projectRef)?.title }
+  }
+
+  /// Opens a result, at the words that were searched for when they are in a message.
+  package func open(_ result: ThreadResult) {
+    threadSearch.remember(search)
+    wordsToFind = result.snippet == nil ? [:] : [result.thread.ref: search]
+    destination = .thread(result.thread.ref)
   }
 
   /// A thread that moved to another machine is listed once, where it continues. The copy it left
@@ -437,17 +519,35 @@ import T3Kit
     }
   }
 
+  /// What the sidebar lists that can be opened, in its order: unsent drafts, then threads.
+  package var visiblePlaces: [Destination] {
+    (search.isEmpty ? listedDrafts.map(\.place) : []) + visibleOrder.map { .thread($0.ref) }
+  }
+
+  /// New threads that were begun and wait above the others.
+  package var listedDrafts: [UnsentDraft] {
+    unsent.filter { draft in
+      guard draft.isNewThread else { return false }
+      guard let project = draft.projectRef else { return serverFilter == nil && projectFilters.isEmpty }
+      return server(project.server) != nil && (serverFilter == nil || serverFilter == project.server) && (projectFilters.isEmpty || projectFilters.contains(project))
+    }
+  }
+
   /// The threads in the order the sidebar shows them.
   package var visibleOrder: [ThreadSummary] {
+    if !search.isEmpty { return found.map(\.thread) }
     let shelves = shelves(now: .now)
     let active = Choices.shared.groupsByProject ? folders(shelves).flatMap(rows) : ordered(.active, in: shelves)
     return ordered(.pinned, in: shelves) + active + [.working, .snoozed, .settled].flatMap { rows(of: $0, in: shelves) }
   }
 
+  /// Each project has a folder in the list.
+  package var groupsFolders: Bool { Choices.shared.groupsByProject && !projects.isEmpty }
+
   // MARK: Project folders
 
   package func folders(_ shelves: ThreadShelves) -> [ProjectFolder] {
-    ProjectFolder.sort(shelves.active, projects: projects, kept: search.isEmpty ? projectFilter : nil)
+    ProjectFolder.sort(shelves.active, projects: projects, kept: projectFilter)
   }
 
   package func isOpen(_ folder: ProjectFolder) -> Bool { !closedFolders.contains(folder.id) || !search.isEmpty }
@@ -494,7 +594,8 @@ import T3Kit
 
   /// Moves a dragged thread, and shows it in its new place while the servers catch up.
   package func drop(_ ref: Ref, on shelf: ThreadSummary.Shelf, at index: Int) {
-    guard move == nil, let thread = server(ref.server)?.listed.first(where: { $0.id == ref.id }) else { return }
+    // A busy thread has no place of its own, so dragging it only serves to drop it on a message.
+    guard move == nil, let thread = server(ref.server)?.listed.first(where: { $0.id == ref.id }), thread.shelf(at: .now) != .working else { return }
     if thread.group != nil {
       // Out of its group first. It then has a place of its own, to be dragged from again.
       switch shelf {
@@ -577,22 +678,27 @@ import T3Kit
   }
 
   package func step(_ offset: Int) {
-    let order = visibleOrder
+    let order = visiblePlaces
     guard !order.isEmpty else { return }
-    let current = order.firstIndex { $0.ref == selectedThread?.ref }
+    let current = order.firstIndex { $0 == destination }
     let next = current.map { ($0 + offset + order.count) % order.count } ?? 0
-    destination = .thread(order[next].ref)
+    destination = order[next]
   }
 
   // MARK: Drafts and settings of what is open
 
   /// Drafts belong to a thread, or to the project a new thread is for.
-  private var draftKey: String {
-    switch destination {
+  package var draftKey: String { key(destination) }
+  private func key(_ place: Destination?) -> String {
+    switch place {
     case .thread(let ref): key(ref)
-    case .newThread: "new"
+    case .newThread(_, let draft): "new \(draft)"
     default: ""
     }
+  }
+
+  private func isSameDraft(_ one: Destination?, _ other: Destination?) -> Bool {
+    if case .newThread(_, let first) = one, case .newThread(_, let second) = other { first == second } else { false }
   }
 
   package struct Draft {
@@ -602,7 +708,7 @@ import T3Kit
   }
 
   // Side chats have a message of their own while another thread is open.
-  private func key(_ ref: Ref) -> String { "\(ref.server) \(ref.id)" }
+  private func key(_ ref: Ref) -> String { "thread \(ref.server) \(ref.id)" }
   package func sideDraft(_ ref: Ref) -> Draft { drafts[key(ref)] ?? Draft() }
   package func setSideDraft(_ ref: Ref, _ change: (inout Draft) -> Void) { change(&drafts[key(ref), default: Draft()]) }
 
@@ -631,6 +737,72 @@ import T3Kit
     contexts.append(context)
   }
 
+  // MARK: Unsent
+
+  /// Messages that were begun and left, newest first. The one that is open changes only when it is
+  /// left, so that its row stays as it is while one writes.
+  package private(set) var unsent = UnsentDraft.read(AppModel.saved("unsentDrafts", else: Data()))
+  /// How many files the message box has with each draft it has shown.
+  @ObservationIgnored private var filesInDrafts: [String: Int] = [:]
+
+  /// The message box tells that what it holds has changed.
+  package func keepDraft(files: Int) {
+    guard destination?.isPage == false else { return }
+    filesInDrafts[draftKey] = files
+    saveUnsent(with: unsent(at: destination))
+  }
+
+  private func hasContent(_ key: String) -> Bool { drafts[key]?.isEmpty == false || filesInDrafts[key, default: 0] > 0 }
+
+  private func unsent(at place: Destination?) -> UnsentDraft? {
+    guard let place, hasContent(key(place)) else { return nil }
+    let draft = drafts[key(place)] ?? Draft()
+    return UnsentDraft(
+      at: place, id: key(place), text: draft.text, attachments: draft.contexts.count + filesInDrafts[key(place), default: 0],
+      createdAt: unsent.first { $0.id == key(place) }?.createdAt ?? .now)
+  }
+
+  private func noteUnsent(at place: Destination) {
+    // Only the message box knows what was kept from an earlier launch, and it may not have been there.
+    guard filesInDrafts[key(place)] != nil else { return }
+    var rest = unsent.filter { $0.id != key(place) }
+    if let draft = unsent(at: place) { rest.append(draft) }
+    rest.sort { $0.createdAt > $1.createdAt }
+    if rest != unsent { unsent = rest }
+    saveUnsent()
+  }
+
+  private func saveUnsent(with open: UnsentDraft? = nil) {
+    let all = open.map { open in unsent.filter { $0.id != open.id } + [open] } ?? unsent.filter { $0.id != draftKey }
+    save(UnsentDraft.data(all), "unsentDrafts")
+  }
+
+  /// The draft was sent.
+  package func forgetDraft(_ key: String) {
+    (drafts[key], filesInDrafts[key]) = (nil, nil)
+    unsent.removeAll { $0.id == key }
+    saveUnsent()
+  }
+
+  package func hasUnsent(_ thread: Ref) -> Bool { unsent.contains { $0.id == key(thread) } }
+
+  package func open(_ draft: UnsentDraft) { destination = draft.place }
+
+  package func discard(_ draft: UnsentDraft) {
+    // The box goes on with an empty one.
+    if draftKey == draft.id, case .newThread(let project, _) = draft.place { destination = .newThread(project) }
+    let (kept, files) = (drafts[draft.id], filesInDrafts[draft.id])
+    let box = Extensions.app.discardDraft?(draft.id, self)
+    forgetDraft(draft.id)
+    offerUndo("Discard Draft", "Discarded", putBack: { [weak self] in
+      guard let self else { return }
+      (drafts[draft.id], filesInDrafts[draft.id]) = (kept, files)
+      box?.putBack()
+      unsent = (unsent.filter { $0.id != draft.id } + [draft]).sorted { $0.createdAt > $1.createdAt }
+      saveUnsent()
+    }, over: { box?.over() })
+  }
+
   /// How the next thread starts. An open thread keeps these on the server instead. What nobody
   /// picked follows the settings.
   package struct Setup {
@@ -640,8 +812,12 @@ import T3Kit
     package var inNewWorktree: Bool?
     package var group: ThreadGroup?
   }
-  private var setup = Setup()
-  private var startingProject: Ref? { if case .newThread(let project) = destination { project } else { nil } }
+  private var setups: [String: Setup] = [:]
+  private var setup: Setup {
+    get { if case .newThread(_, let draft) = destination { setups[draft] ?? Setup() } else { Setup() } }
+    set { if case .newThread(_, let draft) = destination { setups[draft] = newValue } }
+  }
+  private var startingProject: Ref? { if case .newThread(let project, _) = destination { project } else { nil } }
 
   /// The group a new thread joins, as it is named now.
   package var startingGroup: ThreadGroup? {
@@ -665,7 +841,7 @@ import T3Kit
   package var choice: ModelChoice? {
     get {
       if let thread = selectedThread { return thread.model }
-      if case .newThread(let project?) = destination { return setup.model ?? server?.defaultModel(projectId: project.id) }
+      if case .newThread(let project?, _) = destination { return setup.model ?? server?.defaultModel(projectId: project.id) }
       return nil
     }
     set {
@@ -702,7 +878,7 @@ import T3Kit
 
   package var canSend: Bool {
     guard server?.status == .online, !isSending, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-    if case .newThread(let project) = destination { return project != nil && choice != nil }
+    if case .newThread(let project, _) = destination { return project != nil && choice != nil }
     return selectedThread.map { $0.departure?.closesComposer != true } ?? false
   }
 
@@ -713,16 +889,15 @@ import T3Kit
     isSending = true
     defer { isSending = false }
     var sent = false
-    if case .newThread(let project?) = destination, let choice {
+    if case .newThread(let project?, _) = destination, let choice {
       sent = await launch(
         in: project, text: text, model: choice, mode: mode, isPlanning: setup.isPlanning,
         inNewWorktree: inNewWorktree)
-      if sent { setup = Setup() }
     } else if let thread = selectedThread {
       if delivery != .queue { openThread?.awaitsOwnMessage = true }
       sent = await perform(.send(threadId: thread.id, text: text, delivery: delivery))
     }
-    if sent, drafts[key]?.text == text { drafts[key] = nil }
+    if sent, drafts[key]?.text == text { forgetDraft(key) }
   }
 
   package func stop() { if let id = openThread?.id.id { run(.stop(threadId: id)) } }

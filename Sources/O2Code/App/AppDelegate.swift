@@ -39,7 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     Notices.shared.start(model)
     AppUpdate.shared.start()
     model.start()
-    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model, router] event in Self.undoes(event, model) || router.handles(event) ? nil : event }
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model, router] event in Self.undoes(event, model) || Self.searches(event, model) || router.handles(event) ? nil : event }
+    NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [model] event in Self.showNumbers(event.modifierFlags, model); return event }
     NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { Self.leaveField($0); return $0 }
     menu.followShortcuts()
 
@@ -61,6 +62,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     else { return }
     window.makeFirstResponder(nil)
   }
+
+  /// The arrow keys go through what the sidebar found while the keyboard stays in its search field.
+  static func searches(_ event: NSEvent, _ model: AppModel) -> Bool {
+    guard model.isSearchFocused, !model.search.isEmpty, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
+      (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == false else { return false }
+    let found = model.found
+    guard !found.isEmpty else { return false }
+    switch event.keyCode {
+    case 125: model.foundIndex = model.foundIndex.map { ($0 + 1) % found.count } ?? 0
+    case 126: model.foundIndex = ((model.foundIndex ?? 0) + found.count - 1) % found.count
+    case 36, 76: model.open(found[min(model.foundIndex ?? 0, found.count - 1)])
+    default: return false
+    }
+    return true
+  }
+
+  private static var numbering: Task<Void, Never>?
+  /// Holding ⌘ alone for a moment shows which number opens which thread. A quick shortcut never does.
+  static func showNumbers(_ flags: NSEvent.ModifierFlags, _ model: AppModel) {
+    numbering?.cancel()
+    guard flags.intersection([.command, .shift, .option, .control]) == .command else {
+      if model.showsNumbers { model.showsNumbers = false }
+      return
+    }
+    numbering = Task {
+      try? await Task.sleep(for: .milliseconds(300))
+      if !Task.isCancelled { model.showsNumbers = true }
+    }
+  }
+
+  func applicationDidResignActive(_ notification: Notification) { Self.showNumbers([], model) }
 
   /// ⌘Z takes back what just happened to a thread, until something is typed. After that it belongs to the text.
   static func undoes(_ event: NSEvent, _ model: AppModel) -> Bool {

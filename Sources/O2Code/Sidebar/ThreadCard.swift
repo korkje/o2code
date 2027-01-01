@@ -11,6 +11,9 @@ struct ThreadCard: View {
   let agent: Agent?
   let earlierAgents: [String]
   let machine: String?
+  let terminals: Int
+
+  static func terminals(_ count: Int) -> String { count == 1 ? "1 terminal process running" : "\(count) terminal processes running" }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -25,6 +28,8 @@ struct ThreadCard: View {
           line([model, agent?.name].compactMap(\.self).joined(separator: " · ")) { AgentMark(driver: agent?.driver ?? choice.agentId, name: "") }
         }
         if !earlierAgents.isEmpty { line("Handed off from " + earlierAgents.formatted()) { Image(systemName: "arrow.left.arrow.right") } }
+        if terminals > 0 { line(Self.terminals(terminals)) { Image(systemName: "terminal") } }
+        ForEach(thread.issues.prefix(4), id: \.url) { issue in line("\(issue.key) \(issue.title)") { Image(systemName: "smallcircle.filled.circle") } }
         line("Last message " + thread.lastMessageAt.formatted(.relative(presentation: .named))) { Image(systemName: "clock") }
         if thread.status == .failed || thread.status == .limited {
           line(thread.error ?? (thread.status == .limited ? "Usage limit reached" : "Something went wrong"), lines: 4) {

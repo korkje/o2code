@@ -180,6 +180,18 @@ public struct LinkedPullRequest: Hashable, Sendable {
   }
 }
 
+/// An issue that belongs to a thread.
+public struct LinkedIssue: Hashable, Sendable {
+  public let key: String
+  public let title: String
+  public let url: String
+
+  init?(_ json: JSON) {
+    guard let key = json["displayKey"]?.string, let url = json["url"]?.string else { return nil }
+    (self.key, title, self.url) = (key, json["title"]?.string ?? key, url)
+  }
+}
+
 /// What an agent left running when its turn ended.
 struct BackgroundWork {
   /// The agent goes on when it is done. Commands and monitors are as often a dev server or a watch on
@@ -263,6 +275,11 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   /// The server is writing a new title.
   public var isRetitling: Bool
   public private(set) var pullRequests: [LinkedPullRequest]
+  public private(set) var issues: [LinkedIssue]
+  public private(set) var runningSubagents: Int
+  /// The agent works on until it has reached a goal it was given.
+  public private(set) var hasGoal: Bool
+  private var visitedAt: Date?
   /// Taken off where groups are not shown.
   public var group: ThreadGroup?
   /// The agents that had the thread before, by id, the first one first.
@@ -292,6 +309,10 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
       forkedFromId = (json["forkedFrom"]?["type"]?.string == "run" ? json["forkedFrom"]?["threadId"]?.string : nil) ?? parentId
     }
     pullRequests = LinkedPullRequest.of(json)
+    issues = (json["issues"]?.array ?? []).compactMap(LinkedIssue.init)
+    runningSubagents = json["runningSubagentCount"]?.int ?? 0
+    hasGoal = json["goal"]?["status"]?.string == "active"
+    visitedAt = json["lastVisitedAt"]?.date
     group = json["group"].flatMap(ThreadGroup.init)
     moveFacts = MoveFacts(json, archived: archived)
     earlierAgents = (json["providerInstanceHistory"]?.array ?? []).compactMap(\.string).filter { [current = model?.agentId] in $0 != current }
@@ -375,6 +396,15 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     case .failed, .limited: isNew(runCompletedAt)
     default: false
     }
+  }
+
+  /// It came back from a snooze, and the person has not opened it since.
+  public func hasWoken(at now: Date) -> Bool {
+    guard let snoozedUntil, !isSettled else { return false }
+    // What ended the snooze early still counts once its time has passed.
+    let raised = raisedHandSinceSnooze ? [askedAt, runCompletedAt].compactMap(\.self).max() ?? snoozedAt : nil
+    guard let wokeAt = raised ?? (snoozedUntil <= now ? snoozedUntil : nil) else { return false }
+    return visitedAt.map { $0 < wokeAt } ?? true
   }
 
   /// Marks every thread whose subagent, at any depth, waits for the person. The sidebar hides

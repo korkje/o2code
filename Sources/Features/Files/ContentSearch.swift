@@ -123,7 +123,7 @@ struct ContentSearchView: View {
   private var project: String {
     let ref = model.selectedThread?.projectRef
     if let title = model.project(ref)?.title { return title }
-    if case .newThread(let ref) = model.destination, let title = model.project(ref)?.title { return title }
+    if case .newThread(let ref, _) = model.destination, let title = model.project(ref)?.title { return title }
     return "project"
   }
 

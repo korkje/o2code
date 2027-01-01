@@ -8,41 +8,41 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 
 - ✅ Snoozed and Settled rows are full cards
 - ✅ New Thread does not ask which project
-- ⬜ Unsent drafts are invisible
+- ✅ Unsent drafts are invisible
 - ✅ Rows show the branch by default
-- ⬜ Machine and activity marks are missing from rows
+- ✅ Machine and activity marks are missing from rows
 - ✅ No elapsed time on Working or Waiting
 - ✅ "Failed" never clears
 - ✅ The time label counts from another moment
-- ⬜ Search is a title filter
-- ⬜ Project filter is much smaller
+- ✅ Search is a title filter
+- ✅ Project filter is much smaller
 - ✅ Launch opens on nothing
 - ➖ Pin mark and section headings differ: headings are how a Mac sidebar reads
-- ⬜ Several-thread menu differs
-- ⬜ No "Woke" state
-- ⬜ Continue on another machine is not in the row's menu
-- ⬜ No "Turn into project"
+- ✅ Several-thread menu differs
+- ✅ No "Woke" state
+- ✅ Continue on another machine is not in the row's menu
+- ✅ No "Turn into project"
 - ✅ Next/previous thread stops at the ends
-- ⬜ No jump numbers while holding ⌘
-- ⬜ Custom snooze has one mode
+- ✅ No jump numbers while holding ⌘
+- ✅ Custom snooze has one mode
 - ✅ Status words differ
-- ⬜ Rows don't say their machine is offline
+- ✅ Rows don't say their machine is offline
 - ✅ Read and busy rows are not dimmed
 - ✅ Snoozed row hover has an extra button
-- ⬜ Folders can't be dropped on the sidebar
-- ⬜ A thread can't be dragged into the composer
+- ✅ Folders can't be dropped on the sidebar
+- ✅ A thread can't be dragged into the composer
 - ➖ No sweep across Settle buttons: selecting several rows does it
-- ⬜ No back/forward buttons in the sidebar
-- ⬜ Empty states offer no way out
-- ⬜ Footer entries can't be hidden
-- ⬜ No warnings in the footer
-- ⬜ Filter is not widened for an opened thread
+- ✅ No back/forward buttons in the sidebar
+- ✅ Empty states offer no way out
+- ✅ Footer entries can't be hidden
+- ✅ No warnings in the footer
+- ✅ Filter is not widened for an opened thread
 - ➖ "Un-settle" and "Mark unread": clearer words
-- ⬜ Menu arrangement
+- ➖ Menu arrangement: grouped as Mac menus are
 - ✅ Hover Settle has no word
-- ⬜ Hover card content
+- ⬜ Hover card does not say when another branch is checked out
 - ➖ Empty rename is silent: reverts, as in Finder
-- ⬜ Settled "Show more" keeps its length
+- ✅ Settled "Show more" keeps its length
 
 ## Conversation
 

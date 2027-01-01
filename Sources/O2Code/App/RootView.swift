@@ -51,7 +51,7 @@ private struct DetailArea: View {
     VStack(spacing: 0) {
       switch model.destination {
       case .thread: if let thread = model.openThread { ThreadView(thread: thread) }
-      case .newThread(let project): NewThreadView(project: project)
+      case .newThread(let project, _): NewThreadView(project: project)
       case .settings: SettingsView().onExitCommand { model.leavePage() }
       case .page(let page):
         Group { if let view = Extensions.app.pages[page] { view() } else { NotBuiltYet(page.title, symbol: page.symbol) } }
@@ -71,6 +71,10 @@ private struct DetailArea: View {
     .navigationTitle(title)
     .navigationSubtitle(subtitle)
     .toolbar {
+      ToolbarItemGroup(placement: .navigation) {
+        Button("Back", systemImage: "chevron.left") { model.goBack() }.disabled(!model.canGoBack).help("Back")
+        Button("Forward", systemImage: "chevron.right") { model.goForward() }.disabled(!model.canGoForward).help("Forward")
+      }
       ToolbarItemGroup(placement: .primaryAction) {
         if !isPage {
           Toggle("Details", systemImage: "list.bullet.rectangle", isOn: $model.detailsAreOpen).help("Show or hide details")
@@ -100,7 +104,7 @@ private struct DetailArea: View {
   private var subtitle: String {
     switch model.destination {
     case .thread: model.project(model.selectedThread?.projectRef)?.title ?? ""
-    case .newThread(let project): model.project(project)?.title ?? ""
+    case .newThread(let project, _): model.project(project)?.title ?? ""
     case .settings: SettingsView.pane(model) == nil ? "" : "Settings"
     default: ""
     }

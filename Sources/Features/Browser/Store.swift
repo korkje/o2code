@@ -35,7 +35,7 @@ import WebKit
   }
 
   static func project(_ model: AppModel) -> String {
-    let ref: Ref? = if case .newThread(let project) = model.destination { project } else { model.selectedThread?.projectRef }
+    let ref: Ref? = if case .newThread(let project, _) = model.destination { project } else { model.selectedThread?.projectRef }
     return ref.map { "\($0.server) \($0.id)" } ?? ""
   }
 

@@ -3,7 +3,8 @@ import Foundation
 /// What the main area shows.
 package enum Destination: Hashable {
   case thread(Ref)
-  case newThread(Ref?)
+  /// Each new thread has a draft of its own, so several can wait in the list.
+  case newThread(Ref?, draft: String = UUID().uuidString)
   case settings
   case page(Page)
 

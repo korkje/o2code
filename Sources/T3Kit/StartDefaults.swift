@@ -7,6 +7,8 @@ public struct StartDefaults: Equatable, Sendable {
   public var mode: RuntimeMode
   /// Nil leaves it to the project's t3.json, and then to its own folder.
   public var inNewWorktree: Bool?
+  /// The server removes a worktree by itself with its last thread.
+  public var removesWorktrees: Bool
 
   public init(settings: JSON, project: Project?) {
     let own = project.flatMap { settings["projectSettingsOverrides"]?[$0.id] }
@@ -26,5 +28,12 @@ public struct StartDefaults: Equatable, Sendable {
 
     let workspace = own?["defaultThreadEnvMode"]?.string ?? (isFolded ? nil : project?.defaultWorkspace) ?? settings["defaultThreadEnvMode"]?.string
     inNewWorktree = workspace.map { $0 == "worktree" }
+
+    let cleanup = value("worktreeCleanup")
+    removesWorktrees = switch cleanup?["mode"]?.string {
+    case "custom": cleanup?["rules"]?["worktreeOnDelete"]?.bool == true
+    case "off": false
+    default: settings["storageCleanup"]?["worktreeOnDelete"]?.bool == true
+    }
   }
 }

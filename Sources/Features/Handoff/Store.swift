@@ -51,8 +51,8 @@ import T3Kit
   func offersLinks(_ server: Server) -> Bool { server.capabilities["peerLinks"]?.bool == true && linksOff[server.id] == nil }
 
   /// The thread that "Continue on Another Machine" acts on, when it can start now.
-  func movable(_ model: AppModel) -> Ref? {
-    guard let thread = model.selectedThread, let server = model.server(thread.serverId), server.status == .online,
+  func movable(_ model: AppModel, _ ref: Ref? = nil) -> Ref? {
+    guard let thread = ref.map(model.thread) ?? model.selectedThread, let server = model.server(thread.serverId), server.status == .online,
       offersLinks(server), !thread.isArchived, jobs[thread.ref] == nil
     else { return nil }
     return Rules.canStart(thread.departure) && Rules.refusal(thread.id, thread.moveFacts) == nil ? thread.ref : nil

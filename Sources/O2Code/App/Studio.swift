@@ -121,6 +121,21 @@ struct Studio {
     case "popout-shot":
       if let window = NSApp.windows.first(where: ThreadWindow.isOne) { shoot(window, to: value) } else { print("no thread window") }
     case "popout-close": NSApp.windows.first(where: ThreadWindow.isOne)?.close()
+    case "numbers": model.showsNumbers = value != "off"
+    case "search": model.search = value
+    case "search-key":
+      if let code = ["down": 125, "up": 126, "return": 36][value], let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code)) {
+        model.isSearchFocused = true
+        window.makeFirstResponder(window.contentView?.first(NSSearchField.self))
+        print("search key:", AppDelegate.searches(event, model), model.foundIndex ?? -1)
+      }
+    // Narrows the list to the projects named, or shows all: harbor+fieldnotes.
+    case "filter":
+      model.filter(by: [])
+      for name in value.split(separator: "+") { if let family = model.projectFamilies.first(where: { $0.first?.title == String(name) }) { model.filter(by: family, adding: true) } }
+    case "drafts": print("drafts:", model.unsent.map(\.preview), "listed", model.listedDrafts.count)
+    case "discard": if let draft = model.unsent.first { model.discard(draft) }
+    case "undo": model.undo()
     case "find":
       ThreadFind.front?.show()
       ThreadFind.front?.query = value
@@ -231,6 +246,7 @@ struct Studio {
       if let done = page.makeImage() { try? NSBitmapImageRep(cgImage: done).representation(using: .png, properties: [:])?.write(to: URL(filePath: value)) }
     // The sidebar frame by frame while another step happens: film:folder|settle:Sync offline
     case "film":
+      SidebarView.moves = true
       let parts = value.split(separator: "|", maxSplits: 1).map(String.init)
       let step = parts[1].split(separator: ":", maxSplits: 1).map(String.init)
       let clock = ContinuousClock()
@@ -318,8 +334,6 @@ struct Studio {
       if let thread = model.servers.flatMap(\.shell.threads.values).first(where: { !$0.isSettled && $0.title.localizedStandardContains(value) }) {
         model.settle([thread.ref])
       }
-    case "undo": model.undo()
-    case "search": model.search = value
     case "remove": if let server = model.servers.last { model.remove(server) }
     case "add-project": await model.addProject(at: URL(filePath: value))
     case "stream": await Self.measureStream(model, seconds: Double(value) ?? 5)

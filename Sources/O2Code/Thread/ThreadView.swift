@@ -42,6 +42,12 @@ struct ThreadView: View {
       }
       .overlay(alignment: .leading) { if map.stops.count > 1 { ThreadMapRail(map: map) } }
       .onChange(of: thread.id, initial: true) { (ThreadFind.front, ThreadMap.front) = (find, map) }
+      .onChange(of: thread.detail.isLoaded ? model.wordsToFind[thread.id] : nil, initial: true) { _, words in
+        guard let words else { return }
+        model.wordsToFind = [:]
+        find.query = words
+        find.show()
+      }
       .overlay {
         if let error = thread.error {
           ContentUnavailableView("Couldn’t Open This Thread", systemImage: "exclamationmark.triangle", description: Text(error))
@@ -144,7 +150,7 @@ extension NewThreadView {
     return VStack(spacing: 8) {
       if chosen?.isScratch == true {
         Text("What should we work on?").font(.largeTitle.weight(.semibold))
-        Button("Choose a Project") { model.asksForProject = true }.buttonStyle(.link).foregroundStyle(.secondary)
+        Button("Choose a Project") { model.askToMoveDraft() }.buttonStyle(.link).foregroundStyle(.secondary)
       } else {
         ViewThatFits(in: .horizontal) {
           HStack(alignment: .firstTextBaseline, spacing: 0) { question(chosen) }
@@ -160,7 +166,7 @@ extension NewThreadView {
 
   @ViewBuilder private func question(_ chosen: Project?) -> some View {
     Text(chosen == nil ? "What should we build? " : "What should we build in ")
-    Button { model.asksForProject = true } label: {
+    Button { model.askToMoveDraft() } label: {
       HStack(alignment: .firstTextBaseline, spacing: 0) {
         Text(chosen?.title ?? "Choose a project").underline(pattern: .dot, color: .secondary)
         if chosen != nil { Text("?") }

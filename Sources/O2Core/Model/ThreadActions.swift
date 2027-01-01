@@ -6,11 +6,13 @@ package struct UndoNotice {
   /// "Settle", as in "Undo Settle".
   package let name: String
   /// "Settled 2".
-  package var summary: String { undone.count == 1 ? past : "\(past) \(undone.count)" }
+  package var summary: String { undone.count > 1 ? "\(past) \(undone.count)" : past }
   /// ⌘Z means this notice, until the person types something.
   package var ownsShortcut = true
   fileprivate let past: String
   fileprivate var undone: [(ref: Ref, commands: [Command])]
+  /// For what never reached a server.
+  fileprivate var putBack: (() -> Void)?
   fileprivate let id = UUID()
 }
 
@@ -19,6 +21,8 @@ package struct ThreadQuestion {
   package enum Kind { case unpin, archive, delete }
   package let kind: Kind
   package let refs: [Ref]
+  /// The folder that nobody else would use once this thread is gone.
+  package var worktree: String?
 }
 
 /// A new group for these threads that is getting a name.
@@ -77,17 +81,71 @@ extension AppModel {
 
   private func ask(_ kind: ThreadQuestion.Kind, _ refs: [Ref], when asks: Bool) {
     let question = ThreadQuestion(kind: kind, refs: refs)
-    if asks { asking = question } else { confirmed(question) }
+    guard kind == .delete, let (thread, worktree) = ownWorktree(refs) else {
+      if asks { asking = question } else { confirmed(question) }
+      return
+    }
+    Task {
+      let isAlone = await isAlone(thread, in: worktree)
+      if isAlone { asking = ThreadQuestion(kind: kind, refs: refs, worktree: worktree) } else if asks { asking = question } else { confirmed(question) }
+    }
   }
 
-  package func confirmed(_ question: ThreadQuestion) {
+  /// The worktree of a single thread that could go with it. T3 can be set to clean up by itself, and
+  /// then there is nothing to ask.
+  private func ownWorktree(_ refs: [Ref]) -> (ThreadSummary, String)? {
+    guard refs.count == 1, let thread = threads(refs).first, let worktree = thread.worktree, let server = server(thread.serverId), server.status == .online,
+      project(thread.projectRef)?.isScratch == false, !server.startDefaults(projectId: thread.projectId).removesWorktrees,
+      !server.shell.projects.contains(where: { $0.path == worktree })
+    else { return nil }
+    return (thread, worktree)
+  }
+
+  /// Only the server knows every thread in a folder, archived ones too. Without its word the folder stays.
+  private func isAlone(_ thread: ThreadSummary, in worktree: String) async -> Bool {
+    guard let server = server(thread.serverId),
+      let answer = try? await server.connection?.call("orchestration.getWorktreeThreadIds", ["worktreePath": .string(worktree)], limit: .seconds(5)),
+      let others = answer["threadIds"]?.array?.compactMap(\.string)
+    else { return false }
+    // Its subagents and side chats go with it.
+    var gone: Set = [thread.id]
+    while let more = server.shell.threads.values.first(where: { $0.isChild && !gone.contains($0.id) && $0.parentId.map(gone.contains) == true }) { gone.insert(more.id) }
+    return gone.isSuperset(of: others)
+  }
+
+  package func confirmed(_ question: ThreadQuestion, removingWorktree: Bool = false) {
     let threads = threads(question.refs)
+    if removingWorktree, let worktree = question.worktree, let thread = threads.first { return deleteWithWorktree(thread, worktree) }
     if question.kind != .unpin { leave(question.refs) }
     switch question.kind {
     case .unpin: change(threads, name: "Unpin", past: "Unpinned", undo: { $0.undo(unpinning: true) }) { .unpin(threadId: $0.id) }
     case .archive: change(threads, name: "Archive", past: "Archived", undo: { [.unarchive(threadId: $0.id)] }) { .archive(threadId: $0.id) }
     case .delete: change(threads) { .delete(threadId: $0.id) }
     }
+  }
+
+  private func deleteWithWorktree(_ thread: ThreadSummary, _ worktree: String) {
+    guard let server = server(thread.serverId), let root = project(thread.projectRef)?.path else { return }
+    leave([thread.ref])
+    Task {
+      guard await perform(.delete(threadId: thread.id), on: server) else { return }
+      do { _ = try await server.connection?.call("vcs.removeWorktree", ["cwd": .string(root), "path": .string(worktree), "force": true]) } catch {
+        problem = "The thread is deleted, but its worktree is still there. \(error.localizedDescription)"
+      }
+    }
+  }
+
+  // MARK: A project of its own
+
+  /// A thread that began without a project can become one, with the folder it works in.
+  package func canBecomeProject(_ ref: Ref) -> Bool {
+    guard let thread = thread(ref), let server = server(ref.server) else { return false }
+    return thread.worktree != nil && !thread.isSideChat && server.capabilities["threadProjectFromScratch"]?.bool == true && project(thread.projectRef)?.isScratch == true
+  }
+
+  package func becomeProject(_ ref: Ref) {
+    guard let connection = server(ref.server)?.connection else { return }
+    Task { do { _ = try await connection.call("projects.createFromThread", ["threadId": .string(ref.id)]) } catch { problem = error.localizedDescription } }
   }
 
   package func markUnread(_ refs: [Ref]) { change(threads(refs).filter(\.canBeUnread)) { .markUnread(threadId: $0.id) } }
@@ -180,11 +238,12 @@ extension AppModel {
   }
 
   /// Opens the thread at a place in the sidebar, counted from 1.
-  package func jump(to number: Int) { if let thread = visibleOrder[safe: number - 1] { destination = .thread(thread.ref) } }
+  package func jump(to number: Int) { if let place = visiblePlaces[safe: number - 1] { destination = place } }
 
   package func undo() {
     guard let notice = undoNotice else { return }
     undoNotice = nil
+    notice.putBack?()
     for (ref, commands) in notice.undone {
       Task {
         // Each step needs the one before it.
@@ -222,6 +281,21 @@ extension AppModel {
   private func offerUndo(_ name: String, _ past: String, _ step: (Ref, [Command])) {
     var notice = undoNotice?.name == name ? undoNotice! : UndoNotice(name: name, past: past, undone: [])
     notice = UndoNotice(name: name, past: past, undone: notice.undone.filter { $0.ref != step.0 } + [step])
+    show(notice)
+  }
+
+  /// `over` runs once there is no way back any more.
+  func offerUndo(_ name: String, _ past: String, putBack: @escaping () -> Void, over: @escaping () -> Void) {
+    var isBack = false
+    let notice = UndoNotice(name: name, past: past, undone: [], putBack: { isBack = true; putBack() })
+    show(notice)
+    Task {
+      try? await Task.sleep(for: .seconds(6))
+      if !isBack { over() }
+    }
+  }
+
+  private func show(_ notice: UndoNotice) {
     undoNotice = notice
     Task {
       try? await Task.sleep(for: .seconds(5))

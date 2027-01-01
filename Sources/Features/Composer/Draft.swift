@@ -3,14 +3,11 @@ import O2Core
 import T3Kit
 
 extension AppModel {
-  var composerKey: String {
-    if case .thread(let ref) = destination { return "thread \(ref.server) \(ref.id)" }
-    return "new"
-  }
+  var composerKey: String { draftKey }
 
   var composingNew: Bool { if case .newThread = destination { true } else { false } }
   var composerProject: Ref? {
-    if case .newThread(let project) = destination { return project }
+    if case .newThread(let project, _) = destination { return project }
     return selectedThread?.projectRef
   }
 }
@@ -111,6 +108,12 @@ extension AppModel {
     guard model.composerKey == key else { return }
     if !loaded {
       loaded = true
+      // Before new threads had a draft each, there was one for all of them.
+      let old = "composer.draft.new"
+      if !AppModel.isStudio, key.hasPrefix("new "), model.draft.isEmpty, let value = UserDefaults.standard.string(forKey: old) {
+        if UserDefaults.standard.string(forKey: storageKey) == nil { UserDefaults.standard.set(value, forKey: storageKey) }
+        UserDefaults.standard.removeObject(forKey: old)
+      }
       if !AppModel.isStudio, let value = UserDefaults.standard.string(forKey: storageKey), let saved = try? JSON.parse(value),
         model.draft.isEmpty {
         let existing = model.contexts
@@ -167,8 +170,27 @@ extension AppModel {
       && value["files"]?.array?.isEmpty != false && value["fresh"]?.bool != true
   }
 
+  /// Takes it out of the app. Its files stay at the server until nobody can want it back.
+  static func discard(_ key: String, _ model: AppModel) -> (putBack: () -> Void, over: () -> Void) {
+    let name = "composer.draft." + key
+    let (draft, kept) = (drafts.removeValue(forKey: key), AppModel.isStudio ? nil : UserDefaults.standard.string(forKey: name))
+    draft?.saveTask?.cancel()
+    if kept != nil { UserDefaults.standard.removeObject(forKey: name) }
+    return (
+      putBack: {
+        drafts[key] = draft
+        if let kept { UserDefaults.standard.set(kept, forKey: name) }
+      },
+      over: {
+        let files = draft?.files ?? kept.flatMap { try? JSON.parse($0) }?["files"]?.array?.compactMap(Upload.init(saved:)) ?? []
+        for file in files { file.remove(from: model.server(file.serverId)) }
+      })
+  }
+
   func save(_ model: AppModel, immediate: Bool = false) {
-    guard model.composerKey == key, !AppModel.isStudio else { return }
+    guard model.composerKey == key else { return }
+    model.keepDraft(files: files.count)
+    guard !AppModel.isStudio else { return }
     saveTask?.cancel()
     // While a queued message is edited, the draft that waits is the one to keep.
     let value = editing?.saved ?? snapshot(model)
@@ -720,6 +742,7 @@ extension AppModel {
       accepted = input
       saveTask?.cancel()
       if !AppModel.isStudio { UserDefaults.standard.removeObject(forKey: storageKey) }
+      model.forgetDraft(key)
       return
     }
     guard snapshot(model) == input else { return }
@@ -727,6 +750,7 @@ extension AppModel {
     additional = []
     guard destination == model.destination else { return }
     if model.composingNew {
+      model.forgetDraft(key)
       if !alternate, let firstThread { model.destination = .thread(Ref(server: server.id, id: firstThread)) }
     } else if newAfter { model.newThread() }
     else if alternate && !running { model.step(1) }

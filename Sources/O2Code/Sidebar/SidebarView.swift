@@ -6,9 +6,13 @@ import UniformTypeIdentifiers
 struct SidebarView: View {
   @Environment(AppModel.self) private var model
   @Environment(\.accessibilityReduceMotion) private var reducesMotion
+  /// A table in a window that is not on a screen never ends its animations, so test runs go without.
+  static var moves = !AppModel.isStudio
   @State private var heights = RowHeights()
   /// The first threads to arrive are simply there. Later changes move.
   @State private var isFilled = false
+  @FocusState private var isSearching: Bool
+  @State private var isFolderOver = false
 
   var body: some View {
     @Bindable var model = model
@@ -17,32 +21,20 @@ struct SidebarView: View {
       list(model.shelves(now: context.date), now: context.date)
     }
     .searchable(text: search, placement: .sidebar, prompt: "Search")
+    .searchFocused($isSearching)
+    .onChange(of: isSearching) { model.isSearchFocused = isSearching }
+    .task(id: model.search) { await model.threadSearch.run(model.search, on: model.servers) }
+    .overlay { if isFolderOver { FolderHint() } }
+    .onDrop(of: [.folder], isTargeted: $isFolderOver, perform: addFolders)
     .task(id: model.servers.contains { $0.shell.isLoaded }) {
       guard model.servers.contains(where: \.shell.isLoaded) else { return }
       try? await Task.sleep(for: .seconds(0.5))
       isFilled = true
     }
-    .safeAreaBar(edge: .bottom, spacing: 0) { footer }
+    .safeAreaBar(edge: .bottom, spacing: 0) { SidebarFooter() }
     .toolbar {
       ToolbarItemGroup {
-        Menu("Filter", systemImage: model.projectFilter == nil && model.serverFilter == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill") {
-          if model.servers.count > 1 {
-            Picker("Machine", selection: $model.serverFilter) {
-              Text("All Machines").tag(Server.ID?.none)
-              ForEach(model.servers) { Text($0.name).tag(Optional($0.id)) }
-            }
-            .pickerStyle(.inline)
-          }
-          Picker("Project", selection: $model.projectFilter) {
-            Text("All Projects").tag(Ref?.none)
-            ForEach(projects, id: \.ref) { Text(label($0)).tag(Optional($0.ref)) }
-          }
-          .pickerStyle(.inline)
-          Divider()
-          Button("Add Project…", systemImage: "folder.badge.plus") { model.isAddingProject = true }.disabled(model.localServer == nil)
-        }
-        .menuIndicator(.hidden)
-        .help("Filter")
+        FilterMenu()
         Button("New Thread", systemImage: "square.and.pencil") { model.askForNewThread(here: NSEvent.modifierFlags.contains(.shift)) }.help("New thread. With ⇧ in the project that is open")
       }
     }
@@ -57,14 +49,16 @@ struct SidebarView: View {
     Binding(get: { model.search }, set: { text in withoutAnimation { model.search = text } })
   }
 
-  private var projects: [Project] {
-    model.projects.filter { model.serverFilter == nil || $0.serverId == model.serverFilter }
-  }
-
-  /// Two machines often have the same project, so the machine is named when there are several.
-  private func label(_ project: Project) -> String {
-    guard model.servers.count > 1, model.serverFilter == nil, let server = model.server(project.serverId) else { return project.title }
-    return "\(project.title) – \(server.name)"
+  /// Folders from the Finder become projects.
+  private func addFolders(_ providers: [NSItemProvider]) -> Bool {
+    guard model.localServer != nil else { return false }
+    for provider in providers {
+      _ = provider.loadObject(ofClass: URL.self) { url, _ in
+        guard let url, url.hasDirectoryPath else { return }
+        Task { @MainActor in await model.addProject(at: url) }
+      }
+    }
+    return true
   }
 
   /// One row of the list. It is a single run of rows, headers included, because a list takes no
@@ -78,13 +72,19 @@ struct SidebarView: View {
     case rest(ProjectFolder)
     case gap
     case more(Int)
+    case draft(UnsentDraft)
+    case result(ThreadResult)
+    /// Tells that the list is narrowed down, and ends that.
+    case filter
+    case recent(String)
+    case recentHeader
 
     enum Place: Equatable { case list, folder, group(ThreadGroup) }
 
     enum ID: Hashable {
       /// A thread that starts or finishes a run can cross the whole list. It counts as another row
       /// then, which fades from one place to the other, as in T3.
-      case header(ThreadSummary.Shelf), thread(Ref, isWorking: Bool), group(String), folder(String), rest(String), gap, more
+      case header(ThreadSummary.Shelf), thread(Ref, isWorking: Bool), group(String), folder(String), rest(String), gap, more, draft(String), result(Ref), filter, recent(String), recentHeader
     }
 
     var id: ID {
@@ -96,6 +96,11 @@ struct SidebarView: View {
       case .rest(let folder): .rest(folder.id)
       case .gap: .gap
       case .more: .more
+      case .draft(let draft): .draft(draft.id)
+      case .result(let result): .result(result.id)
+      case .filter: .filter
+      case .recent(let words): .recent(words)
+      case .recentHeader: .recentHeader
       }
     }
 
@@ -105,12 +110,15 @@ struct SidebarView: View {
       case .header: "header"
       case .thread(let thread, let shelf, let place): "thread \(thread.branch != nil) \(place == .folder || shelf.isQuiet)"
       case .group, .folder: "fold"
-      case .rest, .gap, .more: "\(id)"
+      case .draft: "draft"
+      case .rest, .gap, .more, .result, .filter, .recent, .recentHeader: "\(id)"
       }
     }
   }
 
   private func rows(_ shelves: ThreadShelves) -> [Row] {
+    if !model.search.isEmpty { return (isFiltered ? [.filter] : []) + model.found.map(Row.result) }
+    if isSearching, !model.threadSearch.recent.isEmpty { return [.recentHeader] + model.threadSearch.recent.map(Row.recent) }
     // Places to drop a thread appear while one is dragged.
     let isDragging = model.dragged != nil
     func threads(_ threads: [ThreadSummary], _ shelf: ThreadSummary.Shelf) -> [Row] { threads.map { .thread($0, shelf) } }
@@ -124,8 +132,9 @@ struct SidebarView: View {
       }
     }
 
-    var rows: [Row] = []
+    var rows: [Row] = (isFiltered ? [.filter] : []) + model.listedDrafts.map(Row.draft)
     let hasPinned = !shelves.pinned.isEmpty || isDragging
+    if !rows.isEmpty, !hasPinned, !shelves.active.isEmpty || model.groupsFolders { rows.append(.header(.active)) }
     if hasPinned { rows += [.header(.pinned)] + grouped(.pinned) + [.header(.active)] }
     if Choices.shared.groupsByProject {
       for folder in model.folders(shelves) {
@@ -165,25 +174,36 @@ struct SidebarView: View {
       case .header(let shelf): place = (shelf, 0)
       case .thread(_, _, .list): if place.shelf != .active || !forGroup { place.index += 1 }
       case .group: if place.shelf != .active || forGroup { place.index += 1 }
-      case .thread, .gap, .more, .folder, .rest: break
+      case .thread, .gap, .more, .folder, .rest, .draft, .result, .filter, .recent, .recentHeader: break
       }
     }
     return place
   }
 
+  private var isFiltered: Bool { model.serverFilter != nil || !model.filteredProjects.isEmpty }
+
   private func list(_ shelves: ThreadShelves, now: Date) -> some View {
     let rows = rows(shelves)
+    let numbers = model.showsNumbers ? Dictionary(model.visiblePlaces.prefix(9).enumerated().map { ($1, $0 + 1) }, uniquingKeysWith: { first, _ in first }) : [:]
     return List(selection: selection) {
       ForEach(rows) { row in
         switch row {
         case .header(let shelf): header(shelf, shelves)
-        case .thread(let thread, let shelf, let place): self.row(thread, on: shelf, place, now)
+        case .thread(let thread, let shelf, let place): self.row(thread, on: shelf, place, now, number: numbers[.thread(thread.ref)])
         case .group(let group, let members): GroupHeader(group: group, members: members).itemProvider { drag(group, members) }
         case .folder(let folder): FolderHeader(folder: folder)
         case .rest(let folder):
           Button(model.fullFolders.contains(folder.id) ? "Show Less" : "Show \(folder.threads.count - ProjectFolder.preview) More") { model.toggleAll(of: folder) }
             .buttonStyle(.plain).font(.subheadline).foregroundStyle(.secondary).padding(.leading, 21).padding(.vertical, 4)
             .selectionDisabled()
+        case .draft(let draft):
+          DraftRow(draft: draft, number: numbers[draft.place]).background(CalmSelection()).tag(Ref(draft: draft))
+        case .result(let result): self.row(result.thread, on: result.thread.shelf(at: now), .list, now, number: nil, result: result)
+        case .filter: FilterRow()
+        case .recentHeader: RecentHeader()
+        case .recent(let words):
+          Button { model.search = words } label: { Label(words, systemImage: "clock").lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
+            .buttonStyle(.plain).padding(.vertical, 4).selectionDisabled()
         case .gap: ShelfGap(rows: rows, heights: heights)
         case .more(let count):
           Button("Show \(count) More") { model.settledLimit += 25 }
@@ -194,19 +214,29 @@ struct SidebarView: View {
       .onInsert(of: [.sidebarThread, .sidebarGroup]) { index, _ in drop(at: index, in: rows) }
     }
     // A drag moves the rows itself.
-    .animation(isFilled && !reducesMotion && model.dragged == nil && model.draggedGroup == nil ? .easeOut(duration: 0.15) : nil, value: rows.map(\.id))
+    .onChange(of: model.foundIndex) { if let index = model.foundIndex { heights.show(row: index + (isFiltered ? 1 : 0)) } }
+    .animation(Self.moves && isFilled && !reducesMotion && model.dragged == nil && model.draggedGroup == nil ? .easeOut(duration: 0.15) : nil, value: rows.map(\.id))
     .environment(\.defaultMinListRowHeight, 1)
     .contextMenu(forSelectionType: Ref.self) { refs in
-      if !refs.isEmpty { ThreadMenu(refs: model.visibleOrder.map(\.ref).filter(refs.contains)) }
+      if refs.count == 1, let draft = refs.first.flatMap(draft) {
+        if let path = model.project(draft.projectRef)?.path { Button("Copy Path", systemImage: "doc.on.doc") { model.copy(path) } }
+        Button("Discard Draft", systemImage: "xmark") { model.discard(draft) }
+      } else if !refs.isEmpty { ThreadMenu(refs: model.visibleOrder.map(\.ref).filter(refs.contains)) }
     } primaryAction: { refs in
-      if refs.count == 1 { model.renaming = refs.first }
+      if refs.count == 1, refs.first.flatMap(draft) == nil { model.renaming = refs.first }
     }
     .overlay {
-      if model.servers.contains(where: \.shell.isLoaded), shelves == ThreadShelves([], now: now) {
-        if model.search.isEmpty { Text("No threads").foregroundStyle(.secondary) } else { ContentUnavailableView.search(text: model.search) }
+      if model.servers.contains(where: \.shell.isLoaded) {
+        if !model.search.isEmpty {
+          if model.found.isEmpty { NothingFound() }
+        } else if shelves.pinned.isEmpty, shelves.active.isEmpty, shelves.working.isEmpty, shelves.snoozed.isEmpty, model.listedDrafts.isEmpty, !isSearching {
+          NoThreads(hasSettled: !shelves.settled.isEmpty)
+        }
       }
     }
   }
+
+  private func draft(_ ref: Ref) -> UnsentDraft? { model.listedDrafts.first { Ref(draft: $0) == ref } }
 
   private func drag(_ group: ThreadGroup, _ members: [ThreadSummary]) -> NSItemProvider? {
     guard model.search.isEmpty, let first = members.first else { return nil }
@@ -246,99 +276,51 @@ struct SidebarView: View {
     Binding(
       get: {
         if !model.picked.isEmpty { return model.picked }
-        return if case .thread(let ref) = model.destination { [ref] } else { [] }
+        if !model.search.isEmpty, let index = model.foundIndex, let result = model.found[safe: index] { return [result.id] }
+        return switch model.destination {
+        case .thread(let ref): [ref]
+        case .newThread: Set(model.listedDrafts.filter { $0.place == model.destination }.map(Ref.init(draft:)))
+        default: []
+        }
       },
       set: { refs in
+        if refs.count == 1, let draft = refs.first.flatMap(draft) {
+          model.picked = []
+          return model.open(draft)
+        }
+        let refs = refs.filter { draft($0) == nil }
+        if refs.count == 1, !model.search.isEmpty, let result = model.found.first(where: { $0.id == refs.first }) {
+          model.picked = []
+          return model.open(result)
+        }
         model.picked = refs.count > 1 ? refs : []
         if refs.count == 1, let ref = refs.first { model.destination = .thread(ref) }
       })
   }
 
-  private func row(_ thread: ThreadSummary, on shelf: ThreadSummary.Shelf, _ place: Row.Place, _ now: Date) -> some View {
+  private func row(_ thread: ThreadSummary, on shelf: ThreadSummary.Shelf, _ place: Row.Place, _ now: Date, number: Int?, result: ThreadResult? = nil) -> some View {
     let server = model.server(thread.serverId)
     let project = server?.project(thread.projectId)
     return ThreadRow(
       thread: thread, shelf: shelf, project: project, picture: model.picture(of: project), agent: server?.agent(thread.model?.agentId),
-      machine: model.servers.count > 1 && server?.isThisMac != true ? server?.name : nil, now: now, isInFolder: place == .folder)
+      machine: model.servers.count > 1 && server?.isThisMac != true ? server?.name : nil, now: now, isInFolder: place == .folder,
+      isResult: result != nil, snippet: result?.snippet, number: number)
       .padding(.leading, place == .list || place == .folder ? 0 : 14)
       .background(CalmSelection())
       .modifier(FileTarget(thread: thread.ref))
       .itemProvider {
-        // A busy thread has no place of its own to move, and search results have no order.
-        guard shelf != .working, model.search.isEmpty, model.renaming == nil else { return nil }
+        guard model.renaming == nil else { return nil }
         model.dragStarted(thread.ref)
         return .inApp(.sidebarThread)
       }
       .tag(thread.ref)
   }
 
-  /// Opens a page. The one that is open is marked, and leads back to the thread.
-  private func pageButton(_ page: Destination, _ title: String, @ViewBuilder icon: () -> some View) -> some View {
-    let isOpen = model.destination == page
-    return Button { model.toggle(page: page) } label: { Label { Text(title) } icon: { icon() } }
-      .background(.primary.opacity(isOpen ? 0.12 : 0), in: .capsule)
-      .help(title).accessibilityAddTraits(isOpen ? .isSelected : [])
-  }
-
-  private var footer: some View {
-    VStack(spacing: 0) {
-      ForEach(model.servers) { server in
-        if case .offline(let reason) = server.status {
-          Label(model.servers.count > 1 ? "Reconnecting to \(server.name)…" : "Reconnecting…", systemImage: "wifi.exclamationmark")
-            .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 6).help(reason)
-        }
-      }
-      UpdateNotice()
-      HStack(spacing: 10) {
-        if model.destination?.isPage == true {
-          // Leads back to the thread, in the place where T3 has it.
-          Button("Back", systemImage: "chevron.left") { model.leavePage() }
-            .buttonStyle(BarButtonStyle()).labelStyle(.iconOnly).glassEffect(.regular, in: .capsule)
-            .help("Back to the thread (Esc)")
-        }
-        HStack(spacing: 0) {
-          pageButton(.settings, "Settings") { Image(systemName: "gearshape") }
-          pageButton(.page(.pullRequests), Page.pullRequests.title) { PullRequestIcon() }
-          if model.servers.contains(where: { $0.capabilities["issues"]?.bool == true }) {
-            pageButton(.page(.issues), Page.issues.title) { Image(systemName: Page.issues.symbol) }
-          }
-          pageButton(.page(.usage), Page.usage.title) { Image(systemName: Page.usage.symbol) }
-        }
-        .buttonStyle(BarButtonStyle()).labelStyle(.iconOnly)
-        .glassEffect(.regular, in: .capsule)
-        if let notice = model.undoNotice {
-          Button { model.undo() } label: {
-            HStack(spacing: 4) {
-              Text(notice.summary).foregroundStyle(.secondary)
-              Text("Undo").foregroundStyle(.tint)
-            }
-            .lineLimit(1).contentShape(.rect)
-          }
-          .buttonStyle(.plain).font(.callout).help("Undo (⌘Z)").transition(.opacity)
-        }
-        Spacer(minLength: 0)
-      }
-      .animation(.easeOut(duration: 0.2), value: model.undoNotice?.summary)
-      .padding(10)
-    }
-  }
 }
 
-/// Looks like the buttons in the window's toolbar, which share one piece of glass.
-private struct BarButtonStyle: ButtonStyle {
-  @Environment(\.appearsActive) private var isActive
-  @State private var isHovered = false
-
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .font(.system(size: 15))
-      .foregroundStyle(isActive ? .primary : .tertiary)
-      .frame(width: 38, height: 36)
-      .background(.primary.opacity(configuration.isPressed ? 0.14 : isHovered ? 0.07 : 0), in: .capsule)
-      .contentShape(.capsule)
-      .onHover { isHovered = $0 }
-  }
+extension Ref {
+  /// Lets drafts stand in the list's selection, which is made of threads.
+  init(draft: UnsentDraft) { self.init(server: "draft", id: draft.id) }
 }
 
 extension UTType {
@@ -702,6 +684,8 @@ private struct ShelfGap: View {
     fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
     list?.contentView.layer?.add(fade, forKey: "shelf")
   }
+
+  func show(row: Int) { (list?.documentView as? NSTableView)?.scrollRowToVisible(row) }
 
   func gap(in rows: [SidebarView.Row]) -> Double {
     max(1, room - rows.reduce(0) { $0 + ($1.id == .gap ? 0 : known[$1.id] ?? usual[$1.kind] ?? 0) })

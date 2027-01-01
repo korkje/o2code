@@ -10,6 +10,7 @@ package enum ComposerFeature: FeatureModule {
     studio(&app)
     app.attachFile = { url, model in Draft.current(model).attach(url, model: model) }
     app.composer = { AnyView(ComposerView(isRunning: $0)) }
+    app.discardDraft = Draft.discard
     app.messageField = { model in Draft.current(model).field }
     // A ; ends a step, so in the text it is written &semi.
     app.studioSteps["type"] = { value, window, _ in

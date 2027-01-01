@@ -28,7 +28,7 @@ extension Draft {
       let current = model.project(model.composerProject)
       let projects = server.shell.projects.filter { !$0.isArchived }
       if let next = projects.first(where: { $0.repository != nil && $0.repository == current?.repository }) ?? projects.first {
-        model.destination = .newThread(next.ref)
+        model.moveDraft(to: next.ref)
         popup = nil
         return
       }
@@ -38,7 +38,7 @@ extension Draft {
         guard let result = try await server.connection?.call("projects.ensureScratch"), let id = result["projectId"]?.string else {
           throw ComposeError("Couldn’t open a thread without a project.")
         }
-        model.destination = .newThread(Ref(server: server.id, id: id))
+        model.moveDraft(to: Ref(server: server.id, id: id))
         model.inNewWorktree = false
         popup = nil
       } catch { model.problem = error.localizedDescription }

@@ -15,11 +15,16 @@ struct ThreadRow: View {
   let now: Date
   /// Inside its project's folder, one line is enough.
   var isInFolder = false
+  /// Found by a search, in its title or in a message with these words.
+  var isResult = false
+  var snippet: String?
+  /// Its place among the first nine, while ⌘ is held.
+  var number: Int?
 
   private var choices: Choices { .shared }
 
   var body: some View {
-    Group { if isInFolder || shelf.isQuiet { oneLine } else { lines } }
+    Group { if isInFolder || shelf.isQuiet && !isResult { oneLine } else { lines } }
     .lineLimit(1)
     .padding(.vertical, 4)
     .contentShape(.rect)
@@ -27,7 +32,7 @@ struct ThreadRow: View {
     .background(CardOnHover(isHovered: isHovered && model.dragged == nil && model.renaming == nil) {
       ThreadCard(
         thread: thread, project: project, picture: picture, agent: agent,
-        earlierAgents: thread.earlierAgents.map { model.server(thread.serverId)?.agent($0)?.name ?? $0 }, machine: machine)
+        earlierAgents: thread.earlierAgents.map { model.server(thread.serverId)?.agent($0)?.name ?? $0 }, machine: machine, terminals: terminals)
     })
     .accessibilityElement(children: model.renaming == thread.ref ? .contain : .combine)
   }
@@ -37,10 +42,19 @@ struct ThreadRow: View {
       if !isInFolder { ProjectBadge(picture: picture).opacity(0.7) }
       if model.renaming == thread.ref { TitleField(thread: thread) } else { title }
       Spacer(minLength: 4)
-      Group { if isHovered, model.renaming == nil { quickActions } else { status.labelStyle(TightLabelStyle()).frame(height: 14) } }.font(.subheadline)
+      if hasDraft { DraftPen() }
+      corner.font(.subheadline)
     }
     .padding(.leading, isInFolder ? 21 : 0)
   }
+
+  /// The status or the time, and in its place what there is to do when the pointer is here.
+  @ViewBuilder private var corner: some View {
+    if let number { JumpNumber(number: number) } else if isHovered, model.renaming == nil { quickActions } else { status.labelStyle(TightLabelStyle()).frame(height: 14) }
+  }
+
+  private var hasDraft: Bool { model.destination != .thread(thread.ref) && model.hasUnsent(thread.ref) }
+  private var terminals: Int { model.server(thread.serverId)?.runningTerminals[thread.id]?.count ?? 0 }
 
   private var title: some View {
     Text(thread.title).fontWeight(recedes ? .regular : .medium).opacity(thread.isRetitling ? 0.5 : recedes ? 0.75 : 1)
@@ -51,7 +65,7 @@ struct ThreadRow: View {
     if model.picked.contains(thread.ref) || model.destination == .thread(thread.ref) { return false }
     return switch thread.rowStatus {
     case .working, .waiting: true
-    case .ready: !thread.isUnread
+    case .ready: !thread.isUnread && !thread.hasWoken(at: now)
     default: false
     }
   }
@@ -62,7 +76,7 @@ struct ThreadRow: View {
         ProjectBadge(picture: picture)
         Text(project?.title ?? "Unknown project").foregroundStyle(.secondary)
         Spacer(minLength: 4)
-        if isHovered, model.renaming == nil { quickActions } else { status.labelStyle(TightLabelStyle()).frame(height: 14) }
+        corner
       }
       .font(.subheadline)
       if model.renaming == thread.ref {
@@ -77,7 +91,18 @@ struct ThreadRow: View {
         }
       }
       if hasLastLine { lastLine }
+      if let snippet, !snippet.isEmpty { found(snippet).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
     }
+  }
+
+  /// The words that were searched for stand out.
+  private func found(_ snippet: String) -> Text {
+    var text = AttributedString(snippet)
+    if let range = text.range(of: model.search.trimmingCharacters(in: .whitespaces), options: [.caseInsensitive, .diacriticInsensitive]) {
+      text[range].inlinePresentationIntent = .stronglyEmphasized
+      text[range].foregroundColor = .primary
+    }
+    return Text(text)
   }
 
   /// Without anything to write on the last line, its marks stand beside the title.
@@ -102,6 +127,9 @@ struct ThreadRow: View {
   /// Settle and snooze at hand, where the time was.
   private var quickActions: some View {
     HStack(spacing: 0) {
+      if hasDraft, let draft = model.unsent.first(where: { $0.place == .thread(thread.ref) }) {
+        Button("Discard Draft", systemImage: "xmark") { model.discard(draft) }.help("Discard draft")
+      }
       if shelf == .snoozed {
         Button("Wake", systemImage: "sun.max") { model.wake([thread.ref]) }.help("Wake")
       } else if thread.canSnooze, shelf != .settled {
@@ -122,6 +150,33 @@ struct ThreadRow: View {
   }
 
   @ViewBuilder private var marks: some View {
+    if !shelf.isQuiet, hasDraft { DraftPen() }
+    if choices.rowShowsActivity {
+      if terminals > 0 {
+        Button {
+          model.destination = .thread(thread.ref)
+          model.showsTerminal = true
+        } label: { Image(systemName: "terminal").foregroundStyle(.teal).contentShape(.rect) }
+          .buttonStyle(.plain).help(ThreadCard.terminals(terminals))
+      }
+      if thread.runningSubagents > 0 {
+        HStack(spacing: 2) {
+          Image(systemName: "person.2").imageScale(.small)
+          Text(thread.runningSubagents, format: .number).monospacedDigit()
+        }
+        .help(thread.runningSubagents == 1 ? "1 subagent running" : "\(thread.runningSubagents) subagents running")
+      }
+    }
+    if choices.rowShowsIssues, let issue = thread.issues.first {
+      Button { if thread.issues.count == 1, let url = URL(string: issue.url) { model.destination = .thread(thread.ref); model.open(link: url) } else { open([]) } } label: {
+        HStack(spacing: 2) {
+          Image(systemName: "smallcircle.filled.circle").imageScale(.small)
+          Text(thread.issues.count == 1 ? issue.key : "×\(thread.issues.count)")
+        }
+        .fixedSize().contentShape(.rect)
+      }
+      .buttonStyle(.plain).help(thread.issues.map { "\($0.key) \($0.title)" }.joined(separator: "\n"))
+    }
     if choices.rowShowsPullRequest, !thread.pullRequests.isEmpty {
       Button { open(thread.pullRequests) } label: { PullRequestMark(requests: thread.pullRequests).contentShape(.rect) }.buttonStyle(.plain)
     }
@@ -137,6 +192,13 @@ struct ThreadRow: View {
   }
 
   @ViewBuilder private var status: some View {
+    switch model.server(thread.serverId)?.status {
+    case .offline: Label("Offline", systemImage: "wifi.slash").foregroundStyle(.secondary)
+    default: ownStatus
+    }
+  }
+
+  @ViewBuilder private var ownStatus: some View {
     switch thread.rowStatus {
     case .approval: Label("Approval", systemImage: "exclamationmark.shield").foregroundStyle(.orange)
     case .question where thread.needsAction: Label("Needs You", systemImage: "hand.raised").foregroundStyle(.orange)
@@ -146,7 +208,8 @@ struct ThreadRow: View {
     case .limited: Label("Limited", systemImage: "gauge.with.dots.needle.100percent").foregroundStyle(.red)
     case .waiting: busy("Waiting", "hourglass", since: thread.waitingSince).foregroundStyle(.secondary)
     case .working:
-      busy(thread.isPreparing ? "Setting Up" : "Working", "ellipsis", since: thread.workingSince).symbolEffect(.variableColor.iterative).foregroundStyle(.tint)
+      busy(thread.isPreparing ? "Setting Up" : thread.hasGoal ? "Goal" : "Working", "ellipsis", since: thread.workingSince).symbolEffect(.variableColor.iterative).foregroundStyle(.tint)
+    case .ready where thread.hasWoken(at: now): Label("Woke", systemImage: "sun.max").foregroundStyle(.tint)
     case .ready where thread.isUnread: Label("Done", systemImage: "checkmark.circle").foregroundStyle(.green)
     case .ready where shelf == .snoozed:
       Label(SnoozeChoice.remaining(until: thread.snoozedUntil ?? now, now: now), systemImage: "clock").foregroundStyle(.secondary).monospacedDigit()
@@ -255,7 +318,7 @@ struct TitleField: NSViewRepresentable {
   func updateNSView(_ field: Field, context: Context) {}
 }
 
-private struct TightLabelStyle: LabelStyle {
+struct TightLabelStyle: LabelStyle {
   var showsTitle = true
 
   func makeBody(configuration: Configuration) -> some View {
@@ -267,7 +330,7 @@ private struct TightLabelStyle: LabelStyle {
 }
 
 /// Clear on a row in any state, and lit up under the pointer.
-private struct RowActionStyle: ButtonStyle {
+struct RowActionStyle: ButtonStyle {
   static let inset = 6.0
   @State private var isHovered = false
 

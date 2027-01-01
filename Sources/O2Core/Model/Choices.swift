@@ -85,6 +85,15 @@ import T3Kit
   package var rowShowsMachine: Bool { flag("row.machine", true) }
   package var rowShowsAgent: Bool { flag("row.agent", true) }
   package var rowShowsPullRequest: Bool { flag("row.pullRequest", true) }
+  package var rowShowsIssues: Bool { flag("row.issues", true) }
+  /// Terminals in which something runs, and subagents.
+  package var rowShowsActivity: Bool { flag("row.activity", true) }
+
+  /// The buttons at the bottom of the sidebar that someone took away.
+  package var hiddenPages: Set<Page> {
+    get { Set((self["sidebarHiddenPages"]?.array ?? []).compactMap { $0.string.flatMap(Page.init) }) }
+    set { self["sidebarHiddenPages"] = .array(newValue.map { JSON($0.rawValue) }.sorted { $0.string! < $1.string! }) }
+  }
 
   // MARK: Questions
 

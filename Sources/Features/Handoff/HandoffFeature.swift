@@ -13,6 +13,7 @@ package enum HandoffFeature: FeatureModule {
       isAvailable: { HandoffStore.shared.movable($0) != nil }) { model in
         if let thread = HandoffStore.shared.movable(model) { HandoffStore.shared.ask(thread) }
       })
+    app.continueElsewhere = { ref, model in HandoffStore.shared.movable(model, ref).map { thread in { HandoffStore.shared.ask(thread) } } }
     // T3 has these under its environments, so they sit right below Machines.
     app.settings.append(SettingsPane("linked-machines", title: "Linked Machines", symbol: "link", order: 15) { LinkedMachinesPane() })
     app.settingsEntries.append(SettingsEntry(

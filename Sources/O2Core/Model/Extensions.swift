@@ -36,6 +36,10 @@ package struct Extensions {
   package var messageActions: [MessageAction] = []
   /// Adds a file to the message box of what is open.
   package var attachFile: ((URL, AppModel) -> Void)?
+  /// Starts moving a thread to another machine. Nil when it can't move now.
+  package var continueElsewhere: ((Ref, AppModel) -> (() -> Void)?)?
+  /// Takes a draft out of the message box for good, or until `putBack`. `over` lets go of its files.
+  package var discardDraft: ((String, AppModel) -> (putBack: () -> Void, over: () -> Void))?
   /// Plays film or sound attached to a message.
   package var playAttachment: ((Entry.Attachment, AppModel) -> Void)?
   /// Buttons in the message box, before the one that sends.

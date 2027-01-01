@@ -10,7 +10,7 @@ enum Actions {
 
   static func canAttach(_ model: AppModel) -> Bool {
     switch model.destination {
-    case .thread, .newThread(.some): true
+    case .thread, .newThread(.some, _): true
     default: false
     }
   }
