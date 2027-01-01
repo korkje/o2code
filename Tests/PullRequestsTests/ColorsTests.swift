@@ -52,11 +52,11 @@ import Testing
     var start = ContinuousClock.now
     let colors = file.colors()
     print("20k lines coloured in", ContinuousClock.now - start)
-    #expect(ContinuousClock.now - start < .seconds(2))
+    #expect(ContinuousClock.now - start < enoughTime)
     start = .now
     let (text, _) = PatchText.render(file, marked: [], colors: colors)
     print("and rendered with them in", ContinuousClock.now - start)
-    #expect(ContinuousClock.now - start < .seconds(2))
+    #expect(ContinuousClock.now - start < enoughTime)
     #expect(text.length > 500_000)
   }
 

@@ -109,6 +109,6 @@ import Testing
     let body = String(repeating: "A line with `code`, **bold** and #12.\n", count: 2000)
     let start = ContinuousClock.now
     _ = Prose.blocks(body, base: URL(string: "https://host.invalid/org/repo"))
-    #expect(ContinuousClock.now - start < .seconds(2))
+    #expect(ContinuousClock.now - start < enoughTime)
   }
 }

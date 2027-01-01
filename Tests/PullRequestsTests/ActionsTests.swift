@@ -182,7 +182,7 @@ private let detail: JSON = [
     #expect(starts.count == 20_001)
     #expect(text.length > 500_000)
     print("20k lines parsed and rendered in", ContinuousClock.now - start)
-    #expect(ContinuousClock.now - start < .seconds(2))
+    #expect(ContinuousClock.now - start < enoughTime)
   }
 
   @Test func numbersLinkInTheThreadsRepository() {
