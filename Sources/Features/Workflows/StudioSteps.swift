@@ -38,6 +38,21 @@ extension WorkflowsFeature {
         else { return print("no run \(argument)") }
         state.runId = found.id
       case "back": state.runId = nil
+      case "key":
+        let key = argument == "return" ? "\r" : argument
+        print("key \(argument):", state.press(key, feed: feed, server: server.id), "picked \(state.runId ?? "first") armed \(state.armed?.choice ?? "-")")
+      case "file":
+        let definitions = Definitions.shared
+        switch argument.split(separator: "=", maxSplits: 1).map(String.init) {
+        case let parts where parts.first == "new": definitions.create(parts.last ?? "new.ts", on: server.id)
+        case let parts where parts.first == "save": await definitions.save(parts.last ?? "", on: server, model: model)
+        case let parts where parts.first == "delete": await definitions.delete(parts.last ?? "", on: server, model: model)
+        // type=name|text puts text at the end of a draft.
+        case let parts where parts.first == "type":
+          let fields = (parts.last ?? "").split(separator: "|", maxSplits: 1).map(String.init)
+          if fields.count == 2 { definitions.drafts[Definitions.key(server.id, fields[0])]?.text += fields[1] }
+        default: definitions.selected[server.id] = argument
+        }
       case "answer":
         // choice|reason
         let fields = argument.split(separator: "|").map(String.init)

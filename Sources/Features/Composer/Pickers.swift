@@ -337,18 +337,19 @@ private struct ModelPicker: View {
 
   /// How much of the agent's allowance is left, where the server can tell.
   @ViewBuilder private var limits: some View {
+    let showsUsed = Choices.shared.showsUsedLimits
     let windows = draft.provider(tab)?["usageLimits"]?["windows"]?.array ?? []
     ForEach(windows, id: \.self) { window in
       if let label = window["label"]?.string, let used = window["usedPercent"]?.int {
         let left = max(0, 100 - used)
-        ProgressView(value: Double(left), total: 100) {
+        ProgressView(value: Double(showsUsed ? 100 - left : left), total: 100) {
           HStack {
             Text(label)
             Spacer()
-            Text("\(left)% left").foregroundStyle(.secondary)
+            Text(showsUsed ? "\(100 - left)% used" : "\(left)% left").foregroundStyle(.secondary)
           }.font(.caption)
         }
-        .accessibilityLabel("\(label) limit").accessibilityValue("\(left) percent left")
+        .accessibilityLabel("\(label) limit").accessibilityValue(showsUsed ? "\(100 - left) percent used" : "\(left) percent left")
       }
     }
   }

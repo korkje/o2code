@@ -326,3 +326,61 @@ private func date(_ text: String) -> Date { JSON.parseDate(text)! }
     #expect(RunLink.read(URL(string: "https://example.com/workflows?env=e1&run=r1")!) == nil)
   }
 }
+
+struct NeedsYouTests {
+  private func node(_ id: String, asked: String, kind: String? = nil) -> RunNode {
+    RunNode(run: WorkflowRun(id: id), questions: [WorkflowQuestion(runId: id, name: "ok", kind: kind, askedAt: asked)])
+  }
+
+  @Test func theQueueIsOldestFirstAndKeepsAnsweredRowsInPlace() {
+    let open = [node("b", asked: "2"), node("c", asked: "3")]
+    let answered = [node("a", asked: "1")]
+    #expect(NeedsYou.queue(open, answered: answered, kind: nil, newestFirst: false).map(\.id) == ["a", "b", "c"])
+    #expect(NeedsYou.queue(open, answered: answered, kind: nil, newestFirst: true).map(\.id) == ["c", "b", "a"])
+  }
+
+  @Test func anAnsweredRunKeepsItsPlaceOnceItsQuestionIsGone() {
+    let gone = RunNode(run: WorkflowRun(id: "a", updatedAt: "9"))
+    let asked = ["a": WorkflowQuestion(runId: "a", name: "ok", askedAt: "1")]
+    let rows = NeedsYou.queue([node("b", asked: "2")], answered: [gone], asked: asked, kind: nil, newestFirst: false)
+    #expect(rows.map(\.id) == ["a", "b"])
+  }
+
+  @Test func aKindNarrowsTheQueue() {
+    let open = [node("a", asked: "1", kind: "merge"), node("b", asked: "2")]
+    #expect(NeedsYou.queue(open, answered: [], kind: "merge", newestFirst: false).map(\.id) == ["a"])
+  }
+
+  @Test func answeringMovesOnThenBack() {
+    let queue = ["a", "b", "c"]
+    #expect(NeedsYou.next(queue, after: "a") { $0 != "a" } == "b")
+    #expect(NeedsYou.next(queue, after: "c") { $0 == "a" } == "a")
+    #expect(NeedsYou.next(queue, after: "b") { _ in false } == nil)
+  }
+
+  @Test func movingSkipsAnsweredRowsAndStopsAtTheEnds() {
+    let queue = ["a", "b", "c"]
+    #expect(NeedsYou.step(queue, from: "a", by: 1) { $0 != "b" } == "c")
+    #expect(NeedsYou.step(queue, from: "c", by: 1) { _ in true } == "c")
+    #expect(NeedsYou.step(queue, from: nil, by: -1) { _ in true } == "c")
+  }
+}
+
+struct DefinitionTests {
+  @Test func aNewFileIsTypeScript() {
+    #expect(DefinitionFiles.fileName(" release ") == "release.ts")
+    #expect(DefinitionFiles.fileName("release.mjs") == "release.mjs")
+    #expect(DefinitionFiles.fileName("  ") == nil)
+  }
+
+  @Test func anUntouchedDraftFollowsTheFileAndAnEditedOneIsWarned() {
+    var draft = DefinitionDraft(baseline: "a", text: "a")
+    draft.read("b")
+    #expect(draft == DefinitionDraft(baseline: "b", text: "b"))
+    draft.text = "mine"
+    draft.read("c")
+    #expect(draft.isStale && draft.text == "mine")
+    draft.read("mine")
+    #expect(!draft.isStale && !draft.isDirty)
+  }
+}

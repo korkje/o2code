@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import T3Kit
 
 // How an issue reads and what may be done to it: client-runtime/src/issuePresentation.ts and
@@ -151,5 +152,15 @@ nonisolated struct OlderComments: Sendable {
   private static func prepend(_ older: [JSON], to current: [JSON]) -> [JSON] {
     let seen = Set(current.map { $0.text("id") })
     return older.filter { !seen.contains($0.text("id")) } + current
+  }
+}
+
+/// A label's color as a host writes it, six hex digits with or without the sign.
+nonisolated enum IssueColor {
+  static func of(_ text: String?) -> Color? {
+    guard var digits = text, !digits.isEmpty else { return nil }
+    if digits.hasPrefix("#") { digits.removeFirst() }
+    guard digits.count == 6, let value = Int(digits, radix: 16) else { return nil }
+    return Color(red: Double(value >> 16) / 255, green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
   }
 }

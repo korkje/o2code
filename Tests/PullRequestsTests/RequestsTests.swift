@@ -109,7 +109,7 @@ private typealias Row = PullRequests.Entry
     var filter = Filters()
     filter.search = #"is:pr -is:draft review:required checks:success label:"needs tests",bug -label:wip author:@me sync"#
     #expect(filter.input == [
-      "state":"open","involvement":"all","limit":50,"query":"sync",
+      "state":"open","involvement":"all","limit":99,"query":"sync",
       "filters":["draft":"hide","review":"review-required","checks":"passing","labels":[["needs tests","bug"]],"excludedLabels":["wip"],"author":"@me"],
     ])
     filter.search = "author:first author:second status:pending type:pr"

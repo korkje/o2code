@@ -52,6 +52,7 @@ struct DeviceSetting {
   static let all: [DeviceSetting] = [
     .init(name: "boringSidebarEnabled", title: "Group by project", fallback: false),
     .init(name: "sidebarWorkingShelfEnabled", title: "Working section", fallback: true),
+    .init(name: "usageLimitsShowUsed", title: "Show usage consumed", fallback: false),
     .init(name: "sidebarProjectSortOrder", title: "Project order", fallback: "updated_at"),
     .init(name: "row.branch", title: "Branch under a title", fallback: false),
     .init(name: "row.machine", title: "Machine under a title", fallback: true),

@@ -10,14 +10,19 @@ nonisolated struct Patch: Identifiable {
   var omitted = false
   var added = 0
   var removed = 0
+  /// Set where hiding whitespace left nothing to show.
+  var whitespaceOnly = false
 
   struct Line {
     let text: String
     let before: Int?
     let after: Int?
+    /// Shown as unchanged because only its whitespace changed; the host still counts it as added.
+    var unchanged = false
 
     var position: JSON? {
-      switch (before, after) {
+      if unchanged, let after { return ["kind":"added","newLine":.number(Double(after))] }
+      return switch (before, after) {
       case let (old?, new?): ["kind":"context","side":"right","oldLine":.number(Double(old)),"newLine":.number(Double(new))]
       case let (old?, nil): ["kind":"deleted","oldLine":.number(Double(old))]
       case let (nil, new?): ["kind":"added","newLine":.number(Double(new))]

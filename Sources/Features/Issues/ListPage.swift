@@ -11,6 +11,12 @@ private struct PageLoad: Hashable {
   let changes: Int
 }
 
+/// A saved view being named: a new one, or `old` renamed.
+private struct Naming {
+  var name: String
+  var old: String?
+}
+
 struct ListPage: View {
   @Environment(AppModel.self) private var model
   @State private var list = IssueList()
@@ -19,7 +25,10 @@ struct ListPage: View {
   @State private var generation = 0
   @State private var asked = 0
   @State private var options = false
-  @State private var name = ""
+  /// The saved view picked last, and the name being typed for a new or renamed one.
+  @State private var viewName = ""
+  @State private var naming: Naming?
+  @FocusState private var searching: Bool
   @State private var offered = Offered()
   @State private var refusal: String?
   @AppStorage("issues.savedViews") private var saved = ""
@@ -43,14 +52,21 @@ struct ListPage: View {
     Listing.groups(list.held, query: Filters.query(filters.search), projects: projects, sort: filters.sort)
   }
 
+  /// How wide the list was dragged, or 0 for as it comes.
+  @AppStorage("issues.listWidth") private var listWidth = 0.0
+
   var body: some View {
     GeometryReader { proxy in
       HStack(spacing: 0) {
         if selection == nil || proxy.size.width >= 760 {
-          column.frame(maxWidth: selection == nil ? .infinity : min(410, proxy.size.width * 0.44))
+          if selection == nil {
+            column.frame(maxWidth: .infinity)
+          } else {
+            column.frame(width: ListWidth.shown(listWidth, in: proxy.size.width))
+          }
         }
         if let selection {
-          Divider()
+          SplitHandle(width: $listWidth, total: proxy.size.width, isShown: proxy.size.width >= 760)
           Detail(ref: selection, dismiss: { self.selection = nil }).id(selection)
         }
       }
@@ -103,7 +119,7 @@ struct ListPage: View {
   private var header: some View {
     VStack(spacing: 9) {
       HStack {
-        SearchField("Search Issues", text: Binding(get: { filters.search }, set: { filters.search = String($0.prefix(200)) }))
+        SearchField("Search Issues", text: Binding(get: { filters.search }, set: { filters.search = String($0.prefix(200)) }), focus: $searching)
         Button("Filters", systemImage: isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease") {
           options.toggle()
         }.help("Filters").popover(isPresented: $options) { filterForm }
@@ -113,6 +129,7 @@ struct ListPage: View {
             Text("Newest").tag("created")
           }.pickerStyle(.inline)
         }.menuIndicator(.hidden).fixedSize().help("Sort")
+        viewsMenu
         Button("New Issue", systemImage: "square.and.pencil") { IssuesUI.shared.composing = true }.help("New issue")
           .disabled(model.servers.isEmpty)
         Button("Refresh", systemImage: "arrow.clockwise") { generation += 1 }.keyboardShortcut("r").help("Refresh")
@@ -137,6 +154,72 @@ struct ListPage: View {
         }
       }
     }.padding(12)
+    // The list's own ⌘F, ahead of the menu's Find, which has no text to search here.
+    .background { Button("Find") { searching = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) }
+  }
+
+  // MARK: Saved views
+
+  private var viewsMenu: some View {
+    let views = SavedView.list(saved)
+    let selected = views.first { $0.name == viewName } ?? views.first { $0.filters == filters }
+    let modified = selected.map { $0.filters != filters } ?? false
+    return Menu {
+      ForEach(views) { view in
+        Toggle(view.name, isOn: Binding(get: { view.name == selected?.name && !modified }, set: { _ in
+          (viewName, filters) = (view.name, view.filters)
+        }))
+      }
+      if !views.isEmpty { Divider() }
+      Button("Save Current View…") { naming = Naming(name: filters.who == "assigned" ? filters.suggestedName : "") }
+      if let selected {
+        if modified {
+          Button("Update Saved View") {
+            saved = SavedView.store(views.map { $0.name == selected.name ? SavedView(name: $0.name, filters: filters) : $0 })
+          }
+        }
+        Button("Rename View…") { naming = Naming(name: selected.name, old: selected.name) }
+        Button("Delete View", role: .destructive) { saved = SavedView.store(views.filter { $0.name != selected.name }); viewName = "" }
+      }
+    } label: {
+      Label(selected.map { $0.name + (modified ? " (modified)" : "") } ?? "Saved Views",
+            systemImage: selected == nil ? "bookmark" : "bookmark.fill")
+    }
+    .menuIndicator(.hidden).fixedSize().help(selected.map { "View: \($0.name)\(modified ? ", changed" : "")" } ?? "Saved views")
+    .popover(isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) { namingForm(views) }
+  }
+
+  @ViewBuilder private func namingForm(_ views: [SavedView]) -> some View {
+    if let naming {
+      let refusal = SavedView.refusal(naming.name, in: views, editing: naming.old)
+      VStack(alignment: .leading, spacing: 10) {
+        Text(naming.old == nil ? "Save View" : "Rename View").font(.headline)
+        TextField("View name", text: Binding(get: { naming.name }, set: { self.naming?.name = String($0.prefix(60)) }))
+          .onSubmit(keepName)
+        if !naming.name.isEmpty, let refusal { Text(refusal).font(.callout).foregroundStyle(.secondary) }
+        HStack {
+          Spacer()
+          Button("Cancel") { self.naming = nil }.keyboardShortcut(.cancelAction)
+          Button("Save", action: keepName).keyboardShortcut(.defaultAction).disabled(refusal != nil)
+        }
+      }.padding(16).frame(width: 260)
+    }
+  }
+
+  private func keepName() {
+    guard let naming else { return }
+    let views = SavedView.list(saved), name = naming.name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard SavedView.refusal(name, in: views, editing: naming.old) == nil else { return }
+    if let old = naming.old {
+      saved = SavedView.store(views.map { view in
+        var view = view
+        if view.name == old { view.name = name }
+        return view
+      })
+    } else {
+      saved = SavedView.store(views + [SavedView(name: name, filters: filters)])
+    }
+    (viewName, self.naming) = (name, nil)
   }
 
   /// Whether anything but the search and the order narrows the list.
@@ -300,6 +383,11 @@ struct ListPage: View {
   }
 
   @ViewBuilder private func menu(_ issue: Issue) -> some View {
+    // The panel on the right holds several at once, in tabs.
+    Button("Open in Side Panel", systemImage: "sidebar.right") {
+      model.show(Panel(.issue, issue.ref.panelValue, title: issue.displayKey))
+    }
+    Divider()
     Button("Start Thread", systemImage: "square.and.pencil") { Handoff.start(issue, in: model) }
     Button("Link to Thread…", systemImage: "link.badge.plus") { IssuesUI.shared.linking = issue }
     Divider()
@@ -310,15 +398,6 @@ struct ListPage: View {
 
   private var filterForm: some View {
     Form {
-      let views = SavedView.list(saved)
-      if !views.isEmpty {
-        Picker("Saved View", selection: Binding(
-          get: { views.first { $0.filters == filters }?.name ?? "" },
-          set: { name in if let view = views.first(where: { $0.name == name }) { filters = view.filters } })) {
-          Text("None").tag("")
-          ForEach(views) { Text($0.name).tag($0.name) }
-        }
-      }
       Picker("Machine", selection: $filters.machine) {
         Text("All Machines").tag("")
         ForEach(model.servers) { Text($0.name).tag($0.id) }
@@ -367,21 +446,7 @@ struct ListPage: View {
       }
       if offered.failed.people { Text("The people could not be read.").foregroundStyle(.secondary) }
       if offered.more.people { Text("More people exist than are listed here.").foregroundStyle(.secondary) }
-      LabeledContent("Save as View") {
-        HStack {
-          TextField("View name", text: $name, prompt: Text(filters.suggestedName)).labelsHidden()
-          Button("Save") {
-            let typed = name.trimmingCharacters(in: .whitespaces)
-            let title = typed.isEmpty && filters.who == "assigned" ? filters.suggestedName : typed
-            saved = SavedView.store(views.filter { $0.name != title } + [SavedView(name: title, filters: filters)])
-            name = ""
-          }.disabled((name.trimmingCharacters(in: .whitespaces).isEmpty && filters.who != "assigned") || filters == Filters())
-        }
-      }
       HStack {
-        if let view = views.first(where: { $0.filters == filters }) {
-          Button("Delete View") { saved = SavedView.store(views.filter { $0 != view }) }
-        }
         Spacer()
         Button("Clear Filters") { filters = Filters() }
         Button("Done") { options = false }.keyboardShortcut(.defaultAction)
@@ -433,7 +498,8 @@ struct ListPage: View {
     case "refresh": generation += 1
     case "more": if let group = groups.first(where: { !$0.more.isEmpty }) { Task { await list.loadMore(group, servers: model.servers) } }
     case "save-view":
-      saved = SavedView.store(SavedView.list(saved).filter { $0.name != step.argument } + [SavedView(name: step.argument, filters: filters)])
+      naming = Naming(name: step.argument)
+      keepName()
     case "list":
       print(
         "[\(step.argument)] groups", groups.map { "\($0.tracker.name) \($0.rows.map(\.displayKey)) more \($0.more.count) errors \($0.errors.count)" },
@@ -460,22 +526,46 @@ private struct IssueRow: View {
         if let author = issue.author { Text(author).foregroundStyle(.secondary) }
         if let machine { Text(machine).foregroundStyle(.secondary) }
         Spacer(minLength: 0)
-        if !issue.labels.isEmpty {
-          let more = issue.labels.count - 3
-          Label(issue.labels.prefix(3).map(\.name).joined(separator: ", ") + (more > 0 ? " +\(more)" : ""), systemImage: "tag")
-            .foregroundStyle(.secondary).truncationMode(.tail).help(issue.labels.map(\.name).joined(separator: ", "))
-        }
-        if !issue.assignees.isEmpty {
-          let names = issue.assignees.map(\.login).joined(separator: ", ")
-          Label("\(issue.assignees.count)", systemImage: "person").help("Assigned to \(names)")
-            .accessibilityLabel("Assigned to \(names)")
-        }
+        if !issue.assignees.isEmpty { Faces(people: issue.assignees) }
         if issue.commentCount > 0 {
           Label("\(issue.commentCount)", systemImage: "bubble.left").help("\(issue.commentCount) comments")
             .accessibilityLabel("\(issue.commentCount) comments")
         }
       }.font(.callout).lineLimit(1).labelStyle(CountLabel())
+      if !issue.labels.isEmpty {
+        HStack(spacing: 8) {
+          ForEach(issue.labels.prefix(3), id: \.name) { label in
+            HStack(spacing: 3) {
+              Circle().fill(IssueColor.of(label.color) ?? .secondary).frame(width: 7, height: 7).accessibilityHidden(true)
+              Text(label.name)
+            }
+          }
+          if issue.labels.count > 3 { Text("+\(issue.labels.count - 3)") }
+        }
+        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        .help(issue.labels.map(\.name).joined(separator: ", ")).accessibilityElement(children: .combine)
+      }
     }.padding(.vertical, 6).contentShape(.rect)
+  }
+}
+
+/// Who an issue is assigned to, as small pictures, or their initial where there is none.
+private struct Faces: View {
+  let people: [Person]
+
+  var body: some View {
+    let names = people.map(\.login).joined(separator: ", ")
+    HStack(spacing: -4) {
+      ForEach(people.prefix(3), id: \.login) { person in
+        AsyncImage(url: person.avatar.flatMap(Web.url)) { $0.resizable() } placeholder: {
+          Text(person.login.prefix(1).uppercased()).font(.system(size: 9, weight: .semibold))
+            .frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary)
+        }
+        .frame(width: 16, height: 16).clipShape(.circle)
+      }
+      if people.count > 3 { Text("+\(people.count - 3)").font(.caption).padding(.leading, 6) }
+    }
+    .help("Assigned to \(names)").accessibilityElement().accessibilityLabel("Assigned to \(names)")
   }
 }
 
@@ -535,5 +625,40 @@ struct IssueLinkItems: View {
       Button("Copy Link", systemImage: "link") { model.copy(link.absoluteString) }
     }
     Button("Copy Key", systemImage: "number") { model.copy(key) }
+  }
+}
+
+/// The list beside an open one: as wide as it was dragged, and never so wide the detail goes.
+nonisolated enum ListWidth {
+  static func shown(_ dragged: Double, in total: Double) -> Double {
+    let wanted = dragged == 0 ? min(410, total * 0.44) : dragged
+    return max(260, min(wanted, total - 420))
+  }
+}
+
+/// The line between the two, which drags. A double click puts it back.
+private struct SplitHandle: View {
+  @Binding var width: Double
+  let total: Double
+  let isShown: Bool
+  @State private var from: Double?
+
+  var body: some View {
+    if isShown {
+      Divider().overlay {
+        Color.clear.frame(width: 9).contentShape(.rect).pointerStyle(.columnResize)
+          .gesture(
+            DragGesture(coordinateSpace: .global)
+              .onChanged { drag in
+                let start = from ?? ListWidth.shown(width, in: total)
+                from = start
+                width = ListWidth.shown(max(1, start + drag.translation.width), in: total)
+              }
+              .onEnded { _ in from = nil }
+          )
+          .onTapGesture(count: 2) { width = 0 }
+      }
+      .accessibilityHidden(true)
+    }
   }
 }

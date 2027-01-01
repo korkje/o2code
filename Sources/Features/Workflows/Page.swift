@@ -85,7 +85,7 @@ struct WorkflowsPage: View {
         Button("New Task", systemImage: "plus") { state.edit(nil, on: server, model: model) }
           .disabled(server.status != .online || feed.schedules != .ready)
           .fixedSize()
-      } else {
+      } else if state.section != .definitions {
         Menu("Start…", systemImage: "play") {
           ForEach(feed.snapshot.workflows) { workflow in
             Button(workflow.name) { state.sheet = .start(StartModel(server: server, workflow: workflow.name)) }
@@ -129,7 +129,11 @@ struct WorkflowsPage: View {
       case .ready:
         VStack(spacing: 0) {
           Notices(server: server, feed: feed)
-          if state.section == .workflows { WorkflowList(server: server, feed: feed) } else { RunsView(server: server, feed: feed) }
+          switch state.section {
+          case .workflows: WorkflowList(server: server, feed: feed)
+          case .definitions: DefinitionsView(server: server, feed: feed).id(server.id)
+          default: RunsView(server: server, feed: feed)
+          }
         }
       case .loading:
         if server.status == .online {
@@ -251,7 +255,7 @@ struct NoRuns: View {
     ContentUnavailableView(
       "No Workflow Runs Yet", systemImage: Page.workflows.symbol,
       description: Text(
-        "A workflow ties agents, code, schedules and questions to you into one run that survives restarts. Write one in T3 Code under Definitions, or ask an agent to."
+        "A workflow ties agents, code, schedules and questions to you into one run that survives restarts. Write one under Definitions, or ask an agent to."
       ))
   }
 }

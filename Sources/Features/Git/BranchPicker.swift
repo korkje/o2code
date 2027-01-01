@@ -99,6 +99,17 @@ struct BranchPicker: View {
     return name.isEmpty || list.branches.contains { $0.name == name } ? nil : name
   }
 
+  /// The pull request typed as a number or pasted as an address (parsePullRequestReference).
+  private var pullRequest: (label: String, url: URL)? {
+    let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let url = URL(string: text), url.scheme == "https", url.path.contains(/\/(pull|merge_requests|pullrequest|pull-requests)\/\d+/) {
+      return ("Open Pull Request", url)
+    }
+    guard let number = text.wholeMatch(of: /#([1-9]\d*)/)?.1, let repository = project?.repository, repository.contains("/") else { return nil }
+    let page = repository.hasPrefix("gitlab") ? "-/merge_requests" : "pull"
+    return URL(string: "https://\(repository)/\(page)/\(number)").map { ("Open Pull Request #\(number)", $0) }
+  }
+
   var body: some View {
     let connection = model.server(place.checkout.server)?.connection
     VStack(spacing: 0) {
@@ -155,6 +166,17 @@ struct BranchPicker: View {
       ScrollViewReader { proxy in
         ScrollView {
           LazyVStack(spacing: 1) {
+            // Its panel has Check Out, into a new worktree or this folder.
+            if let pullRequest {
+              Button {
+                model.open(link: pullRequest.url)
+                dismiss()
+              } label: {
+                Label(pullRequest.label, systemImage: "arrow.triangle.pull")
+                  .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 5).contentShape(.rect)
+              }
+              .buttonStyle(.plain)
+            }
             ForEach(list.branches) { row($0).id($0.id) }
             if let newName {
               Button { create() } label: {

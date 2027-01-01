@@ -63,6 +63,11 @@ import T3Kit
     get { pick("toolCallVisibility", .all) }
     set { self["toolCallVisibility"] = JSON(newValue.rawValue) }
   }
+  /// What is used of a usage limit, in place of what is left.
+  package var showsUsedLimits: Bool {
+    get { flag("usageLimitsShowUsed", false) }
+    set { self["usageLimitsShowUsed"] = .bool(newValue) }
+  }
   package var opensAtLastMessage: Bool { flag("openThreadsAtLastUserMessage", false) }
 
   package static let textSizes = 11.0...20.0

@@ -18,6 +18,9 @@ struct PatchText: NSViewRepresentable {
   /// The lines that have a view under them.
   var slots: [Int] = []
   var split = false
+  var wraps = true
+  /// Given the diff's height, where it stands in a page that scrolls.
+  var fits: ((CGFloat) -> Void)?
   var jump: Jump?
   @Binding var selection: ClosedRange<Int>?
   var card: (Int) -> AnyView = { _ in AnyView(EmptyView()) }
@@ -54,7 +57,8 @@ struct PatchText: NSViewRepresentable {
   func updateNSView(_ panes: DiffPanes, context: Context) {
     let coordinator = context.coordinator
     coordinator.selection = $selection
-    let rearranged = panes.arrange(split: split)
+    panes.fits = fits
+    let rearranged = panes.arrange(split: split, wraps: wraps)
     let texts = panes.texts
     texts.forEach { $0.comment = comment }
     let same = !rearranged && coordinator.shown?.id == file.id
@@ -63,6 +67,7 @@ struct PatchText: NSViewRepresentable {
       coordinator.colored = !colors.isEmpty
       if split, coordinator.pairs?.file != file.id { coordinator.pairs = (file.id, file.pairs()) }
       show(texts, pairs: split ? coordinator.pairs?.rows : nil, fresh: !same, coordinator: coordinator)
+      panes.measure()
     } else if !coordinator.colored, !colors.isEmpty {
       // Colour alone, which leaves the layout, the place and the selection as they are.
       coordinator.colored = true
@@ -98,6 +103,7 @@ struct PatchText: NSViewRepresentable {
                                          heights: view.heights(rows: rooms), colors: colors)
       view.starts = starts
       let scroll = view.enclosingScrollView
+      let paged = scroll is PageScrollView
       let place = scroll?.contentView.bounds.origin ?? .zero
       view.textStorage?.setAttributedString(output)
       view.show(rooms, fresh: fresh) { row in
@@ -111,7 +117,7 @@ struct PatchText: NSViewRepresentable {
         scroll?.contentView.scroll(to: place)
       } else {
         view.setSelectedRange(NSRange(location: 0, length: 0))
-        view.scrollToBeginningOfDocument(nil)
+        if !paged { view.scrollToBeginningOfDocument(nil) }
       }
       view.delegate = coordinator
     }
@@ -244,6 +250,8 @@ extension NSAttributedString.Key {
 /// Lays the cards over the room the text keeps for them.
 final class DiffTextView: NSTextView {
   var comment: (() -> Void)?
+  /// A card took another height, and with it the text.
+  var resized: (() -> Void)?
   /// Where each row starts, and the line of the file it shows.
   var starts = [Int]()
   var lines = [Int?]()
@@ -324,6 +332,7 @@ final class DiffTextView: NSTextView {
       abs(style.minimumLineHeight - height) > 0.5 else { return }
     textStorage.addAttribute(.paragraphStyle, value: PatchText.room(height), range: found)
     needsLayout = true
+    resized?()
     if let sought, sought.until > .now { scroll(toCharacter: sought.character) }
   }
 
@@ -365,6 +374,11 @@ final class DiffTextView: NSTextView {
     layoutManager.ensureLayout(for: textContainer)
     sizeToFit()
     let rect = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: character), effectiveRange: nil)
+    if scroll is PageScrollView {
+      // The page is what moves, far enough to show some of what leads up to the line and what follows.
+      scrollToVisible(NSRect(x: 0, y: max(0, rect.minY + textContainerOrigin.y - 56), width: 1, height: 260))
+      return
+    }
     let end = max(0, frame.height - scroll.contentView.bounds.height)
     let x = scroll.contentView.bounds.minX
     scroll.contentView.scroll(to: NSPoint(x: x, y: min(end, max(0, rect.minY + textContainerOrigin.y - 56))))

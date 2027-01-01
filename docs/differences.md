@@ -171,44 +171,44 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 
 ## Pull requests, issues, workflows, usage
 
-- ⬜ Code tab shows one file at a time
-- ⬜ Whitespace changes are not hidden in PR diffs
-- ⬜ PR filters and sort are forgotten
-- ⬜ PR list row says different things
-- ⬜ No one-click Approve
-- ⬜ Posting a comment or review asks twice
-- ⬜ Commenting is a modal sheet
-- ⬜ Only one PR or issue open at a time
+- ✅ Code tab shows one file at a time
+- ✅ Whitespace changes are not hidden in PR diffs
+- ✅ PR filters and sort are forgotten
+- ✅ PR list row says different things
+- ✅ No one-click Approve
+- ✅ Posting a comment or review asks twice
+- ✅ Commenting is a modal sheet
+- ➖ Only one PR or issue open at a time: others open in the side panel, which has tabs
 - ➖ Usage chart is a different chart: bars, with a split by model
-- ⬜ Limit bars do not name the accounts
+- ✅ Limit bars do not name the accounts
 - ➖ Workflows opens on another view: what waits comes first
-- ⬜ No Definitions editor
-- ⬜ Needs you has no queue keys or queue filters
-- ⬜ A run's linked items leave the page
+- ✅ No Definitions editor
+- ✅ Needs you has no queue keys or queue filters
+- ⬜ A run's threads leave the page (pull requests and issues open beside it)
 - ➖ Workflows keeps the thread sidebar open: the list stays where it is on a Mac
-- ⬜ No "workflow runs about this" on PRs and issues
-- ⬜ Watched pull requests are invisible
-- ⬜ Cannot check out a PR from the branch picker
-- ⬜ A pasted PR address in search does not open it
-- ⬜ ⌘F does not reach the list search
-- ⬜ PR list refreshes less
-- ⬜ Groups show under every involvement
+- ✅ No "workflow runs about this" on PRs and issues
+- ✅ Watched pull requests are invisible
+- ✅ Cannot check out a PR from the branch picker
+- ✅ A pasted PR address in search does not open it
+- ✅ ⌘F does not reach the list search
+- ✅ PR list refreshes less
+- ✅ Groups show under every involvement
 - ➖ Quick actions on PR rows: the menu on right click
-- ⬜ Saved views are buried
-- ⬜ Signed-out PR state has no way forward
-- ⬜ Tabs differ
-- ⬜ PR header and Summary are arranged differently
-- ⬜ Check out and checks are harder to reach
-- ⬜ Long issue comments are not clipped
-- ⬜ Issue sections cannot be folded
-- ⬜ "Show usage consumed" is ignored
-- ⬜ Scheduled tasks live elsewhere and show less
-- ⬜ Usage has no "ChatGPT shared usage" link
-- ⬜ Page size
+- ✅ Saved views are buried
+- ✅ Signed-out PR state has no way forward
+- ✅ Tabs differ
+- ✅ PR header and Summary are arranged differently
+- ✅ Check out and checks are harder to reach
+- ✅ Long issue comments are not clipped
+- ✅ Issue sections cannot be folded
+- ✅ "Show usage consumed" is ignored
+- ➖ Scheduled tasks live elsewhere and show less: they stand with the workflows; the prompt shows now
+- ✅ Usage has no "ChatGPT shared usage" link
+- ✅ Page size
 - ➖ Filter controls: native pickers
-- ⬜ Issue header
-- ⬜ Activity count
-- ⬜ Issue row
+- ✅ Issue header
+- ✅ Activity count
+- ✅ Issue row
 - ➖ Extra issue actions: only adds to it
 - ➖ Start… menu on Workflows: only adds to it
 - ➖ Usage with no activity: says the same

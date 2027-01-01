@@ -19,7 +19,12 @@ struct LinkedRequests: View {
   var body: some View {
     let ordered = Self.ordered(links)
     let isOpen = unfolded.split(separator: " ").contains(Substring(thread.id))
+    let watching = links.filter(Self.isWatched).count
     VStack(alignment: .leading, spacing: 2) {
+      if watching > 0 {
+        Text("Watching \(watching) pull request\(watching == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
+          .help("The agent wakes when checks finish, someone comments, or the branch conflicts")
+      }
       if let current = ordered.first { row(current) }
       // It stays above the rows it shows, so the same place folds them again.
       if ordered.count > 1 {
@@ -54,7 +59,7 @@ struct LinkedRequests: View {
 
   @ViewBuilder private func row(_ item: JSON) -> some View {
     if let ref = Request(item.adding(["projectId": item["projectId"] ?? JSON(thread.projectId)]), server: thread.serverId) {
-      LinkedRow(ref: ref, item: item, stale: stale, linking: busy) { unlink(ref) }.id(item)
+      LinkedRow(ref: ref, item: item, stale: stale, linking: busy, unlink: { unlink(ref) }) { unwatch(ref) }.id(item)
     }
   }
 
@@ -76,6 +81,11 @@ struct LinkedRequests: View {
     return [current] + sorted[..<place] + sorted[(place + 1)...]
   }
 
+  /// A watch on a pull request that is still open (ThreadDetailsPrRow).
+  static func isWatched(_ link: JSON) -> Bool {
+    link["watch"]?.isNull == false && link.text("source") != "stack-dismissed" && (link["snapshot"]?["state"]?.string ?? "open") == "open"
+  }
+
   static func visible(_ thread: JSON) -> [JSON] {
     let links = thread.items("pullRequests")
     var rows = links.filter { $0.text("source") != "stack-dismissed" }
@@ -86,13 +96,17 @@ struct LinkedRequests: View {
     return rows
   }
 
-  private func unlink(_ ref: Request) {
+  private func unlink(_ ref: Request) { send(ref.link(thread.id, url: nil)) }
+
+  private func unwatch(_ ref: Request) { send(ref.unwatch(thread.id)) }
+
+  private func send(_ command: JSON) {
     guard let connection else { problem = "This machine is offline."; return }
     busy = true
     Task {
       defer { busy = false }
       do {
-        _ = try await connection.call("orchestration.dispatchCommand", ref.link(thread.id, url: nil), limit: .seconds(60))
+        _ = try await connection.call("orchestration.dispatchCommand", command, limit: .seconds(60))
         revision += 1
       } catch { problem = explain(error) }
     }
@@ -170,6 +184,7 @@ private struct LinkedRow: View {
   let stale: Int
   let linking: Bool
   let unlink: () -> Void
+  let stopWatching: () -> Void
   @State private var detail = JSON.null
   @State private var confirming: String?
   @State private var head: JSON?
@@ -198,9 +213,15 @@ private struct LinkedRow: View {
             }
           }.frame(maxWidth: .infinity, alignment: .leading)
         }.buttonStyle(CardButtonStyle())
+        if LinkedRequests.isWatched(item) {
+          Button("Stop Watching #\(ref.number)", systemImage: "eye", action: stopWatching)
+            .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(linking)
+            .help("Watching: the agent wakes when checks finish, someone comments, or the branch conflicts. Click to stop.")
+        }
         if busy { ProgressView().controlSize(.small) } else { action.controlSize(.small) }
         Menu("More", systemImage: "ellipsis") {
           RequestLinks(ref: ref, data: item)
+          if LinkedRequests.isWatched(item) { Button("Stop Watching", action: stopWatching).disabled(linking) }
           Button("Unlink", action: unlink).disabled(linking)
         }.labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().menuStyle(.borderlessButton)
       }

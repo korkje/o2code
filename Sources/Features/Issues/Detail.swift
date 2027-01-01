@@ -38,6 +38,9 @@ struct Detail: View {
               Description()
               Properties()
               Related()
+              if let url = Web.url(issue.url) {
+                RunsAbout(input: ["subject": JSON(url.absoluteString), "issue": issue.runsReference])
+              }
               Activity()
               Composer().id("composer")
             }.padding(16).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
@@ -118,7 +121,13 @@ struct Detail: View {
           Button("Save") { Task { await issue.saveEdit() } }.disabled(title.allSatisfy(\.isWhitespace) || issue.saving)
         }.controlSize(.small)
       } else {
-        Text(issue.title).font(.title3.bold()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .firstTextBaseline) {
+          Text(issue.title).font(.title3.bold()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+          if access.edit {
+            Button("Edit Title", systemImage: "pencil") { drafts[edit: key].title = issue.title }
+              .labelStyle(.iconOnly).buttonStyle(.borderless).help("Edit title")
+          }
+        }
       }
       HStack {
         if access.states.isEmpty {
@@ -176,6 +185,7 @@ struct Detail: View {
     case "edit-body": drafts[edit: issue.draftKey].body = step.argument.isEmpty ? data.text("body") : step.argument
     case "save": Task { await issue.saveEdit() }
     case "cancel": drafts[edit: issue.draftKey] = Drafts.Edit()
+    case "fold": issue.fold(step.argument)
     case "type": drafts[comment: issue.draftKey].body = step.argument
     case "comment": Task { await issue.comment() }
     case "quote": if let first = issue.comments.first { issue.quote(first.text("body")) }
@@ -202,9 +212,9 @@ private struct Description: View {
     let text = issue.data.text("body")
     VStack(alignment: .leading, spacing: 8) {
       HStack {
-        Text("Description").font(.headline).accessibilityAddTraits(.isHeader)
+        SectionTitle("Description", section: "description")
         Spacer()
-        if issue.access.edit && drafts[edit: key].body == nil {
+        if issue.access.edit && drafts[edit: key].body == nil && issue.isOpen("description") {
           Button("Edit Description", systemImage: "pencil") { drafts[edit: key].body = text }
             .labelStyle(.iconOnly).buttonStyle(.borderless).help("Edit description")
         }
@@ -216,13 +226,31 @@ private struct Description: View {
           Button("Cancel") { drafts[edit: key].body = nil }.keyboardShortcut(.cancelAction)
           Button("Save") { Task { await issue.saveEdit() } }.disabled(issue.saving || edited.utf16.count > 65536)
         }.controlSize(.small)
-      } else if text.allSatisfy(\.isWhitespace) {
-        Text("No description provided.").foregroundStyle(.secondary)
-      } else {
-        HostText(text)
+      } else if issue.isOpen("description") {
+        if text.allSatisfy(\.isWhitespace) { Text("No description provided.").foregroundStyle(.secondary) }
+        else { HostText(text) }
+        if issue.data["reactions"] != nil { Reactions(subject: nil, reactions: issue.data.items("reactions")) }
       }
-      if issue.data["reactions"] != nil { Reactions(subject: nil, reactions: issue.data.items("reactions")) }
     }
+  }
+}
+
+/// A heading that folds its section away.
+struct SectionTitle: View {
+  @Environment(IssueModel.self) private var issue
+  let title: String
+  let section: String
+  init(_ title: String, section: String) { (self.title, self.section) = (title, section) }
+
+  var body: some View {
+    let open = issue.isOpen(section)
+    Button { issue.fold(section) } label: {
+      HStack(spacing: 6) {
+        Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.secondary)
+          .rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
+        Text(title).font(.headline)
+      }.contentShape(.rect)
+    }.buttonStyle(.plain).accessibilityValue(open ? "Expanded" : "Collapsed").accessibilityAddTraits(.isHeader)
   }
 }
 
@@ -231,11 +259,12 @@ struct Writing: View {
   @Binding var text: String
   let label: String
   var height = 120.0
+  var placeholder: String?
 
   var body: some View {
     TextEditor(text: $text).font(.body).scrollContentBackground(.hidden).padding(6)
       .overlay(alignment: .topLeading) {
-        if text.isEmpty { Text(label).foregroundStyle(.placeholder).padding(.horizontal, 11).padding(.vertical, 6).allowsHitTesting(false).accessibilityHidden(true) }
+        if text.isEmpty { Text(placeholder ?? label).foregroundStyle(.placeholder).padding(.horizontal, 11).padding(.vertical, 6).allowsHitTesting(false).accessibilityHidden(true) }
       }
       .background(.background, in: .rect(cornerRadius: 6))
       .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))

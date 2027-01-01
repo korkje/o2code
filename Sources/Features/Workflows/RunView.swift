@@ -84,7 +84,7 @@ struct RunView: View {
       header(node, now: now)
       // A question is answerable without its step history, and read at full width.
       ForEach(node.questions) { question in
-        QuestionCard(server: server, question: question).id("\(question.id) \(question.askedAt)")
+        QuestionCard(server: server, question: question, node: node, feed: feed).id("\(question.id) \(question.askedAt)")
       }
       if run.status == .paused { pause(run, at: pausedAt, kept: steps?.contains { $0.status == "completed" } == true, now: now) }
       if let failure { Label(failure, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.red) }

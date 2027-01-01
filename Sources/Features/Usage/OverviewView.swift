@@ -37,12 +37,27 @@ struct OverviewView: View {
       if online.contains(where: { store.reading($0)?.loading == true }) {
         ProgressView("Reading usage…").frame(maxWidth: .infinity).padding(.top, 60)
       } else {
-        ContentUnavailableView(
-          "No Activity", systemImage: "chart.bar", description: Text("No activity in this window.")
-        ).frame(maxWidth: .infinity).padding(.top, 40)
+        VStack(spacing: 24) {
+          sharing
+          ContentUnavailableView(
+            "No Activity", systemImage: "chart.bar", description: Text("No activity in this window.")
+          ).frame(maxWidth: .infinity).padding(.top, 40)
+        }
       }
     } else {
       figures(merged)
+    }
+  }
+
+  /// A ChatGPT plan other apps share is managed at ChatGPT.
+  @ViewBuilder private var sharing: some View {
+    if !store.hidden.contains(.codex), LimitRules.sharesChatGpt(store.limitEnvironments(servers)) {
+      HStack {
+        Text("ChatGPT shared usage").foregroundStyle(.secondary)
+        Spacer()
+        Link("Manage Usage", destination: LimitRules.chatGptUsage)
+      }
+      .font(.callout)
     }
   }
 
@@ -90,6 +105,7 @@ struct OverviewView: View {
     let window = window
     VStack(alignment: .leading, spacing: 24) {
       total(merged, metric)
+      sharing
       providers(merged, metric)
       UsageChart(
         periods: window.hourly ? merged.hourly : merged.daily, window: window, metric: metric, models: merged.models,

@@ -73,6 +73,11 @@ nonisolated struct Request: Hashable, Identifiable {
     ])
   }
 
+  /// Ends the watch that wakes the thread's agent when this changes.
+  func unwatch(_ thread: String, commandId: String = UUID().uuidString.lowercased()) -> JSON {
+    key.adding(["type": "thread.pull-request.watch", "threadId": JSON(thread), "commandId": JSON(commandId), "watching": false])
+  }
+
   /// What someone types to link: a link, or a number in the thread's own repository.
   static func named(_ text: String, repository: String?, project: String, server: String) -> (ref: Request, url: String)? {
     let text = text.trimmingCharacters(in: .whitespacesAndNewlines)

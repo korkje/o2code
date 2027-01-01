@@ -351,6 +351,22 @@ struct StackActions: View {
   }
 }
 
+/// The two places to check a pull request out to, and what to paste in a terminal instead.
+struct CheckOutItems: View {
+  @Environment(Review.self) private var review
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    Button("In a Separate Worktree") { review.hand(.checkout(local: false), model: model) }
+    Button("In This Repository") { review.hand(.checkout(local: true), model: model) }
+    Divider()
+    if let command = CheckoutCommand.of(review.data, number: review.ref.number) {
+      Button("Copy Checkout Command") { model.copy(command) }
+    }
+    Button("Copy Branch Name") { model.copy(review.data.text("headBranch")) }.disabled(review.data.text("headBranch").isEmpty)
+  }
+}
+
 /// The actions menu, in the order of T3's.
 struct ActionsMenu: View {
   @Environment(Review.self) private var review
@@ -366,10 +382,7 @@ struct ActionsMenu: View {
     let beside = if case .thread = model.destination { true } else { false }
     Button(beside ? "Fix Findings in This Thread" : "Fix Findings in a Thread", systemImage: "hammer") { review.hand(.fix, model: model) }
       .disabled(review.preparing || review.activity.isNull)
-    Menu("Check Out") {
-      Button("In a Separate Worktree") { review.hand(.checkout(local: false), model: model) }
-      Button("In This Repository") { review.hand(.checkout(local: true), model: model) }
-    }.disabled(review.preparing)
+    Menu("Check Out") { CheckOutItems() }.disabled(review.preparing)
     if review.guidesEnabled && access.host.has("diff") {
       let running = review.guide["run"]?.text("_tag") == "Running"
       Button(running ? "Writing Guide…" : review.guide["guide"]?.object == nil ? "Write Guide" : "Rewrite Guide", systemImage: "map") {
@@ -391,9 +404,9 @@ struct ActionsMenu: View {
       Button("Edit Title and Description…") { review.editor = .edit }
     }
     if access.viewer.has("requestReviewers"), access.host["reviewers"]?.has("request") == true {
-      Button("Request Reviewers…") { review.editor = .reviewers }
+      Button("Request Reviewers…") { review.picking = .reviewers }
     }
-    if access.allows("labels") { Button("Edit Labels…") { review.editor = .labels } }
+    if access.allows("labels") { Button("Edit Labels…") { review.picking = .labels } }
     if access.editsMaintainerAccess {
       Toggle("Allow Edits from Maintainers", isOn: Binding(
         get: { data.has("maintainerCanModify") }, set: { review.perform(.maintainerEdits($0)) }))

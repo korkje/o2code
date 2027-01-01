@@ -7,12 +7,19 @@ struct QuestionCard: View {
   @Environment(AppModel.self) private var model
   let server: Server
   let question: WorkflowQuestion
+  /// The run that asks, on the page, where number keys pick a choice and an answer is remembered.
+  var node: RunNode?
+  var feed: Feed?
   /// Nil until a reason is asked for.
   @State private var reason: String?
   /// The choice that was pressed without the reason it needs.
   @State private var needsReason: String?
   @State private var isBusy = false
   @FocusState private var isTypingReason: Bool
+
+  private var armed: String? {
+    node == nil || PageState.shared.armed?.question != question.id ? nil : PageState.shared.armed?.choice
+  }
 
   var body: some View {
     let view = QuestionView(question)
@@ -36,13 +43,22 @@ struct QuestionCard: View {
         Flow {
           ForEach(Array(view.choices.enumerated()), id: \.offset) { index, choice in
             VStack(alignment: .leading, spacing: 3) {
-              choiceButton(choice, isFirst: index == 0)
+              choiceButton(choice, isFirst: armed.map { $0 == choice.value } ?? (index == 0))
+                .help(node != nil && index < 9 ? "Press \(index + 1), then Return" : "")
               if let description = choice.description {
                 Text(description).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                   .frame(maxWidth: 220, alignment: .leading)
               }
             }
           }
+        }
+        if let choice = view.choices.first(where: { $0.value == armed }) {
+          Text(
+            choice.requireReason && given.isEmpty
+              ? "\(choice.value) needs a reason. Press R, write it, then press Return."
+              : "Answer \(choice.value)? Press Return, or Escape to leave it."
+          )
+          .font(.callout).foregroundStyle(.secondary)
         }
         if view.choices.isEmpty { Text("This question cannot be answered here.").foregroundStyle(.secondary) }
         HStack(spacing: 14) {
@@ -64,6 +80,7 @@ struct QuestionCard: View {
           )
           .textFieldStyle(.roundedBorder).labelsHidden().lineLimit(1...4).focused($isTypingReason)
           .accessibilityLabel("Reason for \(view.title)")
+          .onSubmit { view.choices.first { $0.value == armed }.map(choose) }
           if let needsReason, given.isEmpty { Text("\(needsReason) needs a reason.").font(.caption).foregroundStyle(.secondary) }
         }
       }
@@ -72,6 +89,12 @@ struct QuestionCard: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Question: \(view.title)")
+    .onChange(of: PageState.shared.sends) { view.choices.first { $0.value == armed }.map(choose) }
+    .onChange(of: PageState.shared.reasonAsks) {
+      guard node != nil else { return }
+      reason = reason ?? ""
+      isTypingReason = true
+    }
   }
 
   private var given: String { reason?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
@@ -91,7 +114,9 @@ struct QuestionCard: View {
     }
     isBusy = true
     Task {
-      _ = await Automations.shared.answer(question, choice: choice.value, reason: given, on: server, model: model)
+      if await Automations.shared.answer(question, choice: choice.value, reason: given, on: server, model: model), let node, let feed {
+        PageState.shared.record(choice.value, node, feed: feed, server: server.id)
+      }
       isBusy = false
     }
   }

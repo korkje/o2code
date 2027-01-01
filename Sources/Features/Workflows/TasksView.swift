@@ -133,6 +133,10 @@ private struct TaskRow: View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
           Text(ScheduleWords.line(task, timeZone: feed.timeZone, now: context.date)).font(.callout).foregroundStyle(.secondary)
         }
+        if !task.prompt.isEmpty {
+          Text(task.prompt.split(whereSeparator: \.isNewline).joined(separator: " ")).font(.callout).foregroundStyle(.secondary)
+            .lineLimit(1).truncationMode(.tail).help(task.prompt)
+        }
         links
         if let error = task.lastRunError {
           Text(task.lastRunAt == nil ? error : "\(Wording.ago(task.lastRunAt)): \(error)")

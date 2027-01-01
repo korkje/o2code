@@ -5,6 +5,7 @@ import SwiftUI
 struct LimitsView: View {
   let servers: [Server]
   private let store = UsageStore.shared
+  private var showUsed: Bool { Choices.shared.showsUsedLimits }
 
   var body: some View {
     let environments = store.limitEnvironments(servers)
@@ -18,6 +19,10 @@ struct LimitsView: View {
       if store.redeeming { ProgressView("Using the reset credit…").controlSize(.small) }
       if let result = store.resetResult {
         Label(result, systemImage: "arrow.counterclockwise").fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+      }
+      if !accounts.isEmpty || !quotas.isEmpty {
+        Toggle("Show Usage Consumed", isOn: Binding(get: { showUsed }, set: { Choices.shared.showsUsedLimits = $0 }))
+          .toggleStyle(.checkbox).frame(maxWidth: .infinity, alignment: .trailing).padding(.bottom, -12)
       }
       TimelineView(.periodic(from: .now, by: 30)) { time in
         VStack(alignment: .leading, spacing: 28) {
@@ -132,6 +137,8 @@ private struct WindowView: View {
   let servers: [Server]
   private let store = UsageStore.shared
   @State private var shown: String?
+  @State private var wide = true
+  private var showUsed: Bool { Choices.shared.showsUsedLimits }
 
   var body: some View {
     let title = LimitRules.title(of: window, in: pool)
@@ -145,12 +152,17 @@ private struct WindowView: View {
             .help(pace.text)
         }
         Spacer()
-        Text("\(window.remaining)% left").font(.title3.weight(.semibold)).monospacedDigit()
+        Text(LimitRules.amount(window.remaining, used: showUsed)).font(.title3.weight(.semibold)).monospacedDigit()
       }
       .accessibilityElement(children: .combine)
       if let detail = title.detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
-      HStack(spacing: 2) {
-        ForEach(window.columns) { column in segment(column, title.label) }
+      HStack(spacing: named && wide ? 4 : 2) {
+        ForEach(Array(window.columns.enumerated()), id: \.element.id) { index, column in segment(column, title.label, number: index + 1) }
+      }
+      .onGeometryChange(for: Bool.self) { $0.size.width >= 560 } action: { wide = $0 }
+      // Too narrow for names on the bar, so each part has a number and a row under it.
+      if named, !wide {
+        ForEach(Array(window.columns.enumerated()), id: \.element.id) { index, column in legend(column, number: index + 1) }
       }
       HStack {
         if let next {
@@ -158,27 +170,54 @@ private struct WindowView: View {
           Text("Resets\(restores) in \(LimitRules.duration(next.at.timeIntervalSince(now)))")
             .help(next.at.formatted(date: .abbreviated, time: .shortened))
         }
+        // With one account the bar carries no name, so its credits are told here.
+        if !named, let column = window.columns.first, let credits = credits(column.account) {
+          Label("\(credits)", systemImage: "ticket").help("\(credits) reset credit\(credits == 1 ? "" : "s") banked")
+        }
         Spacer()
-        if let paceRemaining = window.paceRemaining { Text("Even pace: \(paceRemaining)% left by now") }
+        if let paceRemaining = window.paceRemaining { Text("Even pace: \(LimitRules.amount(paceRemaining, used: showUsed)) by now") }
       }
       .font(.callout).foregroundStyle(.secondary)
     }
   }
 
-  private func segment(_ column: PoolWindow.Column, _ label: String) -> some View {
+  private var named: Bool { window.columns.count > 1 }
+
+  private func name(_ account: LimitAccount) -> String {
+    account.displayName ?? (account.email == nil ? account.key : "Account \(number(account))")
+  }
+
+  private func segment(_ column: PoolWindow.Column, _ label: String, number: Int) -> some View {
     let left = column.member.map { LimitRules.remaining($0.window) }
-    let name = column.account.displayName ?? (column.account.email == nil ? column.account.key : "Account \(number(column.account))")
-    let hasPace = column.member.flatMap { LimitRules.paceRemaining($0.window, now: now) } != nil
-    let help = left.map { "\(name): \($0)% left" + (hasPace ? "\nThe line is where even spending would be." : "") } ?? "\(name): no such limit"
+    let name = name(column.account)
+    let pace = column.member.flatMap { LimitRules.paceRemaining($0.window, now: now) }
+    let amount = left.map { LimitRules.amount($0, used: showUsed) }
+    let help = amount.map { "\(name): \($0)" + (pace != nil ? "\nThe line is where even spending would be." : "") } ?? "\(name): no such limit"
     var value = "No such limit"
-    if let member = column.member, let left {
-      let resets = LimitRules.resets(member.window, now: now)
-      value = resets.map { "\(left)% left, \($0)" } ?? "\(left)% left"
+    if let member = column.member, let amount {
+      let credits = credits(column.account)
+      value = [amount, LimitRules.resets(member.window, now: now), credits.map { "\($0) reset credit\($0 == 1 ? "" : "s") banked" }]
+        .compactMap { $0 }.joined(separator: ", ")
     }
     return Button {
       shown = column.id
     } label: {
-      LimitBar(remaining: left, evenPace: column.member.flatMap { LimitRules.paceRemaining($0.window, now: now) }, height: 16).contentShape(.rect)
+      VStack(alignment: .leading, spacing: 3) {
+        LimitBar(remaining: left, evenPace: pace, height: 16, used: showUsed)
+          .overlay { if named, !wide { Text("\(number)").font(.caption2.weight(.semibold)).monospacedDigit() } }
+        if named, wide {
+          VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+              Text(LimitRules.shortName(column.account)).lineLimit(1).fontWeight(.medium)
+              if let left { Text("\(LimitRules.shown(left, used: showUsed))%").fontWeight(.semibold).monospacedDigit() }
+            }
+            detail(column).foregroundStyle(.secondary)
+          }
+          .font(.callout)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .contentShape(.rect)
     }
     .buttonStyle(.plain)
     .help(help)
@@ -196,6 +235,46 @@ private struct WindowView: View {
     }
   }
 
+  private func legend(_ column: PoolWindow.Column, number: Int) -> some View {
+    Button {
+      shown = column.id
+    } label: {
+      HStack(spacing: 6) {
+        Text("\(number)").monospacedDigit().foregroundStyle(.secondary)
+        Text(LimitRules.shortName(column.account)).lineLimit(1).fontWeight(.medium)
+        if let member = column.member {
+          Text("\(LimitRules.shown(LimitRules.remaining(member.window), used: showUsed))%").fontWeight(.semibold).monospacedDigit()
+        }
+        Spacer(minLength: 4)
+        detail(column).foregroundStyle(.secondary)
+      }
+      .font(.callout)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+  }
+
+  /// When the account refills, and how many reset credits it has banked.
+  private func detail(_ column: PoolWindow.Column) -> some View {
+    HStack(spacing: 6) {
+      if let member = column.member {
+        if let resets = LimitRules.resets(member.window, now: now) { Text(resets).lineLimit(1) }
+      } else {
+        Text("No such limit").lineLimit(1)
+      }
+      if let credits = credits(column.account) {
+        HStack(spacing: 2) {
+          Image(systemName: "ticket")
+          Text("\(credits)").monospacedDigit()
+        }
+      }
+    }
+  }
+
+  private func credits(_ account: LimitAccount) -> Int? {
+    account.limits.resetCredits.flatMap { $0.count > 0 ? $0.count : nil }
+  }
+
   private func number(_ account: LimitAccount) -> Int { (pool.accounts.firstIndex { $0.key == account.key } ?? 0) + 1 }
 }
 
@@ -206,14 +285,16 @@ struct LimitBar: View {
   /// Percent that would be left now with even spending. As in T3, a line marks it in a gap in the bar.
   var evenPace: Int?
   var height: CGFloat = 6
+  /// The bar then fills with what is used, and the line moves with it.
+  var used = false
 
   var body: some View {
     GeometryReader { proxy in
       let width = proxy.size.width
-      let mark = width < 6 ? nil : evenPace.map { min(max(width * Double($0) / 100, 3), width - 3) }
+      let mark = width < 6 ? nil : evenPace.map { min(max(width * Double(LimitRules.shown($0, used: used)) / 100, 3), width - 3) }
       ZStack(alignment: .leading) {
         Rectangle().fill(.primary.opacity(remaining == nil ? 0.04 : 0.1))
-        Rectangle().fill(tint).frame(width: width * Double(remaining ?? 0) / 100)
+        Rectangle().fill(tint).frame(width: width * Double(remaining.map { LimitRules.shown($0, used: used) } ?? 0) / 100)
       }
       .clipShape(.rect(cornerRadius: min(5, height / 2)))
       .mask(alignment: .leading) {
@@ -249,6 +330,7 @@ struct AccountView: View {
   let servers: [Server]
   private let store = UsageStore.shared
   @State private var showsEmail = false
+  private var showUsed: Bool { Choices.shared.showsUsedLimits }
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -274,7 +356,7 @@ struct AccountView: View {
           if let at = member.window.resetsAt, let countdown = LimitRules.resets(member.window, now: now, style: .short) {
             row("Resets", "\(at.formatted(date: .abbreviated, time: .shortened)) · \(countdown)")
           }
-          if let pace = LimitRules.paceRemaining(member.window, now: now) { row("Even pace", "\(pace)% left by now") }
+          if let pace = LimitRules.paceRemaining(member.window, now: now) { row("Even pace", "\(LimitRules.amount(pace, used: showUsed)) by now") }
           if window.members.count > 1, let reset = window.resets.first(where: { $0.member.account.key == account.key }) {
             row("Restores", "+\(reset.restores)% of pool")
           }
@@ -324,6 +406,7 @@ private struct QuotaView: View {
   let source: LimitSource
   let label: String
   let now: Date
+  private var showUsed: Bool { Choices.shared.showsUsedLimits }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -337,9 +420,9 @@ private struct QuotaView: View {
                 Text(window.label)
                 Spacer()
                 if let resets = LimitRules.resets(window, now: now) { Text(resets).foregroundStyle(.secondary) }
-                Text("\(LimitRules.remaining(window))% left").monospacedDigit()
+                Text(LimitRules.amount(LimitRules.remaining(window), used: showUsed)).monospacedDigit()
               }
-              LimitBar(remaining: LimitRules.remaining(window), evenPace: LimitRules.paceRemaining(window, now: now))
+              LimitBar(remaining: LimitRules.remaining(window), evenPace: LimitRules.paceRemaining(window, now: now), used: showUsed)
             }
             .accessibilityElement(children: .combine)
           }

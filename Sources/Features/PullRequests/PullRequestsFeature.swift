@@ -10,6 +10,7 @@ extension Notification.Name {
   static let stepConversation = Self("o2.stepConversation")
   static let commentOnLines = Self("o2.commentOnLines")
   static let mergeRequest = Self("o2.mergeRequest")
+  static let listStep = Self("o2.pullRequestList")
 }
 
 package enum PullRequestsFeature: FeatureModule {
@@ -70,6 +71,7 @@ package enum PullRequestsFeature: FeatureModule {
     app.commands.append(AppCommand("pullRequests.open", "Pull Requests", symbol: Page.pullRequests.symbol, menu: .go) {
       $0.destination = .page(.pullRequests)
     })
+    app.studioSteps["pr-list"] = { value, _, _ in NotificationCenter.default.post(name: .listStep, object: value) }
     app.studioSteps["pr"] = { value, _, _ in NotificationCenter.default.post(name: .selectRequest, object: value) }
     app.studioSteps["pr-tab"] = { value, _, _ in NotificationCenter.default.post(name: .requestTab, object: value) }
     // The actions menu can't be opened in a test run, so its handoffs are asked for by name.

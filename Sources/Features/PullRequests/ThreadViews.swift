@@ -328,7 +328,7 @@ struct Comment: View {
         Reactions(item: item)
         if standalone && Activity.hasBody(item) {
           if review.permissions.allows("comment") {
-            Button("Quote Reply") { review.editor = .quote(item.text("body")) }.buttonStyle(.link)
+            Button("Quote Reply") { review.quote(item.text("body")) }.buttonStyle(.link)
           }
           if Finding.fixes(item) {
             Button(isBeside ? "Fix" : "Fix in a Thread", systemImage: "hammer") { review.hand(.finding(.comment(item)), model: model) }

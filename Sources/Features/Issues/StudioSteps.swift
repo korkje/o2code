@@ -84,7 +84,7 @@ private final class MadeUpTrackers {
   }
 
   private func seed() {
-    add("128", "Checkout loses the basket when the session is renewed", assignees: ["avery"], labels: ["bug", "checkout"], comments: 3, hours: 2)
+    add("128", "Checkout loses the basket when the session is renewed", assignees: ["avery"], labels: ["bug", "checkout"], comments: 4, hours: 2)
     add("127", "Add a dark appearance to receipts", author: "avery", labels: ["enhancement"], hours: 20)
     add("121", "Search is slow with many thousands of products and several filters applied at the same time", assignees: ["riley", "avery"],
         labels: ["performance", "search", "bug", "customer"], comments: 12, hours: 30)
@@ -98,6 +98,7 @@ private final class MadeUpTrackers {
     comments["128"] = [
       comment("c1", "riley", "I can reproduce this on the second renewal, not the first.", hours: 40),
       comment("c2", "sam", "The token is replaced before the basket is saved:\n\n```swift\nsession.renew()\nbasket.save()  // too late\n```", hours: 26),
+      comment("c4", "sam", (1...14).map { "Step \($0): renew the session and watch the basket." }.joined(separator: "\n\n"), hours: 20),
       comment("c3", "avery", "Saving first fixes it for me. See #119 for a related rounding problem.", hours: 2),
     ]
     comments["ENG-42"] = [comment("l1", "riley", "Start at one second and double it.", hours: 6, reactions: false)]

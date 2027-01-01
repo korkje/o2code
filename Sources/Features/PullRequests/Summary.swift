@@ -18,8 +18,15 @@ struct Summary: View {
           Spacer()
           Text(data["changedFiles"]?.int == 1 ? "1 file" : "\(data["changedFiles"]?.int ?? 0) files").foregroundStyle(.secondary)
         }
-        Text("\(data.text("headBranch")) → \(data.text("baseBranch"))").font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+        HStack {
+          Text("\(data.text("headBranch")) → \(data.text("baseBranch"))").font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+          if !data.text("headBranch").isEmpty {
+            Button("Copy Branch Name", systemImage: "doc.on.doc") { model.copy(data.text("headBranch")) }
+              .labelStyle(.iconOnly).buttonStyle(.borderless).help("Copy Branch Name")
+          }
+        }
         breakdown
+        metadata
         if !review.stack.items("layers").isEmpty {
           DisclosureGroup("Stack · \(review.stack.items("layers").count) layers") {
             ForEach(review.stack.items("layers"), id: \.self) { layer in
@@ -41,14 +48,15 @@ struct Summary: View {
           else { HostText(data.text("body")) }
           Reactions(item: review.activity)
         }
-        Divider()
-        metadata
         if !review.linked.isEmpty {
           Text("Linked threads").font(.headline)
           ForEach(review.linked, id: \.self) { thread in
             Button(thread.text("title")) { model.destination = .thread(Ref(server: review.ref.server, id: thread.text("id"))) }
               .buttonStyle(.link)
           }
+        }
+        if let url = data.webURL {
+          RunsAbout(input: ["subject": JSON(url.absoluteString), "pullRequest": review.ref.input.laid(under: ["host": JSON(review.ref.host)])])
         }
         Divider()
         checks
@@ -81,7 +89,8 @@ struct Summary: View {
   @ViewBuilder private var metadata: some View {
     let reviewers = Activity.reviewers(activity: review.activity, requested: review.activity["reviewers"]?.array ?? data.items("reviewers"))
     VStack(alignment: .leading, spacing: 4) {
-      Text("Reviewers").font(.headline)
+      heading("Reviewers", picking: .reviewers,
+              allowed: access.viewer.has("requestReviewers") && access.host["reviewers"]?.has("request") == true)
       if reviewers.isEmpty { Text("None").foregroundStyle(.secondary) }
       ForEach(reviewers, id: \.self) { reviewer in
         HStack {
@@ -93,9 +102,9 @@ struct Summary: View {
       }
     }
     VStack(alignment: .leading, spacing: 4) {
-      Text("Labels").font(.headline)
-      Text(data.items("labels").isEmpty ? "None" : data.items("labels").map { $0.text("name") }.joined(separator: ", "))
-        .foregroundStyle(.secondary).textSelection(.enabled)
+      heading("Labels", picking: .labels, allowed: access.allows("labels"))
+      if data.items("labels").isEmpty { Text("None").foregroundStyle(.secondary) }
+      else { LabelNames(labels: data.items("labels"), limit: 20) }
     }
     if let decision = data["reviewDecision"]?.string {
       HStack { StatusMark(state: decision); Text(decision.human) }
@@ -111,6 +120,20 @@ struct Summary: View {
       if data.text("baseComparison") == "behind" { Label("Behind \(data.text("baseBranch"))", systemImage: "arrow.triangle.branch") }
       if data.has("autoMergeEnabled") { Text("Auto-merge enabled") }
       if let queue = data["mergeQueue"] { Text("Merge queue · \(queue.text("state").human)") }
+    }
+  }
+
+  /// A section's title with its picker beside it, where the host lets it be changed.
+  private func heading(_ title: String, picking: Picking, allowed: Bool) -> some View {
+    HStack {
+      Text(title).font(.headline)
+      if allowed {
+        Button("Edit \(title)", systemImage: "pencil") { review.picking = picking }
+          .labelStyle(.iconOnly).buttonStyle(.borderless).help("Edit \(title)")
+          .popover(isPresented: Binding(get: { review.picking == picking }, set: { if !$0 { review.picking = nil } })) {
+            CandidatePicker(labels: picking == .labels).environment(review)
+          }
+      }
     }
   }
 
@@ -192,6 +215,18 @@ struct Fold<Actions: View, Content: View>: View {
 struct Guide: View {
   @Environment(Review.self) private var review
   var body: some View {
+    if review.guide["guide"]?.object == nil && review.guide["run"]?.object == nil {
+      ContentUnavailableView {
+        Label("No Guide Yet", systemImage: "map")
+      } description: {
+        Text("A guide walks through this pull request in the order that explains it.")
+      } actions: {
+        Button("Write Guide") { review.writeGuide() }.disabled(review.saving)
+      }
+    } else { guide }
+  }
+
+  private var guide: some View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 12) {
         if let run = review.guide["run"], !run.isNull {

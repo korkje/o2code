@@ -281,3 +281,40 @@ extension RunSubject {
   var threadId: String? { kind == "thread" ? address["threadId"]?.string : nil }
   var web: URL? { url.flatMap(QuestionView.webAddress) }
 }
+
+/// The queue of questions that wait on a person (workflowInbox.logic.ts).
+enum NeedsYou {
+  static func kind(_ node: RunNode) -> String? { node.flat.lazy.compactMap(\.questions.first).first?.kind }
+
+  static func askedAt(_ node: RunNode) -> String { node.flat.lazy.compactMap(\.questions.first).first?.askedAt ?? node.run.updatedAt }
+
+  /// The runs that ask or have stopped, and with them those answered here, which keep their place.
+  static func queue(
+    _ open: [RunNode], answered: [RunNode], asked: [String: WorkflowQuestion] = [:], kind: String?, newestFirst: Bool
+  ) -> [RunNode] {
+    let listed = Set(open.map(\.id))
+    // A run that was answered has lost its question, so what it asked is kept for its place.
+    func time(_ node: RunNode) -> String { listed.contains(node.id) ? askedAt(node) : asked[node.id]?.askedAt ?? askedAt(node) }
+    func sort(_ node: RunNode) -> String? { listed.contains(node.id) ? Self.kind(node) : asked[node.id]?.kind ?? Self.kind(node) }
+    return (open + answered.filter { !listed.contains($0.id) })
+      .filter { kind == nil || sort($0) == kind }
+      .sorted {
+        let (left, right) = (time($0), time($1))
+        return left == right ? $0.id < $1.id : newestFirst != (left < right)
+      }
+  }
+
+  /// The next one still open after the one just answered, else the nearest before it.
+  static func next(_ queue: [String], after from: String, isOpen: (String) -> Bool) -> String? {
+    guard let at = queue.firstIndex(of: from) else { return queue.first(where: isOpen) }
+    return queue[(at + 1)...].first(where: isOpen) ?? queue[..<at].last(where: isOpen)
+  }
+
+  /// The open one `step` rows away, passing answered ones; it stays at either end.
+  static func step(_ queue: [String], from: String?, by step: Int, isOpen: (String) -> Bool) -> String? {
+    let open = queue.filter { isOpen($0) || $0 == from }
+    guard !open.isEmpty else { return nil }
+    guard let from, let at = open.firstIndex(of: from) else { return step > 0 ? open.first : open.last }
+    return open[min(open.count - 1, max(0, at + step))]
+  }
+}

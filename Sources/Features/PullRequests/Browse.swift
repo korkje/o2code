@@ -67,7 +67,7 @@ nonisolated struct Filters: Hashable, Codable {
     if !included.isEmpty { filters["labels"] = .array(included.prefix(10).map { .array($0.prefix(10).map(JSON.string)) }) }
     if !excluded.isEmpty { filters["excludedLabels"] = .array(excluded.prefix(10).map(JSON.string)) }
     let text = words.joined(separator: " ").bounded
-    var input: JSON = ["state": JSON(state), "involvement": JSON(involvement), "limit": 50]
+    var input: JSON = ["state": JSON(state), "involvement": JSON(involvement), "limit": 99]
     if !filters.isEmpty { input = input.adding(["filters": .object(filters)]) }
     if !project.isEmpty { input = input.adding(["projectId": JSON(project)]) }
     if !host.isEmpty { input = input.adding(["host": JSON(host)]) }
@@ -90,14 +90,15 @@ private nonisolated extension String {
 /// A named set of filters, kept on this Mac.
 nonisolated struct SavedView: Codable, Hashable, Identifiable {
   var id: String { name }
-  let name: String
-  let filters: Filters
+  var name: String
+  var filters: Filters
+  var sort: Ordering?
 
   static func list(_ stored: String) -> [SavedView] { (try? JSONDecoder().decode([SavedView].self, from: Data(stored.utf8))) ?? [] }
   static func store(_ views: [SavedView]) -> String { (try? JSONEncoder().encode(views)).map { String(decoding: $0, as: UTF8.self) } ?? "" }
 }
 
-nonisolated enum Ordering: String, CaseIterable {
+nonisolated enum Ordering: String, CaseIterable, Codable {
   case ready = "Merge Readiness", blocked = "Blocked on Me", updated = "Recently Updated"
   case newest = "Newest Shown", oldest = "Oldest Shown", largest = "Largest Shown", smallest = "Smallest Shown"
 }

@@ -93,8 +93,10 @@ nonisolated struct Person: Hashable, Sendable {
   var name: String?
   /// The tracker's own id, which only the people offered for assigning have.
   var id: String
+  var avatar: String?
 
-  init(login: String, name: String? = nil, id: String? = nil) {
+  init(login: String, name: String? = nil, id: String? = nil, avatar: String? = nil) {
+    self.avatar = avatar
     self.login = login
     self.name = name
     self.id = id ?? login
@@ -102,7 +104,7 @@ nonisolated struct Person: Hashable, Sendable {
 
   init?(_ data: JSON) {
     guard let login = data["login"]?.string, !login.isEmpty else { return nil }
-    self.init(login: login, name: data["name"]?.string, id: data["id"]?.string)
+    self.init(login: login, name: data["name"]?.string, id: data["id"]?.string, avatar: data["avatarUrl"]?.string)
   }
 }
 

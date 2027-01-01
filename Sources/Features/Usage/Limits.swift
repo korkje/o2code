@@ -450,6 +450,24 @@ enum LimitRules {
     elapsedShare(window, now: now).map { Int(((1 - $0) * 100).rounded()) }
   }
 
+  static let chatGptUsage = URL(string: "https://chatgpt.com/#settings/Usage")!
+
+  static func shown(_ remaining: Int, used: Bool) -> Int { used ? 100 - remaining : remaining }
+  static func amount(_ remaining: Int, used: Bool) -> String { "\(shown(remaining, used: used))% \(used ? "used" : "left")" }
+
+  static func sharesChatGpt(_ environments: [LimitEnvironment]) -> Bool {
+    environments.contains { $0.providers.contains(where: \.sharesChatGpt) }
+  }
+
+  /// What an account is called on a bar: its name, its initials so no address shows, or its agent.
+  static func shortName(_ account: LimitAccount) -> String {
+    if let name = account.displayName { return name }
+    guard let email = account.email else { return account.driver }
+    let parts = email.split(separator: "@", omittingEmptySubsequences: false)
+    let initials = parts.prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
+    return initials.isEmpty ? "?" : initials
+  }
+
   static func remaining(_ window: LimitWindow) -> Int { Int((100 - max(0, min(100, window.usedPercent))).rounded()) }
 
   private static func windows(_ accounts: [LimitAccount], now: Date) -> [PoolWindow] {

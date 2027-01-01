@@ -9,6 +9,7 @@ struct CardRow: View {
   let thread: ThreadSummary
   private let store = UsageStore.shared
   @State private var expanded: Bool?
+  private var showUsed: Bool { Choices.shared.showsUsedLimits }
   @State private var asking = false
 
   private struct Line: Identifiable {
@@ -120,8 +121,8 @@ struct CardRow: View {
           Spacer(minLength: 4)
           if !open {
             ForEach(summary) { line in
-              Text("\(line.remaining)%").monospacedDigit().foregroundStyle(tone(line))
-                .accessibilityLabel("\(line.label) \(line.remaining)% left")
+              Text("\(LimitRules.shown(line.remaining, used: showUsed))%").monospacedDigit().foregroundStyle(tone(line))
+                .accessibilityLabel("\(line.label) \(LimitRules.amount(line.remaining, used: showUsed))")
             }
             if lines.count > summary.count, weekly == nil { Text("+\(lines.count - summary.count)").foregroundStyle(.secondary) }
           }
@@ -130,7 +131,7 @@ struct CardRow: View {
         .contentShape(.rect)
       }
       .accessibilityLabel("\(title) usage limits")
-      .accessibilityValue(open ? "Expanded" : summary.map { "\($0.label) \($0.remaining)% left" }.joined(separator: ", "))
+      .accessibilityValue(open ? "Expanded" : summary.map { "\($0.label) \(LimitRules.amount($0.remaining, used: showUsed))" }.joined(separator: ", "))
       if open {
         ForEach(lines) { line in
           Button(action: openUsage) {
@@ -139,16 +140,16 @@ struct CardRow: View {
                 Text(line.account.map { "\($0) · \(line.label)" } ?? line.label).lineLimit(1)
                 Spacer(minLength: 4)
                 if line.pace == .ahead { Image(systemName: Pace.ahead.symbol).foregroundStyle(.orange) }
-                Text("\(line.remaining)% left").monospacedDigit().foregroundStyle(tone(line))
+                Text(LimitRules.amount(line.remaining, used: showUsed)).monospacedDigit().foregroundStyle(tone(line))
               }
               .font(.callout)
-              LimitBar(remaining: line.remaining, evenPace: line.paceRemaining, height: 4)
+              LimitBar(remaining: line.remaining, evenPace: line.paceRemaining, height: 4, used: showUsed)
             }
           }
           .help(detail(line))
           .accessibilityElement(children: .ignore)
           .accessibilityLabel(line.account.map { "\($0), \(line.label)" } ?? line.label)
-          .accessibilityValue("\(line.remaining)% left. \(detail(line))")
+          .accessibilityValue("\(LimitRules.amount(line.remaining, used: showUsed)). \(detail(line))")
           .accessibilityHint("Opens usage limits")
           .accessibilityAddTraits(.isButton)
         }

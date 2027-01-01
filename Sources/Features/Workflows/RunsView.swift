@@ -10,27 +10,13 @@ struct RunsView: View {
   let feed: Feed
   @State private var isNarrow = false
 
-  private struct Listing {
-    var all: [RunNode]
-    var rows: [RunNode]
-    var tab: RunTab
-    var needsYou: Int
-    var skipped: Int
-  }
+  @FocusState private var filterFocused: Bool
+  @FocusState private var listFocused: Bool
 
-  private var listing: Listing {
-    let snapshot = feed.snapshot
-    let (runs, skipped) = RunGroups.listed(snapshot.runs, showSkipped: state.showSkipped)
-    let groups = RunGroups(workflows: snapshot.workflows, runs: runs, questions: snapshot.questions)
-    let tab = state.tab ?? groups.defaultTab
-    var rows = groups.list(tab)
-    if let workflow = state.workflow { rows = rows.filter { $0.involves(workflow) } }
-    rows = rows.filter { RunGroups.matches($0, state.filter) }
-    return Listing(all: groups.everyNode, rows: rows, tab: tab, needsYou: groups.needsYou.count, skipped: skipped)
-  }
+  private typealias Listing = PageState.Listing
 
   var body: some View {
-    let listing = listing
+    let listing = state.listing(feed, server: server.id)
     Group {
       if feed.snapshot.runs.isEmpty, state.runId == nil {
         NoRuns()
@@ -59,6 +45,10 @@ struct RunsView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .onGeometryChange(for: Bool.self) { $0.size.width < 700 } action: { isNarrow = $0 }
+    .onChange(of: state.runId) { state.armed = nil }
+    .onChange(of: state.filterAsks) { filterFocused = true }
+    // The queue is worked with the keyboard, so it has it once it shows.
+    .onChange(of: listing.tab, initial: true) { if listing.tab == .needsYou, !AppModel.isStudio { listFocused = true } }
   }
 
   private func detail(_ id: String, _ listing: Listing, back: (() -> Void)?) -> some View {
@@ -77,17 +67,8 @@ struct RunsView: View {
         }
         .pickerStyle(.segmented).labelsHidden().accessibilityLabel("Which runs")
         HStack(spacing: 6) {
-          SearchField("Filter Runs", text: $state.filter)
-          if feed.snapshot.workflows.count > 1 {
-            Menu(state.workflow ?? "All Workflows", systemImage: "line.3.horizontal.decrease") {
-              Toggle("All Workflows", isOn: Binding(get: { state.workflow == nil }, set: { _ in state.workflow = nil }))
-              Divider()
-              ForEach(feed.snapshot.workflows) { workflow in
-                Toggle(workflow.name, isOn: Binding(get: { state.workflow == workflow.name }, set: { _ in state.workflow = workflow.name }))
-              }
-            }
-            .labelStyle(.iconOnly).fixedSize().help(state.workflow.map { "Workflow: \($0)" } ?? "All workflows")
-          }
+          SearchField("Filter Runs", text: $state.filter, focus: $filterFocused)
+          if feed.snapshot.workflows.count > 1 || listing.tab == .needsYou { filterMenu(listing) }
         }
         if let workflow = state.workflow {
           HStack {
@@ -104,19 +85,56 @@ struct RunsView: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         List(listing.rows, selection: Binding(get: { selected }, set: { if let id = $0 { state.runId = id } })) { node in
-          RunRow(node: node).tag(node.id)
+          RunRow(node: node, answered: listing.tab == .needsYou ? state.answered[node.id]?.choice : nil).tag(node.id)
         }
         .listStyle(.inset)
+        .focused($listFocused)
+        .onKeyPress(phases: .down) { press in
+          guard press.modifiers.isEmpty else { return .ignored }
+          let key = press.key == .return ? "\r" : press.key == .escape ? "\u{1B}" : press.characters
+          return state.press(key, feed: feed, server: server.id) ? .handled : .ignored
+        }
       }
       footer(listing)
     }
   }
 
+  private func filterMenu(_ listing: Listing) -> some View {
+    let isFiltered = state.workflow != nil || (listing.tab == .needsYou && (state.kind != nil || state.newestFirst))
+    return Menu("Filter and Sort", systemImage: isFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease") {
+      if listing.tab == .needsYou {
+        Picker("Sort", selection: $state.newestFirst) {
+          Text("Oldest First").tag(false)
+          Text("Newest First").tag(true)
+        }
+        .pickerStyle(.inline)
+        if listing.kinds.count > 1 || state.kind != nil {
+          Picker("Kind", selection: $state.kind) {
+            Text("All Kinds").tag(String?.none)
+            ForEach(listing.kinds, id: \.kind) { Text("\($0.label) (\($0.count))").tag(String?.some($0.kind)) }
+          }
+          .pickerStyle(.inline)
+        }
+      }
+      if feed.snapshot.workflows.count > 1 {
+        Picker("Workflow", selection: $state.workflow) {
+          Text("All Workflows").tag(String?.none)
+          ForEach(feed.snapshot.workflows) { Text($0.name).tag(String?.some($0.name)) }
+        }
+        .pickerStyle(.inline)
+      }
+    }
+    .labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().help("Filter and sort")
+  }
+
   private func empty(_ listing: Listing) -> String {
+    if listing.tab == .needsYou, listing.hidden > 0 {
+      return listing.hidden == 1 ? "1 more waits outside this filter." : "\(listing.hidden) more wait outside this filter."
+    }
     if !state.filter.isEmpty { return "No run matches the filter." }
     if let workflow = state.workflow, !feed.snapshot.runs.contains(where: { $0.workflow == workflow }) { return "Has not run yet." }
     return switch listing.tab {
-    case .needsYou: "Nothing waits on you."
+    case .needsYou: "Nothing here waits on you."
     case .running: "Nothing is running."
     case .all: "No run matches the filter."
     }
@@ -124,7 +142,22 @@ struct RunsView: View {
 
   @ViewBuilder private func footer(_ listing: Listing) -> some View {
     let older = feed.snapshot.unlistedRuns
-    if listing.skipped > 0 || older > 0 {
+    let done = listing.tab == .needsYou ? listing.rows.filter { state.answered[$0.id] != nil }.count : 0
+    if done > 0 {
+      Divider()
+      Text(listing.needsYou == 0 ? "Queue clear. \(done) answered in this session." : "\(done) answered")
+        .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.vertical, 6)
+    }
+    if listing.tab == .needsYou, listing.needsYou > 0 {
+      Divider()
+      Text("J K move · 1–9 choose · ↩ send · R reason · / filter")
+        .font(.caption).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal, 10).padding(.vertical, 5)
+    }
+    if listing.tab == .needsYou, listing.hidden > 0, !listing.rows.isEmpty {
+      Button("Show All") { (state.filter, state.kind, state.workflow) = ("", nil, nil) }
+        .buttonStyle(.link).font(.callout).padding(.bottom, 5)
+    }
+    if listing.tab != .needsYou, listing.skipped > 0 || older > 0 {
       Divider()
       HStack {
         if listing.skipped > 0 {
@@ -178,18 +211,20 @@ extension RunState {
 
 private struct RunRow: View {
   let node: RunNode
+  var answered: String?
 
   var body: some View {
     let state = RunState(node)
     HStack(alignment: .firstTextBaseline, spacing: 8) {
-      Image(systemName: state.symbol).foregroundStyle(state.tone.style).accessibilityHidden(true)
+      Image(systemName: answered == nil ? state.symbol : "checkmark.circle.fill")
+        .foregroundStyle(answered == nil ? state.tone.style : AnyShapeStyle(.secondary)).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 2) {
         HStack(alignment: .firstTextBaseline) {
-          Text(node.run.title).fontWeight(.medium).lineLimit(1)
+          Text(node.run.title).fontWeight(.medium).lineLimit(1).strikethrough(answered != nil)
           Spacer(minLength: 6)
           Text(Wording.ago(node.run.updatedAt)).font(.caption).foregroundStyle(.secondary).fixedSize()
         }
-        Text(node.now).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+        Text(answered.map { "Answered: \($0)" } ?? node.now).font(.callout).foregroundStyle(.secondary).lineLimit(2)
         HStack(spacing: 4) {
           StateLabel(state: state)
           Text("· \(node.run.workflow)").foregroundStyle(.secondary)

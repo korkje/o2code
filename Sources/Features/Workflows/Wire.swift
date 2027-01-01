@@ -129,6 +129,8 @@ struct WorkflowSummary: Hashable, Identifiable {
   var name: String
   var version = 0
   var triggers: [String] = []
+  /// What its kinds of questions are called.
+  var asks: [String: String] = [:]
 
   var id: String { name }
 }
@@ -136,7 +138,12 @@ struct WorkflowSummary: Hashable, Identifiable {
 extension WorkflowSummary {
   init?(_ json: JSON) {
     guard let name = json["name"]?.string else { return nil }
-    self.init(name: name, version: json["version"]?.int ?? 0, triggers: (json["triggers"]?.array ?? []).compactMap(\.string))
+    let asks = (json["asks"]?.array ?? []).compactMap { ask in
+      ask["kind"]?.string.flatMap { kind in ask["label"]?.string.map { (kind, $0) } }
+    }
+    self.init(
+      name: name, version: json["version"]?.int ?? 0, triggers: (json["triggers"]?.array ?? []).compactMap(\.string),
+      asks: Dictionary(asks) { $1 })
   }
 }
 

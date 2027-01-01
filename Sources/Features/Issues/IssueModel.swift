@@ -20,6 +20,16 @@ import T3Kit
   private(set) var olderFailed = false
   var choosing: Choosing?
   var picks = Picks()
+  /// Sections closed by hand, and long comments shown whole.
+  var closed = Set<String>()
+  var unclipped = Set<String>()
+  func isOpen(_ section: String) -> Bool { !closed.contains(section) }
+  func fold(_ section: String) { if closed.remove(section) == nil { closed.insert(section) } }
+  /// The issue's reference with the host it was read from, where its own names none.
+  var runsReference: JSON {
+    guard ref.host.isEmpty, let host = data["host"]?.string, !host.isEmpty else { return ref.issue }
+    return ref.issue.adding(["host": JSON(host)])
+  }
 
   enum Choosing: String, Identifiable {
     case labels = "Labels", assignees = "Assignees"

@@ -40,6 +40,7 @@ struct GeneralPane: View {
         }
         .jumpSection("privacy")
         Section { SidebarRows() } header: { Text("Sidebar") } footer: { Text("Kept on this Mac.") }.jumpSection("sidebar")
+        Section { UsageRows() } header: { Text("Usage Limits") } footer: { Text("Kept on this Mac.") }.jumpSection("usage-limits")
         Section { ConfirmationRows() } header: { Text("Ask Before") } footer: { Text("Kept on this Mac.") }.jumpSection("confirmations")
         Section { RestoreDefaults() }.jumpSection("restore")
       }

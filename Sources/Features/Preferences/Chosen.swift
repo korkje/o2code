@@ -76,6 +76,12 @@ struct SidebarRows: View {
   }
 }
 
+struct UsageRows: View {
+  var body: some View {
+    Chosen(name: "usageLimitsShowUsed", title: "Show usage consumed", note: "What you have used of a limit, in place of what is left.", fallback: false)
+  }
+}
+
 struct ConfirmationRows: View {
   var body: some View {
     Chosen(name: "confirmThreadUnpin", title: "Unpinning a thread", fallback: false)

@@ -29,6 +29,10 @@ enum StudioSteps {
       guard let index = Int(value), model.servers.indices.contains(index) else { return }
       UsageStore.shared.madeOld.insert(model.servers[index].id)
     },
+    // usage-used:on|off shows what is used in place of what is left, for this run only.
+    "usage-used": { @MainActor value, _, _ in
+      Choices.shared.showsUsedLimits = value == "on"
+    },
     "usage-card": { @MainActor value, _, _ in Choices.shared.show(.usage, value == "on") },
     "usage-metric": { @MainActor value, _, _ in Metric(rawValue: value).map { UsageStore.shared.metric = $0 } },
     "usage-period": { @MainActor value, _, _ in Int(value).flatMap(Period.init(rawValue:)).map { UsageStore.shared.period = $0 } },

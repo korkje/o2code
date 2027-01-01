@@ -12,8 +12,8 @@ struct Related: View {
     let requests = issue.data.items("linkedPullRequests")
     if !requests.isEmpty {
       VStack(alignment: .leading, spacing: 6) {
-        Text("Linked Pull Requests").font(.headline).accessibilityAddTraits(.isHeader)
-        ForEach(requests, id: \.self) { request in
+        SectionTitle("Linked Pull Requests", section: "requests")
+        ForEach(issue.isOpen("requests") ? requests : [], id: \.self) { request in
           Button {
             if let link = request.webURL { model.open(link: link) }
           } label: {
@@ -78,7 +78,10 @@ struct Activity: View {
   var body: some View {
     let entries = entries
     VStack(alignment: .leading, spacing: 12) {
-      Text(entries.isEmpty ? "Activity" : "Activity (\(entries.count))").font(.headline).accessibilityAddTraits(.isHeader)
+      // Comments only, as T3 counts them, and all of them whether or not they are loaded yet.
+      let comments = max(issue.data["commentCount"]?.int ?? 0, issue.comments.count)
+      SectionTitle(comments == 0 ? "Activity" : "Activity (\(comments))", section: "activity")
+      if !issue.isOpen("activity") {} else {
       if issue.older.cursor(for: issue.data) != nil {
         HStack {
           Button(issue.loadingOlder ? "Loading…" : "Load Older Comments") { Task { await issue.loadOlder() } }
@@ -90,6 +93,7 @@ struct Activity: View {
       else if entries.isEmpty { Text("Nothing has happened here yet.").foregroundStyle(.secondary) }
       ForEach(entries) { entry in
         if entry.isComment { Comment(comment: entry.item) } else { Event(event: entry.item) }
+      }
       }
     }
   }
@@ -112,7 +116,7 @@ private struct Comment: View {
             .labelStyle(.iconOnly).buttonStyle(.borderless).help("Open comment in browser")
         }
       }
-      HostText(comment.text("body"))
+      Clipped(id: comment.text("id")) { HostText(comment.text("body")) }
       HStack {
         if comment["reactions"] != nil { Reactions(subject: comment.text("id"), reactions: comment.items("reactions")) }
         Spacer(minLength: 0)
@@ -212,14 +216,8 @@ struct Composer: View {
       if access.comment {
         VStack(alignment: .leading, spacing: 8) {
           Text("Add a Comment").font(.headline).accessibilityAddTraits(.isHeader)
-          Writing(text: Binding(get: { draft.body }, set: { drafts[comment: key].body = $0 }), label: "Comment", height: 80)
+          Writing(text: Binding(get: { draft.body }, set: { drafts[comment: key].body = $0 }), label: "Comment", height: 80, placeholder: "Leave a comment")
             .disabled(draft.posting)
-            .overlay(alignment: .topLeading) {
-              if draft.body.isEmpty {
-                Text("Leave a comment").foregroundStyle(.tertiary).padding(.horizontal, 11).padding(.vertical, 6)
-                  .allowsHitTesting(false).accessibilityHidden(true)
-              }
-            }
             .onKeyPress(keys: [.return]) { press in
               guard press.modifiers.contains(.command) else { return .ignored }
               Task { await issue.comment() }
@@ -240,6 +238,30 @@ struct Composer: View {
         }
       } else {
         Text(access.blocked ?? "You cannot comment here.").foregroundStyle(.secondary)
+      }
+    }
+  }
+}
+
+/// A long comment shows its start until asked for the rest.
+private struct Clipped<Content: View>: View {
+  @Environment(IssueModel.self) private var issue
+  let id: String
+  @ViewBuilder let content: Content
+  @State private var height = 0.0
+
+  var body: some View {
+    let open = issue.unclipped.contains(id)
+    VStack(alignment: .leading, spacing: 6) {
+      content.fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
+        .frame(maxHeight: open ? nil : 240, alignment: .top)
+        .clipped().contentShape(.rect)
+      // A little over is shown whole rather than hidden behind a button.
+      if height > 240 {
+        Button(open ? "Show Less" : "Show Full Comment") {
+          if open { issue.unclipped.remove(id) } else { issue.unclipped.insert(id) }
+        }.buttonStyle(.link).font(.callout)
       }
     }
   }

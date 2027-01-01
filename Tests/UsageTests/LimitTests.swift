@@ -428,3 +428,12 @@ private func desktop(_ providers: [LimitProvider] = [], _ sources: [LimitSource]
     #expect(provider.limits?.resetCredits?.count == 1)
   }
 }
+
+struct ShownAmountTests {
+  @Test func consumedTurnsTheAmountRound() {
+    #expect(LimitRules.shown(30, used: false) == 30)
+    #expect(LimitRules.shown(30, used: true) == 70)
+    #expect(LimitRules.amount(30, used: false) == "30% left")
+    #expect(LimitRules.amount(30, used: true) == "70% used")
+  }
+}

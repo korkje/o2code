@@ -3,20 +3,22 @@ import SwiftUI
 import T3Kit
 
 enum Tab: String, CaseIterable {
-  case summary = "Summary", timeline = "Timeline", commits = "Commits", files = "Files", guide = "Guide", artifacts = "Artifacts"
+  case summary = "Summary", guide = "Guide", timeline = "Timeline", files = "Code", commits = "Commits", artifacts = "Artifacts"
 }
 
+/// What the box under the page is writing.
+enum Writing: Equatable { case comment, review }
+
+/// What is being picked in a popover on the summary.
+enum Picking { case labels, reviewers }
+
 enum Editor: Identifiable {
-  case comment, review, edit, labels, reviewers
-  case quote(String), rewrite(JSON)
+  case edit
+  case rewrite(JSON)
 
   var id: String {
     switch self {
-    case .comment, .quote: "Comment"
-    case .review: "Submit Review"
     case .edit: "Edit Pull Request"
-    case .labels: "Labels"
-    case .reviewers: "Request Reviewers"
     case .rewrite: "Edit Comment"
     }
   }
@@ -37,6 +39,11 @@ enum Editor: Identifiable {
   var tab = Tab.summary { didSet { Self.places[ref] = (tab, path) } }
   private static var places: [Request: (tab: Tab, path: String?)] = [:]
   var editor: Editor?
+  var picking: Picking?
+  /// The box under the page, and what is written in it, which closing it does not discard.
+  var writing: Writing?
+  var message = "" { didSet { saveDrafts() } }
+  var verdict = "comment"
   var problem: String?
   /// Something the person asked for that did not happen; reloading would not repeat it.
   var refusal: String?
@@ -59,6 +66,11 @@ enum Editor: Identifiable {
   /// Conversations opened or closed by hand, and long comments shown whole.
   var expanded = [String: Bool]()
   var unclipped = Set<String>()
+  /// Files opened or folded by hand.
+  var opened = [String: Bool]()
+  /// Grows when a file is asked for, and the last one the page has brought into view.
+  var reveal = 0
+  @ObservationIgnored var revealed = 0
   /// The conversation last jumped to, and the jump still to be made.
   var focus: String?
   var jump: (thread: String, number: Int)?
@@ -73,22 +85,47 @@ enum Editor: Identifiable {
 
   init(_ ref: Request) {
     self.ref = ref
-    if let saved = Self.saved[ref] { (drafts, replies, composing) = (saved.comments, saved.replies, saved.composing) }
+    if let saved = Self.saved[ref] {
+      (drafts, replies, composing, message) = (saved.comments, saved.replies, saved.composing, saved.message)
+    }
     if let place = Self.places[ref] { (tab, path) = place }
   }
 
   // Switching tabs or selecting another request must not silently discard what was written.
-  private struct Saved { let head: JSON?; let comments: [JSON]; let replies: [String: String]; let composing: Composing? }
+  private struct Saved { let head: JSON?; let comments: [JSON]; let replies: [String: String]; let composing: Composing?; let message: String }
   private static var saved = [Request: Saved]()
   func saveDrafts() {
     // Line comments belong to one commit; a reply does not.
     let head = drafts.isEmpty && composing?.text.isEmpty != false ? nil : Self.saved[ref]?.head ?? data["headSha"]
-    Self.saved[ref] = drafts.isEmpty && replies.isEmpty && composing == nil ? nil
-      : Saved(head: head, comments: drafts, replies: replies, composing: composing)
+    Self.saved[ref] = drafts.isEmpty && replies.isEmpty && composing == nil && message.isEmpty ? nil
+      : Saved(head: head, comments: drafts, replies: replies, composing: composing, message: message)
   }
 
   /// Line comments and one being written would be lost with the commit they are on.
   var hasLineComments: Bool { !drafts.isEmpty || composing?.text.isEmpty == false }
+
+  /// Line comments wait, or something is written for a review.
+  var startedReview: Bool { !drafts.isEmpty || verdictPicked && !message.isEmpty }
+  private var verdictPicked: Bool { writing == .review }
+
+  func write(_ kind: Writing) {
+    writing = kind
+    if kind == .review, !permissions.verdicts.contains(verdict) { verdict = permissions.verdicts.first ?? "comment" }
+  }
+
+  /// A quoted comment joins what is already written.
+  func quote(_ text: String) {
+    let quoted = text.components(separatedBy: "\n").map { "> " + $0 }.joined(separator: "\n") + "\n\n"
+    message = message.isEmpty ? quoted : message + "\n\n" + quoted
+    writing = .comment
+  }
+
+  var viewerReview: ViewerReview? {
+    // Without the whole history an approval could read as missing, or an old one as current.
+    guard !activity.isNull, !data.has("commentsTruncated") || data["currentApprovers"] != nil else { return nil }
+    let verdicts = Activity.reviewers(activity: activity, requested: []).map { ($0.login, $0.state, $0.outdated) }
+    return ViewerReview.of(data, canApprove: permissions.verdicts.contains("approve"), verdicts: verdicts)
+  }
 
   /// The conversations on lines; those on the whole pull request have none.
   var threads: [JSON] { activity.items("reviewThreads") }
@@ -226,7 +263,13 @@ enum Editor: Identifiable {
   func showFile(_ name: String?, commit: String? = nil) {
     self.commit = commit
     path = name
+    if name != nil { reveal += 1 }
     tab = .files
+  }
+
+  /// The diff of one commit, or of them all.
+  func showCommit(_ commit: String?) {
+    (self.commit, path, jump, focus) = (commit, nil, nil, nil)
   }
 }
 
@@ -236,6 +279,7 @@ struct Detail: View {
   var dismiss: (() -> Void)?
   @State private var discard = false
   @State private var showsChecks = false
+  @State private var armedWorkflows = false
 
   init(ref: Request, dismiss: (() -> Void)? = nil) {
     _review = State(initialValue: Review(ref))
@@ -249,7 +293,9 @@ struct Detail: View {
     Tab.allCases.filter { tab in
       switch tab {
       case .files: permissions.host.has("diff")
-      case .guide: review.guide["guide"]?.object != nil || review.guide["run"]?.object != nil || review.tab == .guide
+      case .guide:
+        review.guidesEnabled && permissions.host.has("diff") || review.guide["guide"]?.object != nil
+          || review.guide["run"]?.object != nil || review.tab == .guide
       case .artifacts: Artifact.page(data) != nil
       default: true
       }
@@ -303,7 +349,12 @@ struct Detail: View {
           Text(data.stateLabel).fontWeight(.medium)
           Counts(added: data["additions"]?.int ?? 0, removed: data["deletions"]?.int ?? 0).fixedSize()
           if let state = permissions.checksState {
-            Button { showsChecks = true } label: { StatusMark(state: state).contentShape(.rect) }
+            Button { showsChecks = true } label: {
+              HStack(spacing: 4) {
+                StatusMark(state: state)
+                Text(Activity.describe(checks: data.items("checks"))).foregroundStyle(.secondary).lineLimit(1)
+              }.contentShape(.rect)
+            }
               .buttonStyle(.plain)
               .help("Checks: \(Activity.describe(checks: data.items("checks")))")
               .accessibilityLabel("Checks: \(Activity.describe(checks: data.items("checks")))")
@@ -311,15 +362,19 @@ struct Detail: View {
                 ChecksList { showsChecks = false }.environment(review).environment(model)
               }
           }
-          Spacer()
-          if permissions.allows("comment") {
-            Button("Comment", systemImage: "bubble.left") { review.editor = .comment }.labelStyle(.iconOnly)
+          Spacer(minLength: 0)
+        }.font(.callout).padding(.horizontal, 12).padding(.top, 6)
+        // One row where it fits, else the checking out goes above the reviewing.
+        ViewThatFits(in: .horizontal) {
+          HStack {
+            checkout
+            Spacer()
+            reviewing
           }
-          if !permissions.verdicts.isEmpty {
-            Button(review.drafts.isEmpty ? "Review…" : "Review (\(review.drafts.count))…") { review.editor = .review }
-              .disabled(review.newer)
-          }
-          PrimaryButton()
+          VStack(alignment: .leading) {
+            HStack { checkout }
+            HStack { reviewing }
+          }.frame(maxWidth: .infinity, alignment: .leading)
         }.padding(12).controlSize(.small)
         ViewThatFits(in: .horizontal) {
           picker.pickerStyle(.segmented).fixedSize()
@@ -327,6 +382,10 @@ struct Detail: View {
         }.frame(maxWidth: .infinity).padding(.bottom, 10)
         Divider()
         content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        if review.writing != nil {
+          Divider()
+          CommentBox()
+        }
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -347,6 +406,7 @@ struct Detail: View {
       Text("\(review.ref.repository) \(review.ref.label) · \(data.text("headBranch")) → \(data.text("baseBranch"))"
         + (item.note.map { "\n" + $0 } ?? ""))
     }
+    .onChange(of: review.picking != nil) { _, picking in if picking { review.tab = .summary } }
     .confirmationDialog("Discard line comments and load new commits?", isPresented: $discard) {
       Button("Discard and Reload", role: .destructive) { review.drafts = []; review.composing = nil; review.saveDrafts(); reload() }
     }
@@ -368,9 +428,38 @@ struct Detail: View {
     .onReceive(NotificationCenter.default.publisher(for: .requestErrand)) { event in
       if let errand = (event.object as? String).flatMap(Errand.init) { review.hand(errand, model: model) }
       else if event.object as? String == "checks" { showsChecks = true }
-      // Nor can words be typed into a sheet there.
-      else if let value = event.object as? String, value.hasPrefix("comment:") { review.editor = .quote(String(value.dropFirst(8))) }
+      else if event.object as? String == "labels" { review.picking = .labels }
+      else if event.object as? String == "reviewers" { review.picking = .reviewers }
+      else if event.object as? String == "review" { review.write(.review) }
+      else if event.object as? String == "comment" { review.write(.comment) }
+      // Nor can a menu be opened there to quote from.
+      else if let value = event.object as? String, value.hasPrefix("comment:") { review.quote(String(value.dropFirst(8))) }
     }
+  }
+
+  @ViewBuilder private var checkout: some View {
+    Menu(review.preparing ? "Checking Out…" : "Check Out", systemImage: "arrow.triangle.branch") {
+      CheckOutItems()
+    }.fixedSize().disabled(review.preparing)
+    if permissions.can("approve-workflows") {
+      Button(armedWorkflows ? "Confirm Approve?" : "Approve Workflows to Run", systemImage: "play") {
+        if armedWorkflows { review.perform(.action("approve-workflows")) }
+        armedWorkflows.toggle()
+      }.disabled(review.saving).help("Their code runs with this repository’s permissions.")
+    }
+  }
+
+  @ViewBuilder private var reviewing: some View {
+    if permissions.allows("comment") {
+      Button("Comment", systemImage: "bubble.left") { review.write(.comment) }.labelStyle(.iconOnly).help("Comment")
+    }
+    ApproveButton()
+    // Finish Review says the same where Approve would be.
+    if !permissions.verdicts.isEmpty && !(review.viewerReview != nil && review.startedReview) {
+      Button(review.drafts.isEmpty ? "Review…" : "Review (\(review.drafts.count))…") { review.write(.review) }
+        .disabled(review.newer)
+    }
+    PrimaryButton()
   }
 
   private var textHost: TextHost {

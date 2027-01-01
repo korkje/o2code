@@ -57,6 +57,8 @@ struct LimitProvider: Equatable {
   var installed = true
   var available = true
   var signedOut = false
+  /// Spends a ChatGPT plan that other apps share.
+  var sharesChatGpt = false
   var email: String?
   var plan: String?
   var workspaceId: String?
@@ -167,7 +169,8 @@ extension LimitProvider {
     self.init(
       instanceId: id, driver: driver, displayName: json["displayName"]?.string, enabled: json["enabled"]?.bool ?? false,
       installed: json["installed"]?.bool ?? false, available: json["availability"]?.string != "unavailable",
-      signedOut: auth?["status"]?.string == "unauthenticated", email: auth?["email"]?.string, plan: auth?["label"]?.string,
+      signedOut: auth?["status"]?.string == "unauthenticated",
+      sharesChatGpt: auth?["status"]?.string == "authenticated" && auth?["subscriptionSharing"]?.bool == true, email: auth?["email"]?.string, plan: auth?["label"]?.string,
       workspaceId: auth?["workspaceId"]?.string, endpoint: auth?["endpoint"]?.string, limits: json["usageLimits"].flatMap(Limits.init))
   }
 }

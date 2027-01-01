@@ -60,6 +60,16 @@ nonisolated struct SavedView: Codable, Hashable, Identifiable, Sendable {
   static func store(_ views: [SavedView]) -> String {
     (try? JSONEncoder().encode(views)).map { String(decoding: $0, as: UTF8.self) } ?? ""
   }
+
+  /// Why a view can't be given this name, or nil. `editing` is the view being renamed.
+  static func refusal(_ name: String, in views: [SavedView], editing: String? = nil) -> String? {
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    if name.isEmpty { return "Give the view a name." }
+    if views.contains(where: { $0.name != editing && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+      return "A view with this name already exists."
+    }
+    return nil
+  }
 }
 
 nonisolated struct ProjectError: Hashable, Sendable {
