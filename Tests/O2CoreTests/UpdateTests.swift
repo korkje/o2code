@@ -48,6 +48,17 @@ struct UpdateTests {
     #expect(AppUpdate.news(["status": "diverged", "ahead_by": 2, "commits": commits]) == nil)
   }
 
+  @Test func readsWhichReleaseIsNewer() {
+    func release(_ tag: String, _ files: [String] = ["O2-Code.dmg", "O2-Code.zip"]) -> JSON {
+      ["tag_name": .string(tag), "body": "New here:\n\n- First\n* Second", "assets": .array(files.map { ["browser_download_url": .string("https://example.com/\($0)")] })]
+    }
+    #expect(
+      AppUpdate.news(release("v0.10.0"), after: "0.9.1")
+        == .init(latest: "0.10.0", changes: ["First", "Second"], count: 2, download: URL(string: "https://example.com/O2-Code.zip")))
+    #expect(AppUpdate.news(release("v0.9.1"), after: "0.9.1") == nil && AppUpdate.news(release("v0.9.0"), after: "0.9.1") == nil)
+    #expect(AppUpdate.news(release("v0.10.0", ["O2-Code.dmg"]), after: "0.9.1") == nil)
+  }
+
   @Test func readsHowFarABuildIs() {
     #expect(AppUpdate.progress("[50/200] Compiling O2Core AppModel.swift") == 0.25 && AppUpdate.progress("[218 / 436] Workflows") == 0.5)
     #expect(AppUpdate.progress("Building for production...") == nil && AppUpdate.progress("[0/0]") == nil)

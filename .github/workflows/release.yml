@@ -1,0 +1,88 @@
+# Makes a draft release with a signed app, from the newest commit on main:
+#   gh workflow run release.yml -f version=0.2.0
+# Publishing the draft by hand makes the tag, and offers the version to everyone who has the app.
+#
+# The app is built where no keys are. Only the job that signs can read them, after an approval.
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version, such as 0.2.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app
+      O2_RELEASE: ${{ inputs.version }}
+      O2_SIGN: "-"
+    steps:
+      - run: '[[ "$O2_RELEASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The number of commits is the build number.
+          fetch-depth: 0
+      - run: swift test
+      - run: dev/bundle.sh
+      # Packed first, because an artifact forgets which files can be run.
+      - run: ditto -c -k --keepParent "O2 Code.app" app.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app
+          path: app.zip
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app
+          path: out
+      - run: ditto -x -k out/app.zip out && rm out/app.zip
+      - name: Sign, and have Apple check it
+        env:
+          CERTIFICATE: ${{ secrets.DEVELOPER_ID_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
+          API_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER }}
+        run: |
+          umask 077
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          export KEY=$RUNNER_TEMP/key.p8
+          trap 'security delete-keychain "$keychain" || true; rm -f "$KEY" "$RUNNER_TEMP/certificate.p12"' EXIT
+          base64 --decode <<< "$CERTIFICATE" > "$RUNNER_TEMP/certificate.p12"
+          printf '%s\n' "$API_KEY" > "$KEY"
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$CERTIFICATE_PASSWORD" -k "$keychain" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          env -u CERTIFICATE -u CERTIFICATE_PASSWORD -u API_KEY dev/notarize.sh out
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "O2 Code $VERSION" --generate-notes \
+            out/O2-Code.dmg out/O2-Code.zip

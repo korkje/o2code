@@ -2,8 +2,8 @@ import AppKit
 import Observation
 import T3Kit
 
-/// Newer versions of O2 Code itself. It is not signed for others yet, so the app builds the new one
-/// from GitHub on this Mac, in a copy of the source that is its own, and then takes its place.
+/// Newer versions of O2 Code itself. An app that was downloaded gets the next signed download. One that
+/// was built from source builds the new one on this Mac, in a copy of the source that is its own.
 @Observable package final class AppUpdate {
   package enum Phase: Equatable {
     case idle
@@ -21,6 +21,8 @@ import T3Kit
     /// The first line of each change, newest first.
     package var changes: [String]
     package var count: Int
+    /// The signed app, packed, for an app that was downloaded itself.
+    package var download: URL?
   }
 
   package static let shared = AppUpdate()
@@ -37,11 +39,14 @@ import T3Kit
   private static let environment = ProcessInfo.processInfo.environment
   /// A test run says itself what it is and where it may write, and never touches the real app.
   private let commit = AppModel.isStudio ? environment["O2_COMMIT"] : Bundle.main.object(forInfoDictionaryKey: "O2Commit") as? String
+  /// The version of an app that was downloaded, and nothing in one that was built here.
+  package let release = AppModel.isStudio ? environment["O2_RELEASE"] : Bundle.main.object(forInfoDictionaryKey: "O2Release") as? String
   private let app = AppModel.isStudio ? environment["O2_UPDATE_APP"].map { URL(filePath: $0) } : Bundle.main.bundleURL
   private let folder =
     AppModel.isStudio ? environment["O2_UPDATE_DIR"].map { URL(filePath: $0) } : URL.cachesDirectory.appending(path: "no.okal.o2code/update")
   @ObservationIgnored private var process: Process?
   @ObservationIgnored private var isCancelled = false
+  @ObservationIgnored private var download: Task<URL, any Error>?
   private var source: URL? { folder?.appending(path: "source") }
   package var log: URL? { folder?.appending(path: "build.log") }
 
@@ -64,6 +69,7 @@ import T3Kit
   // MARK: Looking
 
   package func check() async throws {
+    if let release { return try await check(after: release) }
     guard let commit else { throw Problem(text: "This copy doesn’t know which version it is. Build it with dev/bundle.sh.") }
     guard !isBusy, phase != .ready else { return }
     let url = URL(string: "https://api.github.com/repos/korkje/o2code/compare/\(commit)...main")!
@@ -74,6 +80,27 @@ import T3Kit
     case 404: news = nil
     default: throw Problem(text: "GitHub didn’t answer. Try again later.")
     }
+  }
+
+  private func check(after release: String) async throws {
+    guard !isBusy, phase != .ready else { return }
+    let latest = "https://api.github.com/repos/korkje/o2code/releases/latest"
+    let (data, response) = try await URLSession.shared.data(from: URL(string: AppModel.isStudio ? Self.environment["O2_RELEASES"] ?? latest : latest)!)
+    switch (response as? HTTPURLResponse)?.statusCode {
+    case 200, nil: news = Self.news(try JSON.parse(String(decoding: data, as: UTF8.self)), after: release)
+    // Nothing is released.
+    case 404: news = nil
+    default: throw Problem(text: "GitHub didn’t answer. Try again later.")
+    }
+  }
+
+  /// Nil when the latest release is not newer than this one, or has no app to download.
+  nonisolated static func news(_ answer: JSON, after release: String) -> News? {
+    guard let tag = answer["tag_name"]?.string, case let version = tag.trimmingPrefix("v"), version.compare(release, options: .numeric) == .orderedDescending,
+      let link = answer["assets"]?.array?.compactMap({ $0["browser_download_url"]?.string }).first(where: { $0.hasSuffix(".zip") }), let download = URL(string: link)
+    else { return nil }
+    let changes = (answer["body"]?.string ?? "").components(separatedBy: .newlines).filter { $0.hasPrefix("- ") || $0.hasPrefix("* ") }.map { String($0.dropFirst(2)) }
+    return News(latest: String(version), changes: changes, count: changes.count, download: download)
   }
 
   /// Nil when there is nothing newer, or when this app has changes GitHub hasn't.
@@ -88,9 +115,53 @@ import T3Kit
     if case .failed = phase { phase = .idle }
   }
 
+  // MARK: Downloading
+
+  /// Only an app from the same developer, checked by Apple, may take the place of this one.
+  nonisolated private static let requirement = """
+    =identifier "no.okal.o2code" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
+    and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "J8Q5E277P4" and notarized
+    """
+
+  private func fetch(_ news: News) async {
+    guard let folder, let log, let fresh, let link = news.download else { return }
+    (phase, isCancelled) = (.downloading, false)
+    do {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try Data().write(to: log)
+      let packed = folder.appending(path: "new.zip")
+      let task = Task {
+        let (file, response) = try await URLSession.shared.download(from: link)
+        guard (response as? HTTPURLResponse)?.statusCode ?? 200 == 200 else { throw Problem(text: "The new version could not be downloaded from GitHub.") }
+        return file
+      }
+      download = task
+      defer { download = nil }
+      let file = try await task.value
+      try? FileManager.default.removeItem(at: packed)
+      try FileManager.default.moveItem(at: file, to: packed)
+      defer { try? FileManager.default.removeItem(at: packed) }
+      try? FileManager.default.removeItem(at: fresh.deletingLastPathComponent())
+      guard try await run("/usr/bin/ditto", ["-x", "-k", packed.path, fresh.deletingLastPathComponent().path]) == 0,
+        try await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", Self.requirement, fresh.path]) == 0,
+        NSDictionary(contentsOf: fresh.appending(path: "Contents/Info.plist"))?["O2Release"] as? String == news.latest
+      else { throw Problem(text: "The download is not the O2 Code it should be, so it was not used.") }
+      if isCancelled { throw CancellationError() }
+      phase = .ready
+    } catch {
+      phase = isCancelled ? .idle : .failed(error.localizedDescription)
+    }
+  }
+
   // MARK: Building
 
-  package func build() async {
+  /// Gets the new version, which is then put in place when the app quits.
+  package func get() async {
+    guard !isBusy, phase != .ready else { return }
+    if release == nil { await build() } else if let news { await fetch(news) }
+  }
+
+  private func build() async {
     guard !isBusy, phase != .ready, let folder, let source, let log else { return }
     (phase, isCancelled) = (.downloading, false)
     do {
@@ -127,8 +198,10 @@ import T3Kit
   }
 
   package func cancel() {
-    guard isBusy, let process else { return }
+    guard isBusy else { return }
     isCancelled = true
+    download?.cancel()
+    guard let process else { return }
     // The script waits for what it started, so that has to end first. What is built is used the next time.
     Self.signal(["-INT", "-P", "\(process.processIdentifier)"])
     process.terminate()
@@ -137,6 +210,9 @@ import T3Kit
   }
 
   private func built(_ source: URL) -> URL { source.appending(path: "O2 Code.app") }
+
+  /// The new version, once it is ready.
+  private var fresh: URL? { release == nil ? source.map(built) : folder?.appending(path: "new/O2 Code.app") }
 
   private func git(_ arguments: [String]) async throws {
     guard try await run("/usr/bin/git", arguments) == 0 else { throw Problem(text: "The new version could not be downloaded from GitHub.") }
@@ -222,8 +298,8 @@ import T3Kit
   }
 
   private func install() throws {
-    guard let app, let folder, let source else { return }
-    try Self.swap(built(source), into: app, keeping: folder.appending(path: "previous.app"))
+    guard let app, let folder, let fresh else { return }
+    try Self.swap(fresh, into: app, keeping: folder.appending(path: "previous.app"))
     (phase, news) = (.idle, nil)
   }
 

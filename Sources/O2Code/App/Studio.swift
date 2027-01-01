@@ -66,8 +66,8 @@ struct Studio {
       case "check": await UpdateCheck.shared.run(model)
       case "open": UpdateCheck.shared.isOpen = true
       case "later": UpdateCheck.shared.putOff(UpdateCheck.shared.agents(model))
-      case "build": await AppUpdate.shared.build()
-      case "building": Task { await AppUpdate.shared.build() }
+      case "build": await AppUpdate.shared.get()
+      case "building": Task { await AppUpdate.shared.get() }
       case "cancel": AppUpdate.shared.cancel()
       case "built": AppUpdate.shared.pretendBuilt()
       case "restart": AppUpdate.shared.restart()

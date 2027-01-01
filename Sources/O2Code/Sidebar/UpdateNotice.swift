@@ -82,11 +82,11 @@ private struct UpdateDetails: View {
 
   private var own: some View {
     section("O2 Code", isBusy: false, action: app.isBusy ? "Cancel" : isFailed ? "Try Again" : app.phase == .ready ? "Restart" : "Update") {
-      if app.isBusy { app.cancel() } else if app.phase == .ready { app.restart() } else { Task { await app.build() } }
+      if app.isBusy { app.cancel() } else if app.phase == .ready { app.restart() } else { Task { await app.get() } }
     } content: {
       if case .failed(let reason) = app.phase {
         Label(reason, systemImage: "exclamationmark.triangle").textSelection(.enabled)
-        if let log = app.log {
+        if app.release == nil, let log = app.log {
           Button("Show Log") { if !AppModel.isStudio { NSWorkspace.shared.activateFileViewerSelecting([log]) } }.controlSize(.small)
         }
       }
@@ -105,7 +105,7 @@ private struct UpdateDetails: View {
         }
         .font(.callout)
       }
-      if app.phase != .ready { note("O2 Code is built on this Mac, which can take a few minutes. You can keep working.") }
+      if app.release == nil, app.phase != .ready { note("O2 Code is built on this Mac, which can take a few minutes. You can keep working.") }
     }
   }
 
@@ -205,7 +205,8 @@ private struct UpdateDetails: View {
       if AppUpdate.shared.phase == .ready {
         answer = ("An update is ready", "You get it when O2 Code restarts.", false)
       } else if let news = AppUpdate.shared.news {
-        answer = ("An update is available for O2 Code", "It has \(news.count) \(news.count == 1 ? "change" : "changes") since your version.", !AppUpdate.shared.isBusy)
+        answer = ("An update is available for O2 Code", AppUpdate.shared.release.map { "Version \(news.latest) is out, and you have \($0)." }
+          ?? "It has \(news.count) \(news.count == 1 ? "change" : "changes") since your version.", !AppUpdate.shared.isBusy)
       } else {
         answer = ("O2 Code is up to date", "Newer versions of your agents show at the bottom of the sidebar.", false)
       }
@@ -225,7 +226,7 @@ struct UpdateAnswer: ViewModifier {
     ) { answer in
       if answer.canUpdate {
         Button("Later", role: .cancel) {}
-        Button("Update") { Task { await AppUpdate.shared.build() } }.keyboardShortcut(.defaultAction)
+        Button("Update") { Task { await AppUpdate.shared.get() } }.keyboardShortcut(.defaultAction)
       } else {
         Button("OK") {}
       }
