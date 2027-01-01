@@ -54,6 +54,8 @@ package struct Extensions {
   package var takeSecret: ((String, Ref) -> Bool)?
   /// Runs before a message goes, for parts that still have something to add to it.
   package var beforeSend: [(AppModel) async -> Void] = []
+  /// Something, such as dictation, will still add words to the message.
+  package var isAddingWords: () -> Bool = { false }
   /// The text view of the message box in front. Writing through it keeps the caret and undo.
   package var messageField: ((AppModel) -> NSTextView?)?
   /// The link of what is open in front of the thread, for Copy Link.

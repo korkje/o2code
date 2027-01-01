@@ -14,6 +14,7 @@ package enum GitFeature: FeatureModule {
     ]
     app.overlay { GitHost() }
     app.threadBanner { SetupBanner(thread: $0) }
+    app.threadBanner { BranchBanner(thread: $0) }
     // The message box has T3's same command for where a new thread starts, so it keeps that half.
     let forNewThreads = app.commands.first { $0.id == "composer.branch" }
     app.commands.removeAll { $0.id == "composer.branch" }

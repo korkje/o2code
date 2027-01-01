@@ -15,7 +15,7 @@ extension Completion {
       let after = (model.draft as NSString).substring(from: min(NSMaxRange(trigger.range), model.draft.utf16.count))
       let start = trigger.startsMessage(model.draft as NSString)
       return Menus.slashRows(provider, query: query, .init(
-        secret: draft.canStoreSecrets(model), atStart: start, showsSkills: Choices.shared.showsSkillsInSlashMenu, fork: draft.canFork(model), clear: draft.canClear(model), side: draft.canAskAside(model),
+        secret: draft.canStoreSecrets(model), atStart: start, showsSkills: Choices.shared.showsSkillsInSlashMenu, fork: draft.canFork(model), clear: draft.canClear(model), side: draft.canAskAside(model), noSide: draft.noSideReason(model),
         compact: start && after.allSatisfy(\.isWhitespace) && draft.files.isEmpty && model.contexts.isEmpty))
     case .skill:
       return Menus.skillRows(provider, query: query, colon: colon)
@@ -39,7 +39,7 @@ extension Completion {
         return local
       }
     case .pullRequest:
-      guard let project = model.composerProject, let connection = server.connection else { return [] }
+      guard let project = model.composerProject, model.project(project)?.repository != nil, let connection = server.connection else { return [] }
       var input: [String: JSON] = ["state": "all", "projectId": JSON(project.id), "limit": 99]
       if !query.isEmpty && !query.allSatisfy(\.isNumber) {
         input["query"] = JSON(query)
@@ -84,6 +84,12 @@ extension Completion {
           id: "thread:" + thread.id, title: context.label, detail: thread.project, icon: "bubble.left", action: .context(context))
       }
     }
+    if server.capabilities["peerLinks"]?.bool == true {
+      let needle = Search.fold(query)
+      items += model.servers.filter { $0.id != server.id && $0.environmentId != nil && $0.environmentId != server.environmentId && Search.fold($0.name).contains(needle) }.map { other in
+        Completion(id: "environment:" + other.id, title: other.name, detail: "Machine", icon: other.symbol, action: .context(.machine(other.environmentId ?? "", name: other.name)))
+      }
+    }
     let models = server.agents.filter(\.isReady).flatMap { agent in agent.models.map { (agent, $0) } }
       .filter { draft.details($0.0.id, $0.1.id)?["isLegacy"]?.bool != true }
     items += Search.mentions(models, query: query) { draft.searchable($0.0, $0.1) }.map { agent, option in
@@ -100,13 +106,14 @@ extension Completion {
   }
 
   /// What the menu says when it has no rows.
-  static func nothing(_ trigger: Trigger) -> String {
+  static func nothing(_ trigger: Trigger, _ model: AppModel) -> String {
     switch trigger.kind {
     case .slash: "No matching command."
     case .skill: "No skills found. Try / to browse provider commands."
     case .path: "No matching files or folders."
     case .pullRequest:
-      trigger.query.isEmpty ? "No pull requests found in this repository." : "No pull request matches \(trigger.query)."
+      model.project(model.composerProject)?.repository == nil ? "Pull requests are not available for this project."
+        : trigger.query.isEmpty ? "No pull requests found in this repository." : "No pull request matches \(trigger.query)."
     }
   }
 }

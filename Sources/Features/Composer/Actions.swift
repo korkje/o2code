@@ -27,9 +27,9 @@ extension ComposerFeature {
       add(up ? "composer.increaseEffort" : "composer.decreaseEffort", up ? "Increase Effort" : "Decrease Effort",
         up ? "." : ",", [.control, .shift], when: { _ in true }) { model, _ in
         guard let option = model.effort else { return }
-        let choices = Draft.current(model).choices(option, model)
-        let index = choices.firstIndex { $0.id == model.value(option) } ?? 0
-        if let next = choices[safe: index + delta] { model.setOption(option.id, JSON(next.id)) }
+        let draft = Draft.current(model)
+        let index = option.choices.firstIndex { $0.id == draft.level(option, model) } ?? 0
+        if let next = option.choices[safe: index + delta] { draft.set(option, to: next.id, model) }
       }
       add(up ? "modelPicker.nextProvider" : "modelPicker.previousProvider", up ? "Next Agent" : "Previous Agent",
         up ? "\u{f701}" : "\u{f700}", when: { Draft.current($0).popup == "modelPicker.toggle" }) { model, draft in

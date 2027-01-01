@@ -54,4 +54,32 @@ import Testing
     let found = try detail([["type": "system_notice", "message": "x", "providerThreadId": "p1", "mcpSignIn": ["server": "figma"]]]).entries.first?.signIn
     #expect(found?.server == "figma" && found?.threadId == "p1")
   }
+
+  private func remembered(_ tokens: Double, status: String = "completed", more: [JSON] = [], forgets: Bool = false) -> ThreadDetail {
+    var detail = ThreadDetail()
+    let turn: JSON = ["id": "p1", "tokenUsage": ["usedTokens": .number(tokens), "updatedAt": "2027-01-01T10:00:00.000Z", "promptCacheTtlMs": 300_000]]
+    let projection: JSON = [
+      "runs": [["id": "r1", "ordinal": 1, "status": .string(status), "startedAt": "2027-01-01T09:00:00.000Z", "providerInstanceId": "a"]],
+      "visibleTurnItems": .array(more), "providerTurns": [turn],
+      "providerSessions": [["providerInstanceId": "a", "capabilities": ["turns": ["supportsNativeResume": .bool(!forgets)]]]],
+    ]
+    detail.apply(["kind": "snapshot", "snapshotSequence": 1, "projection": projection])
+    return detail
+  }
+
+  @Test func largeMemoryGetsDearOnceItIsOld() throws {
+    let at = try Date("2027-01-01T10:00:00Z", strategy: .iso8601)
+    #expect(remembered(240_000).staleMemory(at: at.addingTimeInterval(400))?.tokens == 240_000)
+    #expect(remembered(240_000).staleMemory(at: at.addingTimeInterval(200)) == nil)
+    #expect(remembered(90_000).staleMemory(at: at.addingTimeInterval(400)) == nil)
+    #expect(remembered(240_000, status: "running").staleMemory(at: at.addingTimeInterval(400)) == nil)
+    let summed: JSON = ["visibility": "local", "item": ["id": "c", "type": "compaction", "status": "completed", "ordinal": 2, "completedAt": "2027-01-01T10:01:00.000Z"]]
+    #expect(remembered(240_000, more: [summed]).staleMemory(at: at.addingTimeInterval(400)) == nil)
+  }
+
+  @Test func goesOnOnlyWithWhatWasCutShort() {
+    #expect(remembered(1, status: "interrupted").resumable?.id == "r1")
+    #expect(remembered(1, status: "completed").resumable == nil && remembered(1, status: "failed").resumable == nil)
+    #expect(remembered(1, status: "interrupted", forgets: true).resumable == nil)
+  }
 }

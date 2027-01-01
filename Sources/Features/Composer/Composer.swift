@@ -60,6 +60,12 @@ private struct ComposerBox: View {
       if model.composingNew { StartOptions(draft: draft) }
       HStack(spacing: 0) {
         attachButton.disabled(model.server == nil || draft.sending)
+        if !draft.stashes.isEmpty {
+          let _ = draft.stashChanges
+          Button("\(draft.stashes.count)", systemImage: "tray") { draft.stashOpen = true }
+            .labelStyle(.titleAndIcon).fixedSize().help("Prompts you put away (⌘S)").accessibilityLabel("Stash, \(draft.stashes.count) prompts")
+        }
+        Spacer(minLength: 0)
         if !hidesMode {
           Button(model.mode.title, systemImage: model.mode.symbol) { draft.popup = "composer.mode" }
             .labelStyle(ComposerLabelStyle(isShort: isNarrow)).fixedSize().help("What the agent may do without asking")
@@ -69,9 +75,14 @@ private struct ComposerBox: View {
           Toggle("Plan", systemImage: "list.clipboard", isOn: $model.isPlanning)
             .labelStyle(ComposerLabelStyle(isShort: isNarrow)).fixedSize().help("It plans first, without changing files")
         }
-        Spacer(minLength: 0)
         ModelButton(draft: draft)
         ForEach(Extensions.app.composerButtons.indices, id: \.self) { Extensions.app.composerButtons[$0]() }
+        if let tokens = draft.compacting(model), !draft.isBlank(model) {
+          Toggle(Tokens.short(tokens), systemImage: "arrow.down.right.and.arrow.up.left", isOn: Binding(get: { !draft.keepsHistory }, set: { draft.keepsHistory = !$0 }))
+            .labelStyle(.titleAndIcon).fixedSize()
+            .help(draft.keepsHistory ? "The agent reads all \(Tokens.short(tokens)) tokens of this conversation again. Click to sum it up first." : "This conversation is summed up before your message is sent, which saves reading \(Tokens.short(tokens)) tokens again. Click to keep all of it.")
+            .accessibilityLabel("Sum up the conversation first")
+        }
         sendButton
       }.padding(.horizontal, 8).padding(.bottom, 8)
     }
@@ -160,6 +171,7 @@ private struct ComposerBox: View {
     let reply = try? await connection.call("vcs.listRefs", ["cwd": JSON(folder)])
     guard model.folder == folder else { return }
     draft.refs = reply?["refs"]?.array ?? []
+    draft.isRepo = reply?["isRepo"]?.bool
     draft.currentBranch = draft.refs.first { $0["current"] == true }?["name"]?.string
   }
 
@@ -218,18 +230,26 @@ private struct ComposerBox: View {
   private var sendButton: some View {
     let saves = draft.editing != nil
     let stops = !saves && isRunning && draft.isBlank(model)
-    let label = stops ? "Stop" : saves ? "Save" : isRunning ? (draft.queue ? "Queue" : "Steer") : "Send"
+    let resumes = isRunning || stops ? nil : draft.resumable(model)
+    let sumsUp = !isRunning && !saves && !draft.keepsHistory && draft.compacting(model) != nil
+    let label = stops ? "Stop" : resumes != nil ? "Resume" : saves ? "Save" : isRunning ? (draft.queue ? "Queue" : "Steer") : sumsUp ? "Sum Up and Send" : "Send"
+    let symbol = stops ? "stop.fill" : resumes != nil ? "play.fill" : saves ? "checkmark" : !isRunning ? "arrow.up" : draft.queue ? "text.badge.plus" : "arrow.turn.up.right"
+    let isOther = Choices.shared.sendNeedsCommand(model.draft) ? "⇧⌘↩" : "⌘↩"
+    let hint = stops || saves ? label : resumes != nil ? "Go on where the agent stopped"
+      : isRunning ? (draft.queue ? "Send when the agent is done. ⌘-click or \(isOther) to steer it now." : "Send to the agent now. ⌘-click or \(isOther) to wait until it is done.") : label
     return Button {
-      if stops { model.stop() } else { Task { await draft.send(model) } }
+      // With ⌘ it does the other of the two, as ⌘Return does.
+      let isAlternate = isRunning && !saves && NSApp.currentEvent?.modifierFlags.contains(.command) == true
+      if stops { model.stop() } else if let resumes { draft.resume(resumes, model) } else { Task { await draft.send(model, alternate: isAlternate) } }
     } label: {
       if draft.sending { ProgressView().controlSize(.mini).frame(width: 18, height: 18) }
       else {
-        Image(systemName: stops ? "stop.fill" : saves ? "checkmark" : isRunning && draft.queue ? "clock" : "arrow.up")
+        Image(systemName: symbol).contentTransition(.symbolEffect(.replace.offUp, options: .speed(2)))
           .font(.system(size: 13, weight: .bold)).frame(width: 18, height: 18)
       }
     }
     .buttonStyle(.glassProminent).buttonBorderShape(.circle).tint(stops ? .red : nil)
-    .disabled(!stops && !draft.canSend(model)).help(draft.secretBlock(model) ?? label).accessibilityLabel(label)
+    .disabled(!stops && resumes == nil && !draft.canSend(model)).help(draft.secretBlock(model) ?? hint).accessibilityLabel(label)
     .contextMenu {
       if (model.composingNew || isRunning) && !saves {
         Button(model.composingNew ? "Start in Background" : draft.queue ? "Steer" : "Queue") {
@@ -241,7 +261,7 @@ private struct ComposerBox: View {
   }
 }
 
-/// What the agent may do on its own, and what a message does while it works.
+/// What the agent may do on its own.
 struct Permissions: View {
   @Environment(AppModel.self) private var model
   @Bindable var draft: Draft
@@ -257,8 +277,6 @@ struct Permissions: View {
         Text(model.mode.title)
         Text(model.mode.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
-      Picker("While It Works", selection: $draft.queue) { Text("Steer").tag(false); Text("Queue").tag(true) }
-        .pickerStyle(.segmented).padding(.top, 4)
     }
   }
 }

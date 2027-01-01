@@ -52,6 +52,11 @@ extension DraftContext {
     return (slug.isEmpty ? "ctx" : String(slug.prefix(48))) + "-" + fnv1a64(producer)
   }
 
+  /// Another machine, for the agent to work on.
+  package static func machine(_ environment: String, name: String) -> Self {
+    Self(id: contextId("env_" + environment), kind: "environment", label: label(name, fallback: "machine"), fields: ["environmentId": JSON(environment)])
+  }
+
   /// Another thread on the same server, for the agent to read.
   package static func thread(_ id: String, title: String, environment: String) -> Self {
     let title = label(title, fallback: "thread")

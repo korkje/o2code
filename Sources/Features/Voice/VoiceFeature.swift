@@ -20,6 +20,7 @@ package enum VoiceFeature: FeatureModule {
       read(id, text)
     }
     app.spoken = { Reader.shared.id.map { ($0, Reader.shared.sentence) } }
+    app.isAddingWords = { Dictation.shared.isDictating }
     app.beforeSend.append { _ in await Dictation.shared.finish() }
     app.settings.append(SettingsPane("voice", title: "Voice", symbol: "mic", order: 45) { VoicePane() })
     app.settingsEntries += entries

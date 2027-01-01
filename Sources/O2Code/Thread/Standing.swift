@@ -27,20 +27,34 @@ struct StandingLines: View {
       if !forPerson.isEmpty { tasks(forPerson, title: "Waiting on you · \(LeftRunning.list(forPerson))", symbol: "person.crop.circle.badge.exclamationmark", isBlue: true, canStop: others.isEmpty && stopping == nil) }
       if !others.isEmpty { tasks(others, title: LeftRunning.title(others), symbol: others.allSatisfy { $0.kind != "subagent" } ? "terminal" : "person.2", isBlue: false, canStop: stopping == nil) }
       if let goal { line(goal, isWorking: isWorking) }
+      if let summary { shelfLine(summary) }
     }
     .padding(.horizontal, 14).padding(.vertical, 8)
     .frame(maxWidth: .infinity, alignment: .leading)
     .font(.callout).buttonStyle(.link)
     .glassEffect(.regular, in: .rect(cornerRadius: 16))
-    .opacity(stopping == nil && background.isEmpty && goal == nil ? 0 : 1)
-    .frame(height: stopping == nil && background.isEmpty && goal == nil ? 0 : nil)
     .onChange(of: background.map(\.id)) { stopAsked = nil }
   }
 
   /// False where there is nothing to say, so the lines above the box keep no gap for it.
   static func isNeeded(_ thread: ThreadModel, _ summary: ThreadSummary?) -> Bool {
     let summary = thread.made ?? summary
-    return summary?.goal != nil || thread.detail.stopping != nil || (thread.detail.activeRun == nil && summary?.background.isEmpty == false)
+    return summary?.goal != nil || summary.map { [.snoozed, .settled].contains($0.shelf(at: .now)) } == true || thread.detail.stopping != nil || (thread.detail.activeRun == nil && summary?.background.isEmpty == false)
+  }
+
+  /// Where the thread was put, with the way back. Writing to it brings it back as well.
+  @ViewBuilder private func shelfLine(_ summary: ThreadSummary) -> some View {
+    switch summary.shelf(at: .now) {
+    case .snoozed:
+      row("clock", .secondary, summary.snoozedUntil.map { "Snoozed until \($0.formatted(Calendar.current.isDateInToday($0) ? .dateTime.hour().minute() : .dateTime.weekday().day().month().hour().minute()))" } ?? "Snoozed") {
+        Button("Wake Now") { model.wake([summary.ref]) }
+      }
+    case .settled:
+      row("checkmark.circle", .secondary, summary.settledAt.map { "Settled \($0.formatted(.relative(presentation: .named)))" } ?? "Settled") {
+        if summary.isSettled { Button("Move Back to Active") { model.toggleSettled([summary.ref]) } }
+      }
+    default: EmptyView()
+    }
   }
 
   private func row(_ symbol: String, _ tint: some ShapeStyle, _ title: String, detail: String? = nil, @ViewBuilder actions: () -> some View) -> some View {

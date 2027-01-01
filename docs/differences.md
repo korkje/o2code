@@ -99,32 +99,32 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ Project picker on the new-thread screen is a bare menu
 - ✅ A started thread can be switched to another provider
 - ➖ Pending approval or question is not answered from the box: its card does that, so a message stays a message
-- ⬜ Model picker structure
+- ➖ Model picker structure: opens on Favorites and names the agents that are not ready, as in T3; a menu instead of a rail of logos
 - ➖ Extra "Plan" control: a quiet menu item
 - ➖ Queued messages live inside the box as compact rows: kept next to where they are edited
-- ⬜ Send button says less
-- ⬜ No "Resume thread" send button
-- ⬜ No compact-before-send
-- ⬜ Disconnected machine has no banner or button
-- ⬜ Branch mismatch is a caption in Details only
-- ⬜ Provider status banner is in a different place
-- ⬜ Snoozed and settled threads have no status line by the box
-- ⬜ Header title does nothing and there is no breadcrumb
-- ⬜ Stash is invisible
-- ⬜ Effort picker drops levels and the Default mark
-- ⬜ Model button hides Fast and context size
-- ⬜ Older models do not collapse again, nor start open
-- ⬜ Dictation: send is not available while speaking on an empty box
-- ⬜ Permissions sit on the left
-- ⬜ New-thread workspace choices are thinner
-- ⬜ New-thread options are inside the box
-- ⬜ One new-thread draft for all projects
-- ⬜ Composer "While It Works" picker
-- ⬜ Machines cannot be @-mentioned
-- ⬜ `#` menu without a repository
-- ⬜ Unavailable `/side` is not explained
-- ⬜ Markdown list continuation in the box
-- ⬜ Suggested prompt has no hint
+- ✅ Send button says less
+- ✅ No "Resume thread" send button
+- ✅ No compact-before-send
+- ✅ Disconnected machine has no banner or button
+- ✅ Branch mismatch is a caption in Details only
+- ➖ Provider status banner is in a different place: all notices stand together by the box
+- ✅ Snoozed and settled threads have no status line by the box
+- ✅ Header title does nothing and there is no breadcrumb
+- ✅ Stash is invisible
+- ✅ Effort picker drops levels and the Default mark
+- ✅ Model button hides Fast and context size
+- ✅ Older models do not collapse again, nor start open
+- ✅ Dictation: send is not available while speaking on an empty box
+- ✅ Permissions sit on the left
+- ✅ New-thread workspace choices are thinner
+- ➖ New-thread options are inside the box: they belong to the message that is sent
+- ✅ One new-thread draft for all projects
+- ✅ Composer "While It Works" picker
+- ✅ Machines cannot be @-mentioned
+- ✅ `#` menu without a repository
+- ✅ Unavailable `/side` is not explained
+- ✅ Markdown list continuation in the box (lists and quotes go on, Tab indents; the text itself is not styled while typing)
+- ✅ Suggested prompt has no hint
 
 ## Side panel and terminal
 

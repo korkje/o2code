@@ -60,6 +60,10 @@ extension AppModel {
   var suggestion: String?
   var popup: String?
   var stashOpen = false
+  /// The person chose to have all of a long conversation read again.
+  var keepsHistory = false
+  /// Whether the folder of a new thread is a repository. Nil until it is known.
+  var isRepo: Bool?
   var editing: Editing?
   var config: JSON?
   /// Pasted keys that wait to be secured. Only in memory, so never part of what is saved.
@@ -127,6 +131,7 @@ extension AppModel {
       worktree = nil
       currentBranch = nil
       refs = []
+      isRepo = nil
       additional = []
       if project?.server != model.composerProject?.server, project != nil, let ref = model.composerProject, model.composingNew {
         model.choice = model.server?.defaultModel(projectId: ref.id)
@@ -560,8 +565,42 @@ extension AppModel {
 
   func canSend(_ model: AppModel) -> Bool {
     !sending && model.server?.status == .online && model.composerProject != nil && (!model.composingNew || model.choice != nil)
-      && !isBlank(model) && secretBlock(model) == nil && (model.composingNew || model.selectedThread?.departure?.closesComposer != true)
+      && (!isBlank(model) || Extensions.app.isAddingWords()) && secretBlock(model) == nil && (model.composingNew || model.selectedThread?.departure?.closesComposer != true)
       && files.allSatisfy { $0.attachment != nil && $0.failure == nil && !$0.expired && $0.serverId == model.server?.id }
+  }
+
+  /// How much a message would make Claude read again at full price, when it is better summed up first.
+  func compacting(_ model: AppModel) -> Double? {
+    guard !model.composingNew, editing == nil, !fresh, additional.isEmpty, let thread = model.openThread, thread.pending.isEmpty,
+      let server = model.server, let agent = model.choice?.agentId, server.agent(agent)?.driver == "claudeAgent",
+      provider(agent)?["slashCommands"]?.array?.contains(where: { $0["name"] == "compact" }) == true,
+      Self.sumsUpOnReturn(server.settings, agent: agent)
+    else { return nil }
+    return thread.detail.staleMemory(at: .now)?.tokens
+  }
+
+  /// The agent's own setting, else the machine's (resolveIdleCompaction). Older servers had a switch for it.
+  static func sumsUpOnReturn(_ settings: JSON, agent: String) -> Bool {
+    let own = settings["providerInstances"]?[agent]?["config"]?["idleCompaction"]?.string
+    let mode = own.flatMap { $0 == "default" ? nil : $0 } ?? settings["idleCompaction"]?.string ?? settings["compactIdleThreads"]?.string
+    return mode != "off"
+  }
+
+  /// A turn that was cut short, which an empty box offers to go on with.
+  func resumable(_ model: AppModel) -> Run? {
+    guard !model.composingNew, editing == nil, !sending, isBlank(model), model.server?.status == .online, let thread = model.openThread, thread.pending.isEmpty,
+      model.selectedThread?.departure?.closesComposer != true else { return nil }
+    return thread.detail.resumable
+  }
+
+  func resume(_ run: Run, _ model: AppModel) {
+    guard let thread = model.openThread, let server = model.server else { return }
+    sending = true
+    Task {
+      defer { sending = false }
+      let holdsQueue = !thread.detail.queued.isEmpty
+      if await model.deliver(Command.resume(threadId: thread.id.id, runId: run.id).request(), to: server) != nil, holdsQueue { queueCommand("queue.resume", model) }
+    }
   }
 
   static func imageBytes(_ attachments: [JSON]) -> Int {
@@ -594,6 +633,13 @@ extension AppModel {
   }
 
   func canAskAside(_ model: AppModel) -> Bool { canFork(model) && model.selectedThread?.isChild == false }
+
+  /// Nil as well where nobody would look for it.
+  func noSideReason(_ model: AppModel) -> String? {
+    guard editing == nil, let thread = model.selectedThread, !canAskAside(model) else { return nil }
+    if thread.isSideChat { return "Side chats can’t start side chats" }
+    return thread.isChild ? "Subagents can’t start side chats" : "There is no answer yet to ask about"
+  }
 
   /// Commands T3 carries out itself rather than sending. They only count on their own.
   private func runCommand(_ text: String, _ model: AppModel) async -> Bool {
@@ -708,8 +754,21 @@ extension AppModel {
     defer { sending = false }
     let isQueued = running && Message.queues(text, hasFiles: !files.isEmpty || !Self.attachments(of: model.contexts).isEmpty, preference: queue, alternate: alternate)
     if !model.composingNew, !isQueued { model.openThread?.awaitsOwnMessage = true }
+    let sumsUp = !keepsHistory && text.lowercased().hasPrefix("/compact") == false && compacting(model) != nil
+    if sumsUp, let thread = model.selectedThread {
+      var first = Command.send(threadId: thread.id, text: "/compact", delivery: .auto).request()
+      var fields = first.payload.object ?? [:]
+      fields["idleCompaction"] = "onReturn"
+      first.payload = .object(fields)
+      guard await model.deliver(first, to: server) != nil else { return }
+    }
     var firstThread: String?
     for var request in requests(model, text: text, records: records, alternate: alternate) {
+      if sumsUp, var fields = request.payload.object {
+        fields["dispatchMode"] = ["type": "queue_after_active"]
+        fields["deliveryIntent"] = nil
+        request.payload = .object(fields)
+      }
       // The same message again reuses its ids, so the server never does the work twice.
       var identity = request.payload.object ?? [:]
       identity["commandId"] = nil

@@ -113,12 +113,46 @@ struct ThreadView: View {
       if let child = askingChildId.flatMap({ summaries?[$0] }) { ChildRequest(asker: child).id(child.id) }
       ForEach(Extensions.app.threadBanners.indices, id: \.self) { Extensions.app.threadBanners[$0](thread).id(thread.id) }
       if StandingLines.isNeeded(thread, summaries?[thread.id.id]) { StandingLines(thread: thread).id(thread.id).transition(.opacity) }
+      OfflineCard(server: model.server(thread.id.server))
       MessageBox(isRunning: thread.detail.activeRun != nil)
     }
     .animation(.easeOut(duration: 0.15), value: map.isAtEnd)
     .frame(maxWidth: Column.text)
     .padding(.horizontal, Column.margin).padding(.bottom, 16).padding(.top, 8)
     .frame(maxWidth: .infinity)
+  }
+}
+
+/// The machine has been out of reach for longer than a hiccup.
+private struct OfflineCard: View {
+  let server: Server?
+  @State private var isLong = false
+
+  private var reason: String? { if case .offline(let reason) = server?.status { reason } else { nil } }
+
+  var body: some View {
+    ZStack {
+      if isLong, let server, let reason {
+        HStack(spacing: 10) {
+          Image(systemName: "wifi.slash").foregroundStyle(.orange).accessibilityHidden(true)
+          VStack(alignment: .leading, spacing: 2) {
+            Text("\(server.name) is offline").fontWeight(.medium)
+            Text(reason).font(.callout).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled)
+          }
+          Spacer(minLength: 8)
+          Button("Try Now") { server.reconnect() }.help("It is also tried every few seconds")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .glassEffect(.regular, in: .rect(cornerRadius: 16)).transition(.opacity)
+      }
+    }
+    .animation(.easeOut(duration: 0.2), value: isLong)
+    .task(id: reason != nil) {
+      isLong = false
+      guard reason != nil else { return }
+      try? await Task.sleep(for: .seconds(4))
+      if !Task.isCancelled { isLong = true }
+    }
   }
 }
 
@@ -175,6 +209,7 @@ struct NewThreadView: View {
         }
         .font(.callout)
       }
+      OfflineCard(server: model.server)
       MessageBox(isRunning: false)
       // The box stands a little above the middle, where the eye rests.
       Spacer()

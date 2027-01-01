@@ -79,10 +79,10 @@ struct StartOptions: View {
             }
           }.buttonStyle(.borderless).padding().frame(width: 220)
         }
-      if model.project(model.composerProject)?.title != "No project" {
-        Button(draft.worktree == nil ? model.inNewWorktree ? "New Worktree" : "Local" : "Worktree",
+      if model.project(model.composerProject)?.isScratch != true, draft.isRepo != false {
+        Button(draft.worktree == nil ? model.inNewWorktree ? "New Worktree" : "Current Checkout" : "Worktree",
           systemImage: "folder.badge.gearshape") { draft.popup = "composer.workspace" }
-        Button(draft.worktree.map { ($0 as NSString).lastPathComponent } ?? draft.branch ?? model.git?.branch ?? draft.currentBranch ?? "Branch",
+        Button(draft.startingPoint(model),
           systemImage: "arrow.triangle.branch") { draft.popup = "composer.branch" }
           .popover(isPresented: draft.popover("composer.workspace", "composer.branch", "composer.previousWorktree")) {
             WorkspacePicker(draft: draft)
@@ -108,6 +108,8 @@ private struct WorkspacePicker: View {
   @State private var query = ""
   @State private var loading = true
   @State private var failed = false
+  @State private var total = 0
+  @State private var isCreating = false
   @FocusState private var focus: Bool
 
   var body: some View {
@@ -119,7 +121,7 @@ private struct WorkspacePicker: View {
           draft.branch = nil
           draft.popup = value == 2 ? "composer.previousWorktree" : "composer.branch"
         })) {
-        Text("Local").tag(0)
+        Text("Current Checkout").tag(0)
         Text("New Worktree").tag(1)
         Text("Earlier").tag(2)
       }.pickerStyle(.segmented).labelsHidden()
@@ -145,6 +147,10 @@ private struct WorkspacePicker: View {
           }
         }.frame(maxHeight: 220)
       }
+      if let newName {
+        Button("Create Branch “\(newName)”", systemImage: "plus") { create(newName) }.disabled(isCreating)
+      }
+      if total > shown.count, !shown.isEmpty { Text("Showing \(shown.count) of \(total). Search for the others.").font(.caption).foregroundStyle(.secondary) }
       Button("Use Current Branch") { draft.branch = nil; draft.worktree = nil; draft.popup = nil }
     }
     .buttonStyle(.borderless).frame(width: 340).padding().onAppear { focus = true }.task(id: query) { await load() }
@@ -156,6 +162,27 @@ private struct WorkspacePicker: View {
         return ref["worktreePath"]?.string != nil && ref["worktreePath"]?.string != model.folder
       }
       return model.inNewWorktree || ref["isRemote"] != true
+    }
+  }
+
+  /// A branch of this name can be made where the thread will work in the folder itself.
+  private var newName: String? {
+    let name = query.trimmingCharacters(in: .whitespaces).replacing(/\s+/, with: "-")
+    guard !name.isEmpty, !loading, !failed, !model.inNewWorktree, draft.popup == "composer.branch", !(found ?? []).contains(where: { $0["name"]?.string == name }) else { return nil }
+    return name
+  }
+
+  private func create(_ name: String) {
+    guard let folder = model.folder, let connection = model.server?.connection else { return }
+    isCreating = true
+    Task {
+      defer { isCreating = false }
+      do {
+        let result = try await connection.call("vcs.createRef", ["cwd": JSON(folder), "refName": JSON(name), "switchRef": true])
+        draft.branch = result["refName"]?.string ?? name
+        draft.currentBranch = draft.branch
+        draft.popup = nil
+      } catch { model.problem = "Couldn’t create the branch. \(error.localizedDescription)" }
     }
   }
 
@@ -171,6 +198,7 @@ private struct WorkspacePicker: View {
       try Task.checkCancellation()
       let refs = reply?["refs"]?.array ?? []
       found = refs
+      total = reply?["totalCount"]?.int ?? refs.count
       if let current = refs.first(where: { $0["current"] == true })?["name"]?.string { draft.currentBranch = current }
     } catch { if Task.isCancelled { return }; failed = true }
     loading = false
@@ -184,16 +212,20 @@ struct ModelButton: View {
   var body: some View {
     let extra = draft.additional.count
     let name = model.picked?.name ?? model.choice?.model ?? "Model"
-    let effort = model.effort.map { effort in effort.choices.first { $0.id == model.value(effort) }?.label ?? effort.label }
+    let level = model.effort.map { effort in draft.level(effort, model).flatMap { id in effort.choices.first { $0.id == id } }?.label ?? effort.label }
+    let window = model.picked?.options.first { $0.id == "contextWindow" }.flatMap { option in option.choices.first { $0.id == model.value(option) }?.label }
+    let isFast = model.choice?.options["fastMode"]?.bool == true
+    let effort = [level, window].compactMap(\.self).joined(separator: " · ")
     Button { draft.popup = "modelPicker.toggle" } label: {
       HStack(spacing: 5) {
         if let agent = model.server?.agent(model.choice?.agentId) { AgentMark(driver: agent.driver, name: agent.name) }
         Text(name + (extra > 0 ? " +\(extra)" : "")).foregroundStyle(.primary)
-        if let effort { Text(effort).foregroundStyle(.secondary).layoutPriority(1) }
+        if isFast { Image(systemName: "bolt.fill").imageScale(.small).foregroundStyle(.secondary) }
+        if !effort.isEmpty { Text(effort).foregroundStyle(.secondary).layoutPriority(1) }
       }
     }
     .lineLimit(1).truncationMode(.middle).help("Choose a model, how hard it thinks and what it may do (⇧⌘M)")
-    .accessibilityLabel("Model, \(name)" + (effort.map { ", \($0)" } ?? "") + (extra > 0 ? " and \(extra) more" : ""))
+    .accessibilityLabel("Model, \(name)" + (effort.isEmpty ? "" : ", \(effort)") + (isFast ? ", fast" : "") + (extra > 0 ? " and \(extra) more" : ""))
     .popover(isPresented: draft.popover("modelPicker.toggle")) { ModelPicker(draft: draft) }
   }
 }
@@ -219,23 +251,42 @@ struct Options: View {
   }
 
   private func picker(_ option: Agent.Option) -> some View {
-    Picker(option.label, selection: Binding(get: { model.value(option) }, set: { value in
-      model.setOption(option.id, value.isEmpty ? nil : JSON(value))
-    })) {
+    Picker(option.label, selection: Binding(get: { draft.level(option, model) ?? "" }, set: { draft.set(option, to: $0, model) })) {
       if !option.choices.contains(where: \.isDefault) { Text("Default").tag("") }
-      ForEach(draft.choices(option, model)) { Text($0.label).tag($0.id) }
+      ForEach(option.choices) { Text($0.isDefault ? "\($0.label) (default)" : $0.label).tag($0.id) }
     }
   }
 }
 
 extension Draft {
-  /// An option's levels, without those that are words to write into the message instead.
-  func choices(_ option: Agent.Option, _ model: AppModel) -> [Agent.Option.Choice] {
-    guard let choice = model.choice else { return option.choices }
+  /// What a new thread starts from.
+  func startingPoint(_ model: AppModel) -> String {
+    if let worktree { return (worktree as NSString).lastPathComponent }
+    guard let name = branch ?? model.git?.branch ?? currentBranch else { return "Branch" }
+    return model.inNewWorktree ? "From \(name)" : name
+  }
+
+  private static let ultrathink = "Ultrathink:\n"
+
+  /// The level that is on. One that is asked for with words counts for as long as they are in the message.
+  func level(_ option: Agent.Option, _ model: AppModel) -> String? {
+    if model.draft.hasPrefix(Self.ultrathink), let worded = worded(option, model).first { return worded }
+    let value = model.value(option)
+    return value.isEmpty ? nil : value
+  }
+
+  func set(_ option: Agent.Option, to value: String, _ model: AppModel) {
+    let isWorded = worded(option, model).contains(value)
+    if model.draft.hasPrefix(Self.ultrathink) { if !isWorded { model.draft.removeFirst(Self.ultrathink.count) } } else if isWorded { model.draft = Self.ultrathink + model.draft }
+    if !isWorded { model.setOption(option.id, value.isEmpty ? nil : JSON(value)) }
+  }
+
+  /// The levels that are words to write into the message.
+  private func worded(_ option: Agent.Option, _ model: AppModel) -> Set<String> {
+    guard let choice = model.choice else { return [] }
     let described = details(choice.agentId, choice.model)?["capabilities"]?["optionDescriptors"]?.array?
       .first { $0["id"]?.string == option.id }
-    let injected = Set(described?["promptInjectedValues"]?.array?.compactMap(\.string) ?? [])
-    return option.choices.filter { !injected.contains($0.id) }
+    return Set(described?["promptInjectedValues"]?.array?.compactMap(\.string) ?? [])
   }
 }
 
@@ -252,7 +303,8 @@ private struct ModelPicker: View {
   @Bindable var draft: Draft
   @State private var query = ""
   @State private var selected = 0
-  @State private var showsOlder = false
+  /// Nil until the person chooses: open when the model in use is an older one.
+  @State private var olderShown: Bool?
   @State private var favorites = Draft.favorites
   @FocusState private var focus: Bool
 
@@ -263,7 +315,18 @@ private struct ModelPicker: View {
     return ready.filter { $0.driver == driver }
   }
   private var all: [Entry] { agents.flatMap { agent in agent.models.map { Entry(agent: agent, option: $0) } } }
-  private var tab: String { draft.providerId ?? model.choice?.agentId ?? agents.first?.id ?? "" }
+  private var tab: String { draft.providerId ?? (all.contains { favorites.contains($0.id) } ? Self.favoritesTab : model.choice?.agentId ?? agents.first?.id ?? "") }
+  private var showsOlder: Bool {
+    olderShown ?? all.contains { $0.agent.id == tab && $0.agent.id == model.choice?.agentId && $0.option.id == model.choice?.model && isOlder($0) }
+  }
+  /// The agents that are turned on but can't work, with why.
+  private var unready: [(id: String, name: String, reason: String)] {
+    (model.server?.agents ?? []).filter { agent in !agent.isReady || agent.models.isEmpty }.compactMap { agent in
+      guard let provider = draft.provider(agent.id), provider["enabled"]?.bool == true else { return nil }
+      let reason = provider["installed"]?.bool == false ? "not installed" : provider["auth"]?["status"]?.string == "unauthenticated" ? "not signed in" : "not available"
+      return (agent.id, agent.name, reason)
+    }
+  }
   private var searching: Bool { !query.allSatisfy(\.isWhitespace) }
 
   private func isOlder(_ entry: Entry) -> Bool {
@@ -297,6 +360,7 @@ private struct ModelPicker: View {
         Picker("Agent", selection: Binding(get: { tab }, set: { draft.providerId = $0 })) {
           if !favorites.isEmpty || tab == Self.favoritesTab { Label("Favorites", systemImage: "star").tag(Self.favoritesTab) }
           ForEach(agents) { Text($0.name).tag($0.id) }
+          ForEach(unready, id: \.id) { Text("\($0.name) (\($0.reason))").tag($0.id).selectionDisabled() }
         }.labelsHidden().accessibilityLabel("Agent")
       }
       ScrollViewReader { proxy in
@@ -306,8 +370,8 @@ private struct ModelPicker: View {
             if rows.isEmpty {
               Text(searching ? "No matching models" : "No favorites yet").foregroundStyle(.secondary).padding(.horizontal, 6)
             }
-            if !searching && !showsOlder && all.contains(where: { $0.agent.id == tab && isOlder($0) }) {
-              Button("Show Older Models", systemImage: "chevron.down") { showsOlder = true }
+            if !searching && all.contains(where: { $0.agent.id == tab && isOlder($0) }) {
+              Button(showsOlder ? "Hide Older Models" : "Show Older Models", systemImage: showsOlder ? "chevron.up" : "chevron.down") { olderShown = !showsOlder }
                 .foregroundStyle(.secondary).padding(.horizontal, 6).frame(height: 26)
             }
           }
@@ -327,7 +391,7 @@ private struct ModelPicker: View {
     .frame(width: 340).padding().buttonStyle(.borderless).toggleStyle(.switch)
     .onAppear { focus = true }.onDisappear { draft.providerId = nil }
     .onChange(of: query) { selected = 0 }
-    .onChange(of: draft.providerId) { selected = 0; showsOlder = false }
+    .onChange(of: draft.providerId) { selected = 0; olderShown = nil }
   }
 
   private func move(_ delta: Int, _ count: Int) -> KeyPress.Result {

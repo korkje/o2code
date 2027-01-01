@@ -145,6 +145,14 @@ extension Project {
     }
   }
 
+  /// Tries again now instead of when the wait is over.
+  package func reconnect() {
+    loop?.cancel()
+    connection?.close()
+    connection = nil
+    connect()
+  }
+
   package func close() {
     loop?.cancel()
     connection?.close()

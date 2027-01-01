@@ -72,6 +72,7 @@ struct PromptField: NSViewRepresentable {
       }
     }
     field.prompt = prompt
+    field.promptKey = prompt == draft.suggestion ? "Tab" : nil
     if field.font != Self.font { field.font = Self.font }
   }
 
@@ -129,7 +130,10 @@ struct PromptField: NSViewRepresentable {
     func textView(_ field: NSTextView, doCommandBy command: Selector) -> Bool {
       guard command == #selector(NSResponder.insertNewline) else { return false }
       if NSApp.currentEvent?.modifierFlags.contains(.shift) == true { return false }
-      if Choices.shared.sendNeedsCommand(field.string), (field as? PromptTextView)?.popover.isShown != true { return false }
+      if Choices.shared.sendNeedsCommand(field.string), let editor = field as? PromptTextView, !editor.popover.isShown {
+        editor.addLine()
+        return true
+      }
       if field.hasMarkedText() { return false }
       if let editor = field as? PromptTextView, editor.popover.isShown && !editor.suggestions.items.isEmpty {
         editor.choose(editor.suggestions.selected)
@@ -225,6 +229,9 @@ final class PromptTextView: NSTextView {
 
   var prompt = "" { didSet { if prompt != oldValue { needsDisplay = true } } }
 
+  /// The key that takes the words in the empty box.
+  var promptKey: String? { didSet { if promptKey != oldValue { needsDisplay = true } } }
+
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     if window == nil { dismissMenu() }
@@ -240,6 +247,20 @@ final class PromptTextView: NSTextView {
     links.drawLocks(in: self)
     guard string.isEmpty, !hasMarkedText() else { return }
     prompt.draw(at: textContainerOrigin, withAttributes: [.font: font as Any, .foregroundColor: NSColor.placeholderTextColor])
+    if let promptKey { drawKey(promptKey, after: prompt) }
+  }
+
+  private func drawKey(_ key: String, after words: String) {
+    guard let font else { return }
+    let small: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: font.pointSize - 3), .foregroundColor: NSColor.secondaryLabelColor]
+    let (size, width) = (key.size(withAttributes: small), words.size(withAttributes: [.font: font]).width)
+    let line = ceil(font.ascender - font.descender + font.leading)
+    // Longer words run on to the end of the line, or past it.
+    guard width + size.width + 20 < bounds.width else { return }
+    let box = NSRect(x: textContainerOrigin.x + width + 8, y: textContainerOrigin.y + (line - size.height - 2) / 2, width: size.width + 10, height: size.height + 2)
+    NSColor.placeholderTextColor.setStroke()
+    NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4).stroke()
+    key.draw(at: NSPoint(x: box.minX + 5, y: box.minY + 1), withAttributes: small)
   }
 
   override func didChangeText() {

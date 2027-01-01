@@ -91,7 +91,7 @@ extension PromptTextView {
         guard let self, self.suggestions.trigger == trigger else { return }
         self.suggestions.items = items
         self.suggestions.selected = min(self.suggestions.selected, max(0, items.count - 1))
-        self.suggestions.status = Completion.nothing(trigger)
+        self.suggestions.status = Completion.nothing(trigger, model)
         // A colon is mostly punctuation, so that menu only opens when something matches.
         if colon && items.isEmpty { self.popover.close() } else { self.showMenu() }
       } catch {
@@ -138,6 +138,7 @@ extension PromptTextView {
     case .context(let context):
       replace(trigger.range, with: "")
       addChip(context, at: trigger.range.location)
+    case .unavailable: NSSound.beep()
     case .model:
       replace(trigger.range, with: "")
       draft.popup = "modelPicker.toggle"
@@ -194,6 +195,18 @@ extension PromptTextView {
     return line(caret) == line(top ? 0 : value.length)
   }
 
+  private func listEdit(_ make: (NSString, Int) -> Lists.Edit?) -> Lists.Edit? {
+    let text = string as NSString
+    let caret = selectedRange()
+    guard caret.length == 0, !Trigger.inCode(text, at: caret.location) else { return nil }
+    return make(text, caret.location)
+  }
+
+  /// A new line, which in a list is its next item.
+  func addLine() {
+    if let edit = listEdit({ Lists.newline($0, at: $1) }) { insertText(edit.text, replacementRange: edit.range) } else { insertNewlineIgnoringFieldEditor(nil) }
+  }
+
   func handle(_ event: NSEvent) -> Bool {
     guard !hasMarkedText(), let draft, let model else { return false }
     let flags = event.modifierFlags.intersection([.shift, .command, .option, .control])
@@ -227,6 +240,12 @@ extension PromptTextView {
       if code == 53 && draft.editing != nil { draft.cancelEdit(model); return true }
       if (code == 126 || code == 125) && onEdge(top: code == 126) { return draft.history(older: code == 126, model) }
     }
+    if code == 48, flags.isEmpty || flags == .shift, let edit = listEdit({ Lists.shift($0, at: $1, out: flags == .shift) }) {
+      let caret = selectedRange().location
+      insertText(edit.text, replacementRange: edit.range)
+      setSelectedRange(NSRange(location: max(edit.range.location, caret + edit.text.utf16.count - edit.range.length), length: 0))
+      return true
+    }
     if code == 36 || code == 76 {
       let needsCommand = Choices.shared.sendNeedsCommand(string)
       if flags == [.command, .shift] || flags == .control {
@@ -242,7 +261,7 @@ extension PromptTextView {
         Task { await draft.send(model, alternate: !after && !needsCommand, newAfter: after) }
         return true
       }
-      if flags == .shift || flags == .option { insertNewlineIgnoringFieldEditor(nil); return true }
+      if flags == .shift || flags == .option { addLine(); return true }
     }
     return false
   }

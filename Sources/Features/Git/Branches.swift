@@ -112,6 +112,19 @@ extension GitCenter {
     }
   }
 
+  func restore(_ branch: String, thread: ThreadSummary, place: Place, model: AppModel) {
+    let activity = activity(place.checkout)
+    guard !activity.isBusy, let connection = model.server(thread.serverId)?.connection else { return }
+    activity.start("Switching to \(branch)…")
+    activity.task = Task {
+      do {
+        _ = try await connection.call("vcs.switchRef", ["cwd": .string(place.checkout.folder), "refName": .string(branch)])
+        activity.clear()
+        refresh(at: place, model: model)
+      } catch { activity.fail("Couldn’t switch branch", Failures.describe(error)) }
+    }
+  }
+
   func createBranch(_ typed: String, thread: ThreadSummary, project: Project, model: AppModel) {
     let name = Branch.newName(typed)
     let folder = thread.worktree ?? project.path

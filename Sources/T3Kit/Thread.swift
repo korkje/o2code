@@ -296,6 +296,7 @@ public struct Run: Identifiable, Equatable, Sendable {
   public var status: String
   public var startedAt: Date?
   public var completedAt: Date?
+  var agentId: String?
 
   public var isActive: Bool { ["preparing", "queued", "starting", "running", "waiting"].contains(status) }
   public var isQueued: Bool { status == "queued" }
@@ -311,6 +312,7 @@ public struct Run: Identifiable, Equatable, Sendable {
     self.id = id
     ordinal = json["ordinal"]?.number ?? 0
     status = json["status"]?.string ?? ""
+    agentId = json["providerInstanceId"]?.string
     messageId = json["userMessageId"]?.string
     queuePosition = json["queuePosition"]?.number
     hasStarted = json["startedAt"]?.date != nil
@@ -419,6 +421,10 @@ public struct ThreadDetail: Sendable {
   private var repositoryScopes: Set<String> = []
   private var requests: [String: (status: String, createdAt: String, reach: PendingRequest.Reach)] = [:]
   private var requestItems: [String: JSON] = [:]
+  /// How much the agent had in mind when it last said so, and how long that stays cheap to read again.
+  public internal(set) var memory: Memory?
+  /// The agents that can't go on with a turn that was cut short.
+  var forgetful: Set<String> = []
   /// What people wrote, by message id. A waiting message has no entry yet, only this.
   private var written: [String: String] = [:]
   private var sequence = -1.0
@@ -458,6 +464,9 @@ public struct ThreadDetail: Sendable {
     for key in ["turnItems", "visibleTurnItems"] {
       for row in projection[key]?.array ?? [] { track(requestItem: row["item"] ?? row) }
     }
+    memory = nil
+    for turn in projection["providerTurns"]?.array ?? [] { track(memory: turn) }
+    forgetful = Set((projection["providerSessions"]?.array ?? []).filter { $0["capabilities"]?["turns"]?["supportsNativeResume"]?.bool == false }.compactMap { $0["providerInstanceId"]?.string })
     checkpoints = (projection["checkpoints"]?.array ?? []).compactMap(Checkpoint.init)
     repositoryScopes = []
     for scope in projection["checkpointScopes"]?.array ?? [] { track(scope: scope) }
@@ -478,6 +487,7 @@ public struct ThreadDetail: Sendable {
       if let entry = Entry(payload) { upsert(entry) }
     case "run.created", "run.updated": if let run = Run(payload) { runs[run.id] = run }
     case "runtime-request.updated": track(payload)
+    case "provider-turn.updated": track(memory: payload)
     case "message.updated": track(message: payload)
     case "checkpoint-scope.created": track(scope: payload)
     case "checkpoint.captured":

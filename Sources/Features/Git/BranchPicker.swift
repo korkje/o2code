@@ -48,6 +48,36 @@ struct BranchRow: View {
   }
 }
 
+/// Another branch is checked out than the one this thread worked on, so its next message would land there.
+struct BranchBanner: View {
+  @Environment(AppModel.self) private var model
+  let thread: ThreadModel
+  /// Closed for as long as the two branches stay what they are.
+  private static let closed = Closed()
+  @Observable fileprivate final class Closed { var keys: Set<String> = [] }
+
+  var body: some View {
+    if let summary = model.thread(thread.id), summary.id == model.selectedThread?.id, let place = model.gitPlace, model.hasRepository(summary),
+      let mismatch = BranchMismatch.find(isWorktreeMode: false, worktree: summary.worktree, thread: summary.branch, current: GitCenter.shared.watch.repo(at: place)?.branch)
+    {
+      let key = "\(summary.id) \(mismatch.thread) \(mismatch.current)"
+      if !Self.closed.keys.contains(key) {
+        HStack(spacing: 10) {
+          Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary).accessibilityHidden(true)
+          Text("This thread was on \(Text(mismatch.thread).fontWeight(.medium)). \(mismatch.current) is checked out now.")
+            .lineLimit(2).truncationMode(.middle)
+          Spacer(minLength: 8)
+          Button("Switch Back") { GitCenter.shared.restore(mismatch.thread, thread: summary, place: place, model: model) }
+            .disabled(GitCenter.shared.activity(place.checkout).isBusy || thread.detail.activeRun != nil).help("Check out \(mismatch.thread)")
+          Button("Dismiss", systemImage: "xmark") { Self.closed.keys.insert(key) }.labelStyle(.iconOnly).buttonStyle(.borderless)
+        }
+        .font(.callout).padding(.horizontal, 14).padding(.vertical, 8)
+        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+      }
+    }
+  }
+}
+
 /// Commits to push and to pull.
 struct Drift: View {
   let ahead: Int

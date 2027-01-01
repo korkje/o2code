@@ -46,6 +46,7 @@ private struct DetailArea: View {
   let isNarrow: Bool
   @Environment(AppModel.self) private var model
   @State private var height = 600.0
+  @State private var width = 800.0
 
   var body: some View {
     @Bindable var model = model
@@ -70,14 +71,22 @@ private struct DetailArea: View {
     .background(Color(nsColor: .textBackgroundColor))
     .onGeometryChange(for: Bool.self) { Column.reserve(for: $0.size.width, showsDetails: true) > 0 } action: { model.fitsDetails = $0 }
     .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
+    .onGeometryChange(for: Double.self) { ($0.size.width / 20).rounded() * 20 } action: { width = $0 }
     .onChange(of: model.destination) { model.dropsDetails = false }
     .navigationTitle(title)
     .navigationSubtitle(subtitle)
+    .toolbar(removing: hasTitleMenu ? .title : nil)
     .toolbar {
       ToolbarItemGroup(placement: .navigation) {
         Button("Back", systemImage: "chevron.left") { model.goBack() }.disabled(!model.canGoBack).help("Back")
         Button("Forward", systemImage: "chevron.right") { model.goForward() }.disabled(!model.canGoForward).help("Forward")
       }
+      if case .thread = model.destination, let thread = model.selectedThread {
+        ToolbarItem(placement: .navigation) { ThreadTitle(thread: thread).frame(maxWidth: max(120, width - 330), alignment: .leading) }
+          .sharedBackgroundVisibility(.hidden)
+      }
+      // Where the window draws no title, nothing else keeps the buttons on the right.
+      if hasTitleMenu { ToolbarSpacer(.flexible) }
       ToolbarItemGroup(placement: .primaryAction) {
         if !isPage {
           Toggle("Details", systemImage: "list.bullet.rectangle", isOn: $model.detailsAreOpen).help("Show or hide details")
@@ -90,6 +99,8 @@ private struct DetailArea: View {
       }
     }
   }
+
+  private var hasTitleMenu: Bool { if case .thread = model.destination { model.selectedThread != nil } else { false } }
 
   /// Pages have no details and no terminal of their own.
   private var isPage: Bool { model.destination?.isPage == true }

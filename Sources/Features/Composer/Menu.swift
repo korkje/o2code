@@ -10,6 +10,8 @@ struct Completion: Identifiable {
     /// A chip that takes its place.
     case context(DraftContext)
     case model, fork, clear, secret
+    /// Only tells why it can't be had.
+    case unavailable
     /// A `:skill` whose instructions are read from this file and written into the draft.
     case skillText(String)
   }
@@ -95,6 +97,8 @@ enum Menus {
     var fork = false
     var clear = false
     var side = false
+    /// Why a side chat can't be started, where the command is known all the same.
+    var noSide: String?
     /// `/compact` is offered when it would be the whole message.
     var compact = true
   }
@@ -115,6 +119,8 @@ enum Menus {
       if options.side {
         rows.append(builtIn("side", "Ask a side question in a new side chat", "bubble.left.and.bubble.right", .insert("/side")))
         rows.append(builtIn("btw", "Same as /side", "bubble.left.and.bubble.right", .insert("/btw")))
+      } else if let reason = options.noSide {
+        rows.append(builtIn("side", reason, "bubble.left.and.bubble.right", .unavailable))
       }
       if options.fork { rows.append(builtIn("fork", "Fork from the last response", "arrow.triangle.branch", .fork)) }
       if options.clear { rows.append(builtIn("clear", "Start a fresh session; earlier messages stay visible", "sparkles", .clear)) }

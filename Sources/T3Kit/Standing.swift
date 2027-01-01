@@ -138,6 +138,35 @@ extension ThreadDetail {
   }
 }
 
+/// What an agent holds of the conversation.
+public struct Memory: Equatable, Sendable {
+  public var tokens: Double
+  public var at: Date
+  /// Claude reads it again at a fraction of the price for this long.
+  public var isCheapUntil: Date
+}
+
+extension ThreadDetail {
+  mutating func track(memory turn: JSON) {
+    guard let usage = turn["tokenUsage"], let tokens = usage["usedTokens"]?.number, let at = usage["updatedAt"]?.date, at >= memory?.at ?? .distantPast else { return }
+    memory = Memory(tokens: tokens, at: at, isCheapUntil: at.addingTimeInterval(usage["promptCacheTtlMs"]?.number.map { $0 / 1000 } ?? 70 * 60))
+  }
+
+  /// The memory a new message makes the agent read again at full price, when that is a lot of it.
+  public func staleMemory(at now: Date) -> Memory? {
+    guard activeRun == nil, queued.isEmpty, let memory, memory.tokens >= 200_000, memory.isCheapUntil <= now else { return nil }
+    return entries.contains { $0.isCompaction && $0.status == "completed" && ($0.completedAt ?? .distantPast) > memory.at } ? nil : memory
+  }
+
+  /// The turn that was cut short and can go on where it was.
+  public var resumable: Run? {
+    let ran = runs.values.filter { !$0.holdsMessage && $0.status != "rolled_back" }.max { $0.ordinal < $1.ordinal }
+    guard activeRun == nil, let ran, !forgetful.contains(ran.agentId ?? "") else { return nil }
+    let isLimited = ran.status == "failed" && entries.contains { $0.runId == ran.id && $0.isLimit }
+    return ran.status == "interrupted" || isLimited ? ran : nil
+  }
+}
+
 extension Command {
   /// Ends the agent's process when it does not answer a Stop.
   public static func forceStop(threadId: String, runId: String) -> Request {

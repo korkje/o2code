@@ -92,6 +92,7 @@ struct Shelf: View {
     case "quote": "text.quote"
     case "review-comment": "text.bubble"
     case "thread": "bubble.left"
+    case "environment": "desktopcomputer"
     case "terminal": "terminal"
     case "response": "quote.opening"
     case "element", "preview-annotation": "safari"
