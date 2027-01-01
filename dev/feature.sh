@@ -14,6 +14,8 @@ name=$1 action=$2
 shift 2
 [ -d "Sources/Features/$name" ] || { echo "No Sources/Features/$name" >&2; exit 1; }
 if [ "$name" = Composer ]; then export O2_ONLY=Composer; else export O2_ONLY="$name,Composer"; fi
+# O2_WITH=Issues,Usage builds those parts in too, for someone who has several.
+[ -z "${O2_WITH:-}" ] || O2_ONLY+=",$O2_WITH"
 scratch=".build/features/$name"
 data=".dev/$name"
 # A part keeps its first port. A new one takes the next that no other part has.
