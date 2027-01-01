@@ -11,9 +11,19 @@ O2 Code is only a client. It pairs with the T3 server you already run, so your t
   <img src="docs/light.png" alt="O2 Code with the thread list on the left, a conversation in the middle and the thread’s details on the right">
 </picture>
 
-## Run it
+## Install
 
-You need macOS 26 or later and Xcode 26 or later.
+[**Download O2 Code**](https://github.com/korkje/o2code/releases/latest/download/O2-Code.dmg), open it and drag the app to Applications. You need a Mac with Apple silicon and macOS 26 or later. The app is signed and checked by Apple.
+
+O2 Code looks for newer versions by itself, and tells at the bottom of the sidebar when there is one. What changed is under [Releases](https://github.com/korkje/o2code/releases).
+
+Click Connect This Mac to use the T3 Code on the same Mac. For another machine, create a link there, in T3 Code under Settings → Sharing & access or with `t3 pair` in a terminal, and paste it into O2 Code. A link works once. Add more machines under Settings.
+
+O2 Code can’t take over the connections T3 Code already has: T3 Code encrypts them for itself.
+
+### Build it yourself
+
+With Xcode 26 or later:
 
 ```sh
 git clone https://github.com/korkje/o2code.git
@@ -21,11 +31,7 @@ cd o2code
 dev/bundle.sh install   # builds O2 Code.app and copies it to /Applications
 ```
 
-O2 Code looks for newer versions on GitHub by itself, and tells at the bottom of the sidebar when there is one. It then downloads the source to a folder of its own in `~/Library/Caches/no.okal.o2code`, builds it, and takes the new version in when it restarts. Your clone is left alone. The version before is kept beside the source, as `previous.app`.
-
-Click Connect This Mac to use the T3 Code on the same Mac. For another machine, create a link there, in T3 Code under Settings → Sharing & access or with `t3 pair` in a terminal, and paste it into O2 Code. A link works once. Add more machines under Settings.
-
-O2 Code can’t take over the connections T3 Code already has: T3 Code encrypts them for itself.
+A copy built like this follows `main` instead of the releases. To update, it downloads the source to a folder of its own in `~/Library/Caches/no.okal.o2code`, builds it, and takes the new version in when it restarts. Your clone is left alone. The version before is kept beside the source, as `previous.app`.
 
 ## What works
 
@@ -49,7 +55,7 @@ O2 Code is made to match one version of T3 Code at a time, now 0.1.18. It is not
 | `Sources/o2probe` | A command line client for trying out server calls. |
 | `dev` | A separate T3 server with a scripted agent, and the scripts below. |
 
-The login is kept in `~/Library/Application Support/o2code/session.json`, readable only by you. It belongs in the Keychain once builds are signed with a fixed certificate; until then macOS would ask for permission after every build.
+The login is kept in `~/Library/Application Support/o2code/session.json`, readable only by you. Moving it to the Keychain is on the roadmap. Copies you build yourself will keep the file, since macOS would ask for permission after every build.
 
 ## Develop
 
