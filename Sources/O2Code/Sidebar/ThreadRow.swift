@@ -126,6 +126,7 @@ struct ThreadRow: View {
   @ViewBuilder private var status: some View {
     switch thread.status {
     case .approval: Label("Approval", systemImage: "exclamationmark.shield").foregroundStyle(.orange)
+    case .question where thread.needsAction: Label("Needs You", systemImage: "hand.raised").foregroundStyle(.orange)
     case .question: Label("Question", systemImage: "questionmark.bubble").foregroundStyle(.orange)
     case .plan: Label("Plan", systemImage: "list.clipboard").foregroundStyle(.purple)
     case .failed: Label("Failed", systemImage: "exclamationmark.triangle").foregroundStyle(.red)

@@ -53,7 +53,7 @@ public struct MoveFacts: Hashable, Sendable {
     hasSubagentWork = tasks.contains("subagent")
     let raw = json["status"]?.string ?? "idle"
     // As in T3, a thread parked on background work counts as idle.
-    let isParked = raw != "failed" && tasks.contains { ["subagent", "monitor", "background_task"].contains($0) }
+    let isParked = raw != "failed" && BackgroundWork(json).holdsThread
     let run = json["activityRunStatus"]?.string ?? raw
     isRunning = !isParked && ["preparing", "queued", "starting", "running", "waiting"].contains(run)
   }

@@ -180,6 +180,24 @@ public struct LinkedPullRequest: Hashable, Sendable {
   }
 }
 
+/// What an agent left running when its turn ended.
+struct BackgroundWork {
+  /// The agent goes on when it is done. Commands and monitors are as often a dev server or a watch on
+  /// a pull request, so they count only when the agent says that it waits for them.
+  let holdsThread: Bool
+  /// Only the person can end it, such as by signing in somewhere.
+  let needsPerson: Bool
+  let askedAt: Date?
+
+  init(_ thread: JSON) {
+    let tasks = thread["pendingBackgroundTasks"]?.array ?? []
+    holdsThread = tasks.contains { $0["awaited"]?.bool == true || !["command", "monitor"].contains($0["kind"]?.string ?? "") }
+    let marked = tasks.filter { $0["needsUserAction"]?.bool == true }
+    needsPerson = !marked.isEmpty
+    askedAt = marked.compactMap { $0["needsUserActionAt"]?.date }.max()
+  }
+}
+
 /// One row of the thread list.
 public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public enum Status: String, Sendable { case ready, working, waiting, approval, question, plan, failed, limited }
@@ -207,6 +225,10 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public private(set) var isSideChat: Bool
   private var isLive: Bool
   private var requestOutlivesRun: Bool
+  /// No agent can answer for the person.
+  private var isForPersonOnly: Bool
+  /// There is no question to answer, only something to do elsewhere.
+  public private(set) var needsAction: Bool
   private var wakesOnAnswer: Bool
   private var runRequestedAt: Date?
   var runCompletedAt: Date?
@@ -264,16 +286,20 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     isLive = activity.map { !$0.isNull } ?? ["preparing", "starting", "running", "waiting"].contains(raw)
     // A parent that is queued, or was not stopped since, still gets a turn to answer its child.
     wakesOnAnswer = raw != "interrupted" && raw != "cancelled"
-    askedAt = json["pendingRuntimeRequest"]?["createdAt"]?.date
-    requestStatus = json["pendingRuntimeRequest"]?["kind"]?.string.flatMap {
+    let background = BackgroundWork(json)
+    let asked: Status? = json["pendingRuntimeRequest"]?["kind"]?.string.flatMap {
       switch $0 {
       case "auth_refresh": nil
       case "user_input": .question
       default: .approval
       }
     }
+    requestStatus = asked ?? (background.needsPerson ? .question : nil)
+    askedAt = [json["pendingRuntimeRequest"]?["createdAt"]?.date, background.askedAt].compactMap(\.self).max()
+    needsAction = asked == nil && background.needsPerson
+    isForPersonOnly = json["pendingRuntimeRequest"]?["userOnly"]?.bool == true || background.needsPerson
     requestOutlivesRun =
-      json["pendingRuntimeRequest"]?["userOnly"]?.bool == true
+      isForPersonOnly
       || (requestStatus == .approval && (json["runningSubagentCount"]?.int ?? 0) > 0)
     runRequestedAt = json["latestRunRequestedAt"]?.date
     runCompletedAt = json["latestRunCompletedAt"]?.date
@@ -302,15 +328,13 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
 
   /// The same order of precedence T3's own sidebar uses.
   private static func status(_ json: JSON) -> Status {
-    let hasBackgroundWork = (json["pendingBackgroundTasks"]?.array ?? []).contains {
-      ["subagent", "monitor", "background_task"].contains($0["kind"]?.string ?? "")
-    }
+    let background = BackgroundWork(json)
     let raw = json["status"]?.string ?? "idle"
-    let isParked = hasBackgroundWork && raw != "failed"
+    let isParked = background.holdsThread && raw != "failed"
     let hasRun = json["latestRunId"]?.string != nil || json["activeProviderThreadId"]?.string != nil
     let runtime: String? = isParked ? "idle" : hasRun ? json["activityRunStatus"]?.string ?? raw : nil
     switch json["pendingRuntimeRequest"]?["kind"]?.string {
-    case nil, "auth_refresh": break
+    case nil, "auth_refresh": if background.needsPerson { return .question }
     case "user_input": return .question
     default: return .approval
     }
@@ -345,10 +369,11 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
       var next = child.parentId
       while let id = next, seen.insert(id).inserted, let parent = threads[id] {
         // A running parent answers its child's questions itself, and an idle one is woken to do so.
-        if request.status == .question, !child.isSideChat, parent.isLive || parent.isAboutToAnswer(since: request.date) { break }
+        if request.status == .question, !child.isSideChat, !child.isForPersonOnly, parent.isLive || parent.isAboutToAnswer(since: request.date) { break }
         if marked[id]!.status != .approval, request.status == .approval || marked[id]!.status != .question {
           marked[id]!.status = request.status
           marked[id]!.askingChildId = child.id
+          marked[id]!.needsAction = child.needsAction
         }
         next = parent.isChild ? parent.parentId : nil
       }

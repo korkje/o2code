@@ -62,7 +62,8 @@ private func facts(_ text: String) -> MoveFacts { MoveFacts(json(text)) }
   }
 
   @Test func parkedBackgroundWorkIsNotARunningTurn() {
-    let parked = facts(#"{"status":"running","pendingBackgroundTasks":[{"kind":"monitor"}]}"#)
+    let parked = facts(#"{"status":"running","pendingBackgroundTasks":[{"kind":"monitor","awaited":true}]}"#)
+    #expect(facts(#"{"status":"running","pendingBackgroundTasks":[{"kind":"monitor"}]}"#).isRunning)
     #expect(!parked.isRunning)
     let agents = facts(#"{"status":"running","pendingBackgroundTasks":[{"kind":"subagent"}]}"#)
     #expect(Rules.refusal("thread:a", agents)?.hasPrefix("Background subagents") == true)

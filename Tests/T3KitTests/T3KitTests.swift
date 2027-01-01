@@ -638,6 +638,36 @@ func thread(_ name: String) throws -> ThreadDetail {
   }
 }
 
+@Suite struct BackgroundWorkTests {
+  func thread(_ tasks: [JSON], _ id: String = "t", _ more: [String: JSON] = [:]) throws -> ThreadSummary {
+    let json: [String: JSON] = ["id": .string(id), "projectId": "p", "latestRunId": "r", "status": "completed", "pendingBackgroundTasks": .array(tasks)]
+    return try #require(ThreadSummary(.object(json.merging(more) { $1 })))
+  }
+
+  @Test func onlyWorkTheAgentWaitsForKeepsAThreadBusy() throws {
+    for kind in ["command", "monitor"] {
+      let left = try thread([["kind": .string(kind)]])
+      #expect(left.status == .ready && left.shelf(at: .now) == .active)
+      let awaited = try thread([["kind": .string(kind), "awaited": true]])
+      #expect(awaited.status == .waiting && awaited.shelf(at: .now) == .working)
+    }
+    for kind in ["subagent", "background_task", "new to us"] { #expect(try thread([["kind": .string(kind)]]).status == .waiting) }
+  }
+
+  @Test func whatOnlyThePersonCanEndAsksForThem() throws {
+    let task: JSON = ["kind": "command", "awaited": true, "needsUserAction": true, "needsUserActionAt": "2027-01-01T18:00:00.000Z"]
+    let asks = try thread([task])
+    #expect(asks.status == .question && asks.needsAction && asks.shelf(at: .now) == .active && asks.askedAt != nil)
+    let question = try thread([task], "t", ["pendingRuntimeRequest": ["kind": "user_input", "createdAt": "2027-01-01T17:00:00.000Z"]])
+    #expect(question.status == .question && !question.needsAction)
+    // No agent can do it for the person, so a parent at work does not hide it.
+    let child = try thread([task], "c", ["lineage": ["relationshipToParent": "subagent", "parentThreadId": "p"]])
+    let parent = try thread([], "p", ["status": "running", "activityRunStatus": "running"])
+    let marked = try #require(ThreadSummary.passUpRequests(["c": child, "p": parent]).first { $0.id == "p" })
+    #expect(marked.status == .question && marked.needsAction && marked.askingChildId == "c")
+  }
+}
+
 @Suite struct NoticeTests {
   let now = Date(timeIntervalSince1970: 1_800_000_000)
   func thread(_ id: String = "t", _ more: [String: JSON] = [:]) throws -> ThreadSummary {
