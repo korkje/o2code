@@ -92,6 +92,8 @@ public struct Entry: Identifiable, Equatable, Sendable {
   public var visual: JSON?
   /// Set for commands, edits, searches, tools and thoughts.
   public var work: Work?
+  /// Words an agent showed the person with a tool while its turn went on.
+  public private(set) var isShownMidway = false
   /// Set on the line that says the agent's memory was cut down.
   public var isCompaction = false
   /// A notice that stands for itself, also once its turn is done.
@@ -151,6 +153,11 @@ public struct Entry: Identifiable, Equatable, Sendable {
     case "dynamic_tool":
       content = .tool(json["toolName"]?.string ?? "Tool", detail: Self.toolDetail(json["input"]))
       if let output = json["output"], output["isError"]?.bool != true, output["htmlRender"] != nil || output["t3McpApp"] != nil { visual = output }
+      if status == "completed", let output = json["output"], output["isError"]?.bool != true, let said = output["sentMessage"]?.string, !said.allSatisfy(\.isWhitespace) {
+        content = .assistant(said)
+        work = nil
+        isShownMidway = true
+      }
     case "todo_list":
       content = .steps((json["steps"]?.array ?? []).map {
         Step(text: $0["text"]?.string ?? "", state: $0["status"]?.string.flatMap(Step.State.init) ?? .pending)

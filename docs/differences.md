@@ -46,16 +46,16 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 
 ## Conversation
 
-- ⬜ Text sent with `send_to_user` is not shown
-- ⬜ Sending does not bring the new message into view
-- ⬜ Reading position is forgotten
-- ⬜ Long user messages are not collapsed
-- ⬜ Every task-list update prints the whole list
+- ✅ Text sent with `send_to_user` is not shown
+- ✅ Sending does not bring the new message into view
+- ✅ Reading position is forgotten
+- ✅ Long user messages are not collapsed
+- ⬜ Tasks are missing from the details card (in the conversation they are one line now)
 - ⬜ Code blocks have no header, language or wrap control, and Copy only on hover
 - ⬜ Approvals: other wording and layout
 - ⬜ Agent questions work differently
 - ⬜ No line for background work, waiting on you, or a Stop that hangs
-- ⬜ User messages are not rendered as Markdown
+- ⬜ Lists and headings in your own messages are not rendered (code is)
 - ⬜ Steered, unsent and system messages are not marked
 - ⬜ Goal of the thread is missing
 - ⬜ Subagent approvals cannot be answered from the parent
@@ -77,7 +77,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ⬜ Rows for subagents show no state
 - ⬜ Viewed pictures hide with the folded work
 - ⬜ Parent of a subagent or context thread is not named at the top
-- ⬜ Changed-files block that T3 does not have
+- ✅ Changed-files block that T3 does not have
 - ⬜ Command output boxes have no copy button
 - ➖ Math is drawn by default: nothing to gain from a switch
 - ⬜ Diagrams have no "Show code"
@@ -85,7 +85,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ⬜ No empty state for a new thread
 - ⬜ No previous/next turn buttons on the map
 - ⬜ Scroll to End says nothing about what is waiting
-- ⬜ Find in thread wording and folded text
+- ⬜ Find in thread wording
 - ⬜ Failed compaction gives no reason; running shows no timer
 - ⬜ Pictures open one at a time
 - ⬜ No "Copy prompt link"

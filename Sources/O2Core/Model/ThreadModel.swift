@@ -16,6 +16,9 @@ import T3Kit
   /// The view of its text, for when a person comes back to it. Let go when it is no longer among the recent ones.
   @ObservationIgnored package var kept: AnyObject?
 
+  /// The person just sent something from here, so its text comes into view once it is in the thread.
+  @ObservationIgnored package var awaitsOwnMessage = false
+
   private var connection: Connection?
   private var task: Task<Void, Never>?
 

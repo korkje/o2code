@@ -22,6 +22,14 @@ struct Piece: Equatable {
     var forkRunId: String?
     var isAlwaysShown = false
     var isAnswer = false
+    var changes: Changes?
+  }
+
+  struct Changes: Equatable {
+    var turn: Int
+    var files: Int
+    var added: Int
+    var removed: Int
   }
 
   var id: String
@@ -50,7 +58,7 @@ struct Piece: Equatable {
   var weight: Int {
     switch content {
     case .answer(let text, _): text.utf8.count + 50
-    case .block(.user(let entry)): entry.isFolded && opened.isEmpty ? 200 : entry.content.text.utf8.count + 200
+    case .block(.user(let entry)): opened.isEmpty ? min(entry.content.text.utf8.count, entry.isFolded ? 0 : 1_200) + 200 : entry.content.text.utf8.count + 200
     case .block(.work(let stretch)): opened.isEmpty && stretch.fold != nil ? 100 : stretch.entries.count * 100
     case .steps(let entries): entries.count * 100
     case .block(.plan(let entry)): entry.content.text.utf8.count + 200
@@ -92,7 +100,7 @@ struct BlockRenderer {
     switch block {
     case .user(let entry): 
       let sender = piece.sender.map { ($0, isOpen: piece.opened[entry.id] != nil) }
-      out = user(entry, width: piece.width ?? 720, pictures: piece.pictures, sender: sender)
+      out = user(entry, width: piece.width ?? 720, pictures: piece.pictures, sender: sender, isOpen: piece.opened[entry.id] != nil)
       if let footer = piece.footer { out.append(self.footer(footer, alignment: .right)) }
     case .work(let stretch): out = work(stretch, piece.opened, piece.pictures)
     // Both are views.
@@ -147,6 +155,11 @@ struct BlockRenderer {
     if let run = footer.forkRunId { icon("arrow.triangle.branch", "Fork from here", .init(.fork, run)) }
     if footer.isAnswer {
       for action in Extensions.app.messageActions { icon(action.symbol, action.help, .init(.custom, "\(action.id) \(footer.entryId)")) }
+    }
+    if let changes = footer.changes {
+      icon(
+        "plus.forwardslash.minus", "\(changes.files == 1 ? "1 changed file" : "\(changes.files) changed files"), +\(changes.added) −\(changes.removed)",
+        .init(.diff, "\(changes.turn)"))
     }
     if let date = footer.date {
       let isToday = Calendar.current.isDateInToday(date)
@@ -233,7 +246,7 @@ struct BlockRenderer {
   }
 
   private func user(
-    _ entry: Entry, width: Double, pictures: [String: NSImage], sender: (Piece.Sender, isOpen: Bool)? = nil
+    _ entry: Entry, width: Double, pictures: [String: NSImage], sender: (Piece.Sender, isOpen: Bool)? = nil, isOpen: Bool
   ) -> NSMutableAttributedString {
     guard case .user(let text, let attachments) = entry.content else { return .init() }
     if let (sender, isOpen) = sender, !isOpen {
@@ -257,6 +270,7 @@ struct BlockRenderer {
       message.insert(NSAttributedString(string: "\n", attributes: attributes), at: 0)
       message.insert(folded(entry, sender, isOpen: true, widest: width * 0.82 - 28), at: 0)
     }
+    if sender == nil { fold(message, entry, isOpen: isOpen, widest: width * 0.82 - 28, attributes) }
     let whole = bubble(message, width: width, style: style)
     if sender != nil, let spaced = style.mutableCopy() as? NSMutableParagraphStyle {
       spaced.paragraphSpacing = 6
@@ -264,6 +278,34 @@ struct BlockRenderer {
     }
     out.append(whole)
     return out
+  }
+
+  /// As in T3, a message twice as tall as the fold or more shows its beginning until it is opened.
+  private func fold(_ message: NSMutableAttributedString, _ entry: Entry, isOpen: Bool, widest: Double, _ attributes: [NSAttributedString.Key: Any]) {
+    let folded = 176.0
+    func height(_ length: Int) -> Double {
+      message.attributedSubstring(from: NSRange(location: 0, length: length))
+        .boundingRect(with: NSSize(width: widest, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin).height
+    }
+    // Most messages are far too short, and measuring is not free.
+    guard message.length > 300 || message.string.count(where: \.isNewline) > 12, height(min(message.length, 20_000)) >= 2 * folded else { return }
+    if !isOpen {
+      var (low, high) = (0, min(message.length, 4_000))
+      while low < high {
+        let middle = (low + high + 1) / 2
+        if height(middle) <= folded { low = middle } else { high = middle - 1 }
+      }
+      let end = (message.string as NSString).rangeOfComposedCharacterSequence(at: low).location
+      message.deleteCharacters(in: NSRange(location: end, length: message.length - end))
+      while let last = message.string.last, last.isWhitespace { message.deleteCharacters(in: NSRange(location: message.length - String(last).utf16.count, length: String(last).utf16.count)) }
+      message.append(NSAttributedString(string: "…", attributes: attributes))
+    }
+    var link = attributes
+    link[.link] = TranscriptAction(.toggle, entry.id).url
+    link[.foregroundColor] = NSColor.secondaryLabelColor
+    link[.font] = NSFont.systemFont(ofSize: small, weight: .medium)
+    message.append(NSAttributedString(string: "\n", attributes: attributes))
+    message.append(NSAttributedString(string: isOpen ? "Show Less" : "Show Full Message", attributes: link))
   }
 
   /// A message in its bubble, to the right.
@@ -398,9 +440,14 @@ struct BlockRenderer {
     case .subagent(let title, let threadId):
       out.append(step("person.2", title, failed: entry.failed, isRunning: entry.isRunning, action: threadId.map { .init(.thread, $0) }))
     case .steps(let steps):
+      // One line for each time the list changed, which opens to all of it.
+      let now = steps.first { $0.state.rawValue == "running" } ?? steps.first { $0.state.rawValue == "pending" }
+      let done = steps.count { $0.state.rawValue == "completed" }
+      out.append(step("checklist", "Tasks \(done)/\(steps.count)" + (now.map { " · \($0.text)" } ?? ""), action: .init(.toggle, entry.id)))
+      guard opened[entry.id] != nil else { return }
       for item in steps {
         let symbol = ["completed": "checkmark.circle", "running": "circle.dotted"][item.state.rawValue] ?? "circle"
-        out.append(step(symbol, item.text))
+        out.append(step(symbol, item.text, indent: 24))
       }
     case .assistant(let text):
       if out.length > 0 { out.append(gap) }

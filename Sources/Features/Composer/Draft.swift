@@ -684,6 +684,8 @@ extension AppModel {
     let input = snapshot(model)
     sending = true
     defer { sending = false }
+    let isQueued = running && Message.queues(text, hasFiles: !files.isEmpty || !Self.attachments(of: model.contexts).isEmpty, preference: queue, alternate: alternate)
+    if !model.composingNew, !isQueued { model.openThread?.awaitsOwnMessage = true }
     var firstThread: String?
     for var request in requests(model, text: text, records: records, alternate: alternate) {
       // The same message again reuses its ids, so the server never does the work twice.

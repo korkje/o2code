@@ -179,13 +179,13 @@ public enum Transcript {
     let seen = entries.filter(isSeen)
     let wasStopped = run.map { ["interrupted", "cancelled"].contains($0.status) } ?? false
     // Once a turn is done, only its last message is the answer. Remarks before it fold into the work.
-    let answer = seen.last { if case .assistant = $0.content { true } else { false } }
+    let answer = seen.last { if case .assistant = $0.content { !$0.isShownMidway } else { false } }
     let compaction = seen.last(where: \.isCompaction)?.id
     // A turn that was just stopped stays open until the next one.
     let isOpen = wasStopped && isLast
 
     func stays(_ entry: Entry) -> Bool {
-      if entry.id == answer?.id || entry.id == compaction { return true }
+      if entry.id == answer?.id || entry.id == compaction || entry.isShownMidway { return true }
       switch entry.content {
       case .plan, .error: return true
       case .notice: return entry.isLasting

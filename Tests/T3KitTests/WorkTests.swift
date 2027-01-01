@@ -34,6 +34,14 @@ import Testing
     #expect(try tool("mcp__other__delegate_task").action == .other)
   }
 
+  @Test func showsWhatAnAgentSaidMidway() throws {
+    let output: JSON = ["sentMessage": "Here is the draft."]
+    let said = try #require(Entry(entry("s", ["type": "dynamic_tool", "toolName": "mcp__t3-code__send_to_user", "output": output])))
+    #expect(said.content == .assistant("Here is the draft.") && said.isShownMidway && said.work == nil)
+    let going = try #require(Entry(entry("s", ["type": "dynamic_tool", "toolName": "mcp__t3-code__send_to_user", "output": output, "status": "running"])))
+    #expect(!going.isShownMidway && going.work != nil)
+  }
+
   @Test func findsTheProgramInACommand() {
     #expect(Program.name(in: "timeout 10 python3 x.py") == "python3")
     #expect(Program.name(in: "# note\n/usr/bin/git log") == "git")

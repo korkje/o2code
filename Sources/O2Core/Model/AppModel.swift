@@ -719,6 +719,7 @@ import T3Kit
         inNewWorktree: inNewWorktree)
       if sent { setup = Setup() }
     } else if let thread = selectedThread {
+      if delivery != .queue { openThread?.awaitsOwnMessage = true }
       sent = await perform(.send(threadId: thread.id, text: text, delivery: delivery))
     }
     if sent, drafts[key]?.text == text { drafts[key] = nil }

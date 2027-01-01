@@ -53,6 +53,7 @@ import SwiftUI
     guard let text, let storage = text.textStorage else { return }
     let wanted = isShown ? query.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     let current = matches.indices.contains(index) ? matches[index].location : nil
+    let hadNone = matches.isEmpty
     matches = Self.ranges(of: wanted, in: storage.string as NSString)
     if moving {
       // The first one from where the reader is.
@@ -69,7 +70,8 @@ import SwiftUI
       index = matches.firstIndex { $0.location >= current } ?? max(0, matches.count - 1)
     }
     mark()
-    if moving, matches.indices.contains(index) { reveal(matches[index]) }
+    // What was folded or not loaded yet may hold the first one.
+    if moving || hadNone, matches.indices.contains(index) { reveal(matches[index]) }
   }
 
   nonisolated static func ranges(of wanted: String, in text: NSString) -> [NSRange] {

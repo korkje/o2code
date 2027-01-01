@@ -7,6 +7,25 @@ import T3Kit
 enum MessageText {
   static func render(_ text: String, _ attributes: [NSAttributedString.Key: Any]) -> NSMutableAttributedString {
     let out = NSMutableAttributedString()
+    var rest = text[...]
+    // Code between fences stands as code, without the fences.
+    while let match = rest.firstMatch(of: /(?m)^(`{3,})[^`\n]*\n([\s\S]*?)\n?^\1[ \t]*$/) {
+      out.append(prose(String(rest[..<match.range.lowerBound]), attributes))
+      out.append(code(String(match.2), attributes))
+      rest = rest[match.range.upperBound...]
+    }
+    out.append(prose(String(rest), attributes))
+    return out
+  }
+
+  private static func code(_ text: String, _ attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
+    var attributes = attributes
+    attributes[.font] = NSFont.monospacedSystemFont(ofSize: ((attributes[.font] as? NSFont)?.pointSize ?? 14) - 1.5, weight: .regular)
+    return NSAttributedString(string: text, attributes: attributes)
+  }
+
+  private static func prose(_ text: String, _ attributes: [NSAttributedString.Key: Any]) -> NSMutableAttributedString {
+    let out = NSMutableAttributedString()
     var start = 0
     for secret in Secrets.saved(in: text) {
       out.append(links((text as NSString).substring(with: NSRange(location: start, length: secret.range.location - start)), attributes))
@@ -29,12 +48,21 @@ enum MessageText {
   private static func links(_ text: String, _ attributes: [NSAttributedString.Key: Any]) -> NSMutableAttributedString {
     let out = NSMutableAttributedString()
     var rest = text[...]
+    func plain(_ text: Substring) {
+      var rest = text
+      while let match = rest.firstMatch(of: /`([^`\n]+)`/) {
+        out.append(NSAttributedString(string: String(rest[..<match.range.lowerBound]), attributes: attributes))
+        out.append(code(String(match.1), attributes))
+        rest = rest[match.range.upperBound...]
+      }
+      out.append(NSAttributedString(string: String(rest), attributes: attributes))
+    }
     while let match = rest.firstMatch(of: /!?\[((?:\\.|[^\]\\\n])*)\]\(([^\s()]+(?:\([^\s()]*\)[^\s()]*)*)\)/) {
-      out.append(NSAttributedString(string: String(rest[..<match.range.lowerBound]), attributes: attributes))
+      plain(rest[..<match.range.lowerBound])
       out.append(link(String(match.1), String(match.2), attributes))
       rest = rest[match.range.upperBound...]
     }
-    out.append(NSAttributedString(string: String(rest), attributes: attributes))
+    plain(rest)
     return out
   }
 
