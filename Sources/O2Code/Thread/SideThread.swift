@@ -180,5 +180,10 @@ struct SidePanel: View {
   @Environment(AppModel.self) private var model
   let threadId: String
 
-  var body: some View { if let server = model.server { SideThreadView(ref: Ref(server: server.id, id: threadId)) } }
+  /// Beside a page, the thread can be on any machine.
+  private var server: Server? {
+    model.server.flatMap { $0.shell.threads[threadId] == nil ? nil : $0 } ?? model.servers.first { $0.shell.threads[threadId] != nil } ?? model.server
+  }
+
+  var body: some View { if let server { SideThreadView(ref: Ref(server: server.id, id: threadId)) } }
 }

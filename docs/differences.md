@@ -40,7 +40,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ➖ "Un-settle" and "Mark unread": clearer words
 - ➖ Menu arrangement: grouped as Mac menus are
 - ✅ Hover Settle has no word
-- ⬜ Hover card does not say when another branch is checked out
+- ✅ Hover card does not say when another branch is checked out
 - ➖ Empty rename is silent: reverts, as in Finder
 - ✅ Settled "Show more" keeps its length
 
@@ -86,7 +86,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ No previous/next turn buttons on the map
 - ✅ Scroll to End says nothing about what is waiting
 - ➖ Find in thread wording: Safari's
-- ⬜ Find in thread does not look inside folded work
+- ✅ Find in thread does not look inside folded work
 - ✅ Failed compaction gives no reason; running shows no timer (reason shown; the line above already counts the time)
 - ✅ Pictures open one at a time
 - ➖ No "Copy prompt link" (the link only opens T3's web app)
@@ -153,18 +153,18 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ Return saves a comment
 - ✅ File context menus miss items
 - ✅ File header lacks Copy contents and Open in
-- ⬜ Browser has no recording or floating preview
+- ➖ Browser has no recording: ⇧⌘5 records any part of the screen. A page in its own window can stay on top
 - ✅ Browser start page order is reversed
 - ✅ Subagents tab is only a list
-- ⬜ Automation rows hide their controls
+- ✅ Automation rows hide their controls
 - ➖ Several terminals are listed differently: tabs on top, as in Terminal
 - ➖ Commit dialog behaves differently: checkboxes straight away
 - ➖ Changed words are highlighted: easier to read
 - ✅ No copy-path button on diff file headers
 - ➖ Tab and source are called Changes; T3's tab is "Diff": T3 uses both words
 - ✅ Servers: "Show N More" shows all, no "Show less"
-- ⬜ Browser menu has no profiles and no separate preview window
-- ⬜ No "proactive panels" setting
+- ➖ Browser menu has no named profiles: private pages instead. ✅ Pages open in a window of their own
+- ✅ No "proactive panels" setting
 - ✅ Terminal drawer default height 260, T3 280
 - ➖ Terminal context menu has more: only adds to it
 - ➖ Git menu has "Refresh Status": only adds to it
@@ -185,7 +185,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ➖ Workflows opens on another view: what waits comes first
 - ✅ No Definitions editor
 - ✅ Needs you has no queue keys or queue filters
-- ⬜ A run's threads leave the page (pull requests and issues open beside it)
+- ✅ A run's threads leave the page (pull requests and issues open beside it)
 - ➖ Workflows keeps the thread sidebar open: the list stays where it is on a Mac
 - ✅ No "workflow runs about this" on PRs and issues
 - ✅ Watched pull requests are invisible
@@ -234,7 +234,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ First run has no project step (importing old threads is left to T3 Code)
 - ➖ Time format setting ignored: times follow the Mac’s own setting
 - ✅ Choices made in T3 that O2 drops
-- ⬜ Rows O2 lacks for behavior it could follow
+- ✅ Rows O2 lacks for behavior it could follow (➖ effort as bars: the word says more)
 - ✅ No row for where new projects go
 - ✅ No "Restore defaults"
 - ➖ Errors are modal: alerts are the Mac way

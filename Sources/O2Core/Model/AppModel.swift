@@ -56,6 +56,8 @@ import T3Kit
     set { if fitsDetails { showsDetails = newValue } else { dropsDetails = newValue } }
   }
   package var showsTerminal = false
+  /// False where the panel on the right lies over the thread instead of beside it.
+  @ObservationIgnored package var hasRoomBeside = true
   /// The terminal to bring forward in the drawer, by T3's id. The drawer clears it once it has.
   package var requestedTerminal: String?
   /// Whether the panel on the right is open. Every thread and page keeps its own.
@@ -474,15 +476,16 @@ import T3Kit
 
   package var filteredProjects: [[Project]] { projectFilters.isEmpty ? [] : projectFamilies.filter { $0.contains { projectFilters.contains($0.ref) } } }
 
-  /// Clones of one repository on several machines count as one project.
+  /// Projects that belong together, such as clones of one repository, count as one.
   package var projectFamilies: [[Project]] {
     var families: [[Project]] = []
     var places: [String: Int] = [:]
     for project in projects where serverFilter == nil || project.serverId == serverFilter {
-      if let place = project.repository.flatMap({ places[$0] }), !families[place].contains(where: { $0.serverId == project.serverId }) {
+      let key = project.family(Choices.shared.projectGrouping)
+      if let place = places[key] {
         families[place].append(project)
       } else {
-        if let repository = project.repository { places[repository] = families.count }
+        places[key] = families.count
         families.append([project])
       }
     }
@@ -555,7 +558,7 @@ import T3Kit
   // MARK: Project folders
 
   package func folders(_ shelves: ThreadShelves) -> [ProjectFolder] {
-    ProjectFolder.sort(shelves.active, projects: projects, kept: projectFilter)
+    ProjectFolder.sort(shelves.active, projects: projects, by: Choices.shared.projectGrouping, kept: projectFilter)
   }
 
   package func isOpen(_ folder: ProjectFolder) -> Bool { !closedFolders.contains(folder.id) || !search.isEmpty }

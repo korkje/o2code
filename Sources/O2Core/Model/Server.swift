@@ -12,7 +12,7 @@ nonisolated package struct Ref: Hashable, Sendable {
   }
 
   /// As text for the settings of the app, and back.
-  var saved: String { server + "\n" + id }
+  package var saved: String { server + "\n" + id }
   init?(saved: String) {
     guard let split = saved.firstIndex(of: "\n") else { return nil }
     self.init(server: String(saved[..<split]), id: String(saved[saved.index(after: split)...]))

@@ -14,7 +14,18 @@ struct BrowserPanel: View {
       } else if let tab = store.current(model) {
         VStack(spacing: 0) {
           if store.tabs(at: model.destination).count > 1 { TabStrip() }
-          PageColumn(tab: tab).id(tab.id)
+          if tab.isAlone {
+            ContentUnavailableView {
+              Label("In Its Own Window", systemImage: "macwindow")
+            } description: {
+              Text(tab.label)
+            } actions: {
+              Button("Show Window") { PageWindow.show(tab, model) }
+              Button("Bring Back") { PageWindow.close(tab) }
+            }
+          } else {
+            PageColumn(tab: tab).id(tab.id)
+          }
         }
       } else {
         Color.clear
@@ -49,7 +60,10 @@ private struct TabStrip: View {
                 store.select(tab)
                 tab.restore()
               } label: {
-                Text(tab.label).lineLimit(1).frame(maxWidth: 140)
+                HStack(spacing: 4) {
+                  if tab.isPrivate { Image(systemName: "eyeglasses").imageScale(.small).accessibilityLabel("Private") }
+                  Text(tab.label).lineLimit(1).frame(maxWidth: 140)
+                }
               }
               .accessibilityAddTraits(tab.id == current ? .isSelected : [])
               .help(tab.url ?? "New Tab")
@@ -76,7 +90,7 @@ private struct TabStrip: View {
 }
 
 /// One tab: its bar, the strips that apply, and the page.
-private struct PageColumn: View {
+struct PageColumn: View {
   let tab: Tab
   @Environment(AppModel.self) private var model
   @State private var zoomShown = false
@@ -153,11 +167,11 @@ private struct Toolbar: View {
         }
       )
       .padding(.horizontal, 2)
-      Toggle("Annotate Page", systemImage: "cursorarrow.rays", isOn: Binding { tab.marking != nil } set: { _ in Actions.annotate(model) })
+      Toggle("Annotate Page", systemImage: "cursorarrow.rays", isOn: Binding { tab.marking != nil } set: { _ in Actions.annotate(model, tab) })
         .toggleStyle(.button)
         .disabled(tab.url == nil || tab.failure != nil || !Actions.canAttach(model))
         .help("Point at an element or draw a region, and add a note to your message")
-      Button("Add Page Picture to Message", systemImage: "camera") { Actions.attachPicture(model) }
+      Button("Add Page Picture to Message", systemImage: "camera") { Actions.attachPicture(model, tab) }
         .disabled(tab.url == nil || tab.failure != nil || !Actions.canAttach(model))
         .help("Add Page Picture to Message")
       Button("Open in Default Browser", systemImage: "safari") { Actions.openExternally(tab) }.disabled(tab.url == nil)
@@ -190,7 +204,7 @@ private struct Toolbar: View {
 
   private var menu: some View {
     Menu("Page Options", systemImage: "ellipsis") {
-      Button("Find on Page…", systemImage: "text.magnifyingglass") { Actions.find(model) }.disabled(tab.url == nil)
+      Button("Find on Page…", systemImage: "text.magnifyingglass") { Actions.find(tab) }.disabled(tab.url == nil)
       Button("Reload Ignoring Cache", systemImage: "arrow.clockwise.circle") { tab.reload(fromOrigin: true) }.disabled(tab.url == nil)
       Divider()
       Button("Copy Address", systemImage: "doc.on.doc") { Actions.copyAddress(tab) }.disabled(tab.url == nil)
@@ -202,14 +216,21 @@ private struct Toolbar: View {
       }
       .pickerStyle(.menu)
       Menu("Zoom: \(tab.zoom.formatted(.percent.precision(.fractionLength(0))))", systemImage: "plus.magnifyingglass") {
-        Button("Zoom In") { Actions.zoom(model, by: 1) }
-        Button("Zoom Out") { Actions.zoom(model, by: -1) }
-        Button("Actual Size") { Actions.zoom(model, by: 0) }
+        Button("Zoom In") { Actions.zoom(tab, by: 1) }
+        Button("Zoom Out") { Actions.zoom(tab, by: -1) }
+        Button("Actual Size") { Actions.zoom(tab, by: 0) }
       }
       Divider()
-      Button("New Page", systemImage: "plus") {
-        BrowserStore.shared.newTab(model)
-        BrowserStore.shared.focusAddress()
+      if !tab.isAlone {
+        Button("Open in New Window", systemImage: "macwindow.badge.plus") { PageWindow.show(tab, model) }.disabled(tab.url == nil)
+        Button("New Page", systemImage: "plus") {
+          BrowserStore.shared.newTab(model)
+          BrowserStore.shared.focusAddress()
+        }
+        Button("New Private Page", systemImage: "eyeglasses") {
+          BrowserStore.shared.newTab(model, isPrivate: true)
+          BrowserStore.shared.focusAddress()
+        }
       }
       Button("Close Page", systemImage: "xmark") { BrowserStore.shared.close(tab) }
       Divider()

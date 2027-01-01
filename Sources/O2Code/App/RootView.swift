@@ -24,7 +24,7 @@ struct RootView: View {
           // Not kept alive behind the sheet, or two copies would share one terminal or web page.
           Group { if isNarrow || model.panels.isMaximized { Color.clear } else { InspectorView() } }.inspectorColumnWidth(min: 360, ideal: panelWidth, max: 1400)
         }
-        .onGeometryChange(for: Bool.self) { $0.size.width <= 980 } action: { isNarrow = $0 }
+        .onGeometryChange(for: Bool.self) { $0.size.width <= 980 } action: { (isNarrow, model.hasRoomBeside) = ($0, !$0) }
         .onGeometryChange(for: Double.self) { min(540, max(360, (($0.size.width - 700) / 30).rounded(.down) * 30)) } action: { panelWidth = $0 }
       }
     }

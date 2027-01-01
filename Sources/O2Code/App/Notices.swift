@@ -80,7 +80,7 @@ import UserNotifications
     let moment = NoticeRules.Moment(
       isDone: isDone, appIsActive: AppModel.isStudio ? playsFront : NSApp.isActive,
       isOnScreen: model?.selectedThread?.ref == ref || besideParent,
-      isWatched: ThreadWindow.hasKeyboard && NSApp.keyWindow?.title == thread.title)
+      isWatched: SideWindow.hasKeyboard && NSApp.keyWindow?.title == thread.title)
     let delivery = NoticeRules.delivery(moment, mode: mode, onlyWhenNeeded: onlyWhenNeeded, inApp: inApp)
     if delivery.toast { show(Toast(ref: ref, title: thread.noticeTitle, thread: thread.title, symbol: Self.symbol(thread.status))) }
     // A test run only says what it would have done.

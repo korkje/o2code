@@ -10,6 +10,7 @@ struct ChatPane: View {
       Page {
         Section { MessageBoxRows(); FollowUps() } header: { Text("Message Box") } footer: { Text("Kept on this Mac.") }.jumpSection("writing-messages")
         Section { ReadingRows() } header: { Text("Reading") } footer: { Text("Kept on this Mac.") }.jumpSection("reading")
+        Section { BesideRows() } header: { Text("Beside the Thread") } footer: { Text("Kept on this Mac.") }.jumpSection("beside")
         Section {
           NewThreadRows(targets: targets)
           ModelSetting(

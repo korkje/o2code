@@ -9,6 +9,9 @@ import T3Kit
   package enum ChatWidth: String, CaseIterable { case comfortable, wide, full }
   package enum ProjectOrder: String, CaseIterable { case recent = "updated_at", created = "created_at", name }
 
+  /// Which projects are listed as one: all of a repository, those at the same place in it, or none.
+  package enum ProjectGrouping: String, CaseIterable { case repository, folder = "repository_path", separate }
+
   package static let shared = Choices(own: AppModel.isStudio ? [:] : saved(), t3: fromT3()) { value in
     if !AppModel.isStudio { UserDefaults.standard.set(value.serialized(), forKey: key) }
   }
@@ -98,6 +101,21 @@ import T3Kit
   package var hiddenPages: Set<Page> {
     get { Set((self["sidebarHiddenPages"]?.array ?? []).compactMap { $0.string.flatMap(Page.init) }) }
     set { self["sidebarHiddenPages"] = .array(newValue.map { JSON($0.rawValue) }.sorted { $0.string! < $1.string! }) }
+  }
+
+  package var projectGrouping: ProjectGrouping {
+    get { pick("sidebarProjectGroupingMode", .repository) }
+    set { self["sidebarProjectGroupingMode"] = JSON(newValue.rawValue) }
+  }
+
+  // MARK: Beside the thread
+
+  /// Subagents, pull requests and larger changes open on their own.
+  package var opensNews: Bool { flag("proactivePanelsEnabled", false) }
+  package var opensPullRequestsHere: Bool { flag("pullRequestLinksOpenInApp", true) }
+  package var sideChatsOpenBeside: Bool {
+    get { self["sideThreadOpenTarget"]?.string != "main" }
+    set { self["sideThreadOpenTarget"] = newValue ? "panel" : "main" }
   }
 
   // MARK: Questions

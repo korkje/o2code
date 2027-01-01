@@ -19,7 +19,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
     if item.action == #selector(find(_:)) { return Self.searchable != nil || ThreadFind.front != nil || model.destination == .settings }
     guard let command = command(of: item) else { return true }
     item.title = command.title(model)
-    if ThreadWindow.hasKeyboard, command.menu != .app { return false }
+    if SideWindow.hasKeyboard, command.menu != .app { return false }
     return command.isAvailable(model)
   }
 

@@ -67,7 +67,7 @@ extension WorkflowsFeature {
           let value = try? await connection.call("workflows.get", ["runId": .string(id)]), let detail = RunDetail(value),
           let step = detail.steps.first(where: { $0.name == argument }), let thread = step.threadId
         else { return print("no step \(argument)") }
-        Threads.open(thread, environment: step.environmentId, from: server, model: model)
+        Threads.open(thread, environment: step.environmentId, from: server, model: model, beside: true)
       case "link":
         model.open(link: URL(string: "/workflows?env=\(server.environmentId ?? "")&run=\(argument)")!)
       case "start": state.sheet = .start(StartModel(server: server, workflow: argument))

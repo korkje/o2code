@@ -17,7 +17,8 @@ extension AppModel {
     Task {
       guard let ref = await fork(thread.ref, after: nil, title: "Side chat", isSideChat: true) else { return }
       if let quote { setSideDraft(ref) { $0.contexts.append(DraftContext(quote)) } }
-      if selectedThread?.ref == thread.ref { show(.thread(ref.id, title: "Side Chat")) }
+      guard selectedThread?.ref == thread.ref else { return }
+      if Choices.shared.sideChatsOpenBeside { show(.thread(ref.id, title: "Side Chat")) } else { destination = .thread(ref) }
     }
   }
 

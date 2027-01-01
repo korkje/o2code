@@ -16,6 +16,13 @@ final class PageView: WKWebView {}
   /// Recent pages are kept per project.
   let project: String
   @ObservationIgnored var opener: Tab.ID?
+  /// What a private page's sites keep, gone with its last page. Recent pages leave it out.
+  @ObservationIgnored var ownData: WKWebsiteDataStore?
+  var isPrivate: Bool { ownData != nil }
+  /// It has a window of its own.
+  var isAlone = false
+  /// The panel it came from was closed meanwhile.
+  @ObservationIgnored var hasLostPanel = false
 
   /// The address as the thread's machine knows it. Nil until something is opened.
   private(set) var url: String?
@@ -67,7 +74,7 @@ final class PageView: WKWebView {}
     if let view { return view }
     let configuration = configuration ?? {
       let configuration = WKWebViewConfiguration()
-      configuration.websiteDataStore = WebData.store(for: server)
+      configuration.websiteDataStore = ownData ?? WebData.store(for: server)
       configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
       // Adds Inspect Element to the page's own menu.
       configuration.preferences.setValue(true, forKey: "developerExtrasEnabled")
@@ -91,7 +98,7 @@ final class PageView: WKWebView {}
     follow(\.title) { tab, view in
       guard let title = view.title, !title.isEmpty, tab.failure == nil else { return }
       tab.title = title
-      if let url = tab.url { History.shared.setTitle(title, of: url, project: tab.project) }
+      if let url = tab.url, !tab.isPrivate { History.shared.setTitle(title, of: url, project: tab.project) }
     }
     follow(\.url) { tab, view in
       if let url = view.url, url.scheme != "about" { tab.url = tab.logical(url) }
@@ -127,6 +134,7 @@ final class PageView: WKWebView {}
 
   /// Brings a released tab back.
   func restore() {
+    hasLostPanel = false
     if view == nil, let url { open(url) }
   }
 
@@ -338,7 +346,7 @@ extension Tab: WKNavigationDelegate {
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     guard failure == nil, let shown = webView.url, ["http", "https"].contains(shown.scheme ?? "") else { return }
-    History.shared.visit(logical(shown), project: project, title: webView.title)
+    if !isPrivate { History.shared.visit(logical(shown), project: project, title: webView.title) }
   }
 
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(webView, error as NSError) }

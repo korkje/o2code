@@ -75,6 +75,33 @@ struct CardRow: View {
   }
 
   private func row(_ task: ScheduledTask, on server: Server, feed: Feed) -> some View {
+    HStack(spacing: 6) {
+      edit(task, on: server, feed: feed)
+      if !task.schedule.isWebhook {
+        Button("Run Now", systemImage: "play.fill") { Task { await Automations.shared.runNow(task, on: server, model: model) } }
+          .labelStyle(.iconOnly).buttonStyle(.borderless).imageScale(.small)
+          .disabled(server.status != .online || task.status == "running").help("Run now")
+      }
+      Toggle("Enabled", isOn: .init(get: { task.enabled }, set: { on in Task { await Automations.shared.setEnabled(task, on, on: server, model: model) } }))
+        .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+        .disabled(server.status != .online).help(task.enabled ? "Pause" : "Resume")
+        .accessibilityLabel("\(task.title), on")
+    }
+    .padding(.trailing, 8)
+  }
+
+  /// How the last run went.
+  private static func color(_ status: String) -> Color {
+    switch status {
+    case "running": .blue
+    case "queued": .orange
+    case "succeeded": .green
+    case "failed": .red
+    default: .secondary
+    }
+  }
+
+  private func edit(_ task: ScheduledTask, on server: Server, feed: Feed) -> some View {
     Button {
       PageState.shared.edit(task, on: server, model: model)
     } label: {
@@ -85,7 +112,9 @@ struct CardRow: View {
             Text(ScheduleWords.line(task, timeZone: feed.timeZone)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
           }
         } icon: {
-          Image(systemName: "clock.arrow.circlepath")
+          Image(systemName: "clock.arrow.circlepath").overlay(alignment: .topTrailing) {
+            if task.status != "never" { Circle().fill(Self.color(task.status)).frame(width: 6, height: 6).offset(x: 2, y: -1) }
+          }
         }
         Spacer(minLength: 0)
       }
@@ -93,6 +122,7 @@ struct CardRow: View {
     .buttonStyle(CardButtonStyle()).labelStyle(CardLabelStyle())
     .disabled(server.status != .online || !task.schedule.isKnown)
     .help("Edit the scheduled task")
+    .accessibilityValue(ScheduleWords.status(task.status) ?? "")
     .contextMenu {
       Button("Edit…") { PageState.shared.edit(task, on: server, model: model) }.disabled(server.status != .online || !task.schedule.isKnown)
       if !task.schedule.isWebhook {

@@ -22,6 +22,9 @@ struct ThreadCard: View {
         if let project { line(project.title) { ProjectBadge(picture: picture).scaleEffect(0.9) } }
         if let machine { line(machine) { Image(systemName: "desktopcomputer") } }
         if let branch = thread.branch { line(branch) { Image(systemName: "arrow.triangle.branch") } }
+        if let current = Checkouts.shared.mismatch(thread) {
+          line("The project is on \(current) now", lines: 2) { Image(systemName: "exclamationmark.circle") }.foregroundStyle(.orange)
+        }
         if let worktree = thread.worktree { line((worktree as NSString).abbreviatingWithTildeInPath) { Image(systemName: "folder") } }
         if let choice = thread.model {
           let model = agent?.models.first { $0.id == choice.model }?.name ?? choice.model
@@ -92,11 +95,14 @@ struct PullRequestMark: View {
 /// follows from row to row at once when one is open or was a moment ago. It never takes the keyboard.
 struct CardOnHover: NSViewRepresentable {
   let isHovered: Bool
+  /// Asks for what the card wants to know, while the pointer comes to rest.
+  let prepare: () async -> Void
   let card: () -> ThreadCard
 
   /// Where the card points to.
   final class Anchor: NSView {
     var card: (() -> ThreadCard)?
+    var prepare: () async -> Void = {}
     /// As if the pointer rested here.
     func studio() { if let card { Hovering.shared.rest(on: self, card) } }
   }
@@ -104,7 +110,7 @@ struct CardOnHover: NSViewRepresentable {
   func makeNSView(context: Context) -> Anchor { Anchor() }
 
   func updateNSView(_ view: Anchor, context: Context) {
-    view.card = card
+    (view.card, view.prepare) = (card, prepare)
     if isHovered { Hovering.shared.rest(on: view, card) } else { Hovering.shared.leave(view) }
   }
 
@@ -121,15 +127,18 @@ struct CardOnHover: NSViewRepresentable {
     /// The row whose card was sent away with a click or a scroll. It stays away until the pointer leaves.
     private weak var dismissed: NSView?
 
-    func rest(on view: NSView, _ card: @escaping () -> ThreadCard) {
+    func rest(on view: Anchor, _ card: @escaping () -> ThreadCard) {
       guard self.view !== view, dismissed !== view else { return }
       self.view = view
+      Task { await view.prepare() }
       waiting?.cancel()
       waiting = Task { [weak self] in
         let isFollowing = self?.popover != nil || self?.closedAt.map { .now - $0 < .milliseconds(400) } == true
         try? await Task.sleep(for: .milliseconds(isFollowing ? 60 : 450))
         guard let self, !Task.isCancelled, self.view === view, view.window != nil, NSEvent.pressedMouseButtons == 0 else { return }
         let host = NSHostingController(rootView: card())
+        // What is asked for late still fits.
+        host.sizingOptions = .preferredContentSize
         let popover = popover ?? NSPopover()
         // On its way from row to row it is there at once, or it would lag behind the pointer.
         popover.animates = self.popover == nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

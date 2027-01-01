@@ -127,8 +127,8 @@ struct Studio {
       read(window, 0)
       print("voiceover: read", seen, "elements, buttons without a name:", unnamed)
     case "popout-shot":
-      if let window = NSApp.windows.first(where: ThreadWindow.isOne) { shoot(window, to: value) } else { print("no thread window") }
-    case "popout-close": NSApp.windows.first(where: ThreadWindow.isOne)?.close()
+      if let window = NSApp.windows.first(where: SideWindow.isOne) { shoot(window, to: value) } else { print("no thread window") }
+    case "popout-close": NSApp.windows.first(where: SideWindow.isOne)?.close()
     case "numbers": model.showsNumbers = value != "off"
     case "search": model.search = value
     case "search-key":

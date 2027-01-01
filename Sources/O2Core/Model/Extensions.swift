@@ -24,6 +24,8 @@ package struct Extensions {
   /// Shows what the search in Settings found.
   package var settingsSearch: (() -> AnyView)?
   package var commands: [AppCommand] = []
+  /// The tab for the pull request at an address, when one of the projects here has it.
+  package var pullRequestPanel: ((URL, AppModel) -> Panel?)?
   /// Views that are always there without taking room, for sheets, overlays and background work.
   package var overlays: [() -> AnyView] = []
   /// What an agent needs from the person, above the message box.

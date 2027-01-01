@@ -843,7 +843,7 @@ struct TranscriptView: NSViewRepresentable {
       }
       let entry = thread.detail.entries.last { $0.id == action.value }
       // These show something beside the thread, which only the main window has room for.
-      if [.diff, .edit, .thread, .implementElsewhere].contains(action.kind), view.window.map(ThreadWindow.isOne) == true {
+      if [.diff, .edit, .thread, .implementElsewhere].contains(action.kind), view.window.map(SideWindow.isOne) == true {
         model.destination = .thread(thread.id)
         NSApp.windows.first { $0.frameAutosaveName == "main" }?.makeKeyAndOrderFront(nil)
       }

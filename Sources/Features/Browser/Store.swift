@@ -47,10 +47,11 @@ import WebKit
     return current(model) ?? newTab(model)
   }
 
-  @discardableResult func newTab(_ model: AppModel) -> Tab? {
+  @discardableResult func newTab(_ model: AppModel, isPrivate: Bool = false) -> Tab? {
     guard let place = model.destination else { return nil }
     let tab = Tab(
       place: place, server: model.server ?? model.localServer, project: Self.project(model), preferences: BrowserSettings.shared.values)
+    if isPrivate { tab.ownData = .nonPersistent() }
     lists[place, default: []].append(tab)
     chosen[place] = tab.id
     return tab
@@ -78,6 +79,7 @@ import WebKit
   private func sibling(of tab: Tab) -> Tab {
     let other = Tab(place: tab.place, server: tab.server, project: tab.project, preferences: BrowserSettings.shared.values)
     other.viewport = tab.viewport
+    other.ownData = tab.ownData
     other.appearance = tab.appearance
     insert(other, after: tab)
     return other
@@ -97,6 +99,7 @@ import WebKit
     let wasChosen = current(at: tab.place)?.id == tab.id
     tabs.remove(at: index)
     tab.release()
+    PageWindow.close(tab)
     lists[tab.place] = tabs
     if wasChosen {
       chosen[tab.place] = (tabs.first { $0.id == tab.opener } ?? tabs[safe: max(index - 1, 0)])?.id
@@ -113,12 +116,13 @@ import WebKit
 
   /// The panel was closed: the addresses stay for when it opens again.
   func release(_ place: Destination) {
-    for tab in tabs(at: place) { tab.release() }
+    // A page in a window of its own goes on there.
+    for tab in tabs(at: place) { if tab.isAlone { tab.hasLostPanel = true } else { tab.release() } }
     stopForwarding()
   }
 
   /// Ports of another machine are carried only while a page of it is open.
-  private func stopForwarding() {
+  func stopForwarding() {
     let all = lists.values.flatMap { $0 }
     let open = Set(all.filter { $0.view != nil }.compactMap(\.serverId))
     for server in Set(all.compactMap(\.serverId)).subtracting(open) { Forwards.shared.stop(server) }

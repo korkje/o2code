@@ -31,23 +31,28 @@ enum Actions {
   }
 
   static func zoom(_ model: AppModel, by steps: Int) {
-    guard let tab = BrowserStore.shared.current(model) else { return }
+    if let tab = BrowserStore.shared.current(model) { zoom(tab, by: steps) }
+  }
+
+  static func zoom(_ tab: Tab, by steps: Int) {
     tab.zoom = steps == 0 ? 1 : Viewport.zoom(tab.zoom, by: steps)
   }
 
-  static func find(_ model: AppModel) {
-    guard let tab = BrowserStore.shared.current(model), tab.url != nil else { return }
+  static func find(_ model: AppModel) { if let tab = BrowserStore.shared.current(model) { find(tab) } }
+
+  static func find(_ tab: Tab) {
+    guard tab.url != nil else { return }
     tab.isFinding = true
     BrowserStore.shared.findRequests += 1
   }
 
-  static func annotate(_ model: AppModel) {
-    guard canAttach(model), let tab = BrowserStore.shared.current(model), tab.view != nil, tab.failure == nil else { return }
+  static func annotate(_ model: AppModel, _ tab: Tab? = nil) {
+    guard canAttach(model), let tab = tab ?? BrowserStore.shared.current(model), tab.view != nil, tab.failure == nil else { return }
     if tab.marking != nil { tab.endMarking() } else { tab.marking = Marking(tab) }
   }
 
-  static func attachPicture(_ model: AppModel) {
-    guard canAttach(model), let tab = BrowserStore.shared.current(model), tab.view != nil, tab.failure == nil else { return }
+  static func attachPicture(_ model: AppModel, _ tab: Tab? = nil) {
+    guard canAttach(model), let tab = tab ?? BrowserStore.shared.current(model), tab.view != nil, tab.failure == nil else { return }
     Task {
       do {
         let id = UUID().uuidString.lowercased()
@@ -125,6 +130,11 @@ enum Actions {
         BrowserStore.shared.newTab(model)
         BrowserStore.shared.focusAddress()
       },
+      command("browser.newPrivateTab", "New Private Browser Tab", "eyeglasses", group: 5, when: { BrowserStore.isInUse($0) }) { model, _ in
+        BrowserStore.shared.newTab(model, isPrivate: true)
+        BrowserStore.shared.focusAddress()
+      },
+      command("browser.popout", "Open Page in New Window", "macwindow.badge.plus", group: 5) { model, tab in PageWindow.show(tab, model) },
       command("preview.refresh", "Reload Page", "arrow.clockwise", group: 6, key: .init("r")) { _, tab in tab.reload() },
       command("browser.hardReload", "Reload Ignoring Cache", "arrow.clockwise.circle", group: 6) { _, tab in tab.reload(fromOrigin: true) },
       command("browser.back", "Page Back", "chevron.backward", group: 6, when: { BrowserStore.isInUse($0) && BrowserStore.shared.current($0)?.canGoBack == true }) {

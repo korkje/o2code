@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     host.sceneBridgingOptions = [.toolbars, .title]
     host.sizingOptions = .minSize
 
+    if studio != nil, !Studio.isSeen { SideWindow.make = { OffscreenWindow() } }
     window = studio == nil || Studio.isSeen ? NSWindow() : OffscreenWindow()
     window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
     window.contentViewController = host

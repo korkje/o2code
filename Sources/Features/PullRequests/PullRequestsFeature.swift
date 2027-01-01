@@ -48,13 +48,17 @@ package enum PullRequestsFeature: FeatureModule {
     app.overlay { RequestLinkingHost() }
     app.commands.append(AppCommand("pullRequest.link", "Link Pull Request…", symbol: "arrow.triangle.pull", menu: .thread, group: 42,
                                    isAvailable: { $0.selectedThread != nil }) { RequestLinking.shared.thread = $0.selectedThread })
-    app.linkHandlers.append { url, model in
-      guard let data = Request.parse(url) else { return false }
+    app.pullRequestPanel = { url, model in
+      guard let data = Request.parse(url) else { return nil }
       let projects = model.servers.flatMap(\.shell.projects).map { (id: $0.id, server: $0.serverId, repository: $0.repository) }
       let thread = model.selectedThread?.projectRef
       guard let project = Request.home(of: data, among: projects, beside: thread.map { (project: $0.id, server: $0.server) }),
-        let ref = Request(data.adding(["projectId": JSON(project.id)]), server: project.server) else { return false }
-      model.show(ref.panel)
+        let ref = Request(data.adding(["projectId": JSON(project.id)]), server: project.server) else { return nil }
+      return ref.panel
+    }
+    app.linkHandlers.append { url, model in
+      guard Choices.shared.opensPullRequestsHere, let panel = Extensions.app.pullRequestPanel?(url, model) else { return false }
+      model.show(panel)
       return true
     }
     app.commands.append(AppCommand("pullRequest.copyNumber", "Copy Pull Request Number", symbol: "number", menu: .edit,

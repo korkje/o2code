@@ -60,6 +60,14 @@ struct SidebarRows: View {
       }
       .fixedSize()
     }
+    DeviceRow(name: "sidebarProjectGroupingMode", title: "Matching projects", note: "Clones of one repository, also on several machines.") {
+      Picker("Matching projects", selection: $choices.projectGrouping) {
+        Text("List as One").tag(Choices.ProjectGrouping.repository)
+        Text("Same Folder as One").tag(Choices.ProjectGrouping.folder)
+        Text("Keep Apart").tag(Choices.ProjectGrouping.separate)
+      }
+      .fixedSize()
+    }
     LabeledContent {
       VStack(alignment: .leading) {
         Chosen(name: "row.branch", title: "Branch", fallback: false, canReset: false)
@@ -73,6 +81,24 @@ struct SidebarRows: View {
       Text("Resting the pointer on a thread shows the rest.")
     }
     .id("sidebarRowLayout")
+  }
+}
+
+struct BesideRows: View {
+  @Bindable private var choices = Choices.shared
+
+  var body: some View {
+    Chosen(
+      name: "proactivePanelsEnabled", title: "Open subagents and changes automatically",
+      note: "Subagents and pull requests, and otherwise changes to at least 3 files or 50 lines. Not when you opened or closed something during the turn.", fallback: false)
+    Chosen(name: "pullRequestLinksOpenInApp", title: "Pull requests open here", note: "In place of the default browser.", fallback: true)
+    DeviceRow(name: "sideThreadOpenTarget", title: "Side chats open in") {
+      Picker("Side chats open in", selection: $choices.sideChatsOpenBeside) {
+        Text("Inspector").tag(true)
+        Text("Main Area").tag(false)
+      }
+      .fixedSize()
+    }
   }
 }
 

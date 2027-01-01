@@ -40,6 +40,7 @@ struct ThreadView: View {
         }
         .frame(width: Column.card).padding([.top, .trailing], 16)
       }
+      .overlay { NewsPanels(thread: thread).id(thread.id) }
       .overlay(alignment: .leading) { if map.stops.count > 1 { ThreadMapRail(map: map) } }
       .overlay(alignment: .top) { EarlierMessages(thread: thread).id(thread.id).padding(.top, 12).padding(.trailing, reserve) }
       .onChange(of: thread.id, initial: true) { (ThreadFind.front, ThreadMap.front) = (find, map) }

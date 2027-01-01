@@ -134,7 +134,7 @@ struct RunView: View {
   @ViewBuilder private var references: some View {
     let touched = detail?.references ?? []
     if !touched.isEmpty {
-      // What the run touched: a thread opens here, a web address in the browser.
+      // What the run touched: a thread opens beside it, a web address in the browser.
       ScrollView(.horizontal) {
         HStack(spacing: 8) {
           ForEach(touched, id: \.self) { reference in
@@ -260,13 +260,13 @@ struct RunView: View {
   }
 
   private func open(_ threadId: String, environment: String?) {
-    Threads.open(threadId, environment: environment, from: server, model: model)
+    Threads.open(threadId, environment: environment, from: server, model: model, beside: true)
   }
 }
 
 /// Opening the thread of a step, which may be on another server.
 enum Threads {
-  static func open(_ threadId: String, environment: String?, from server: Server, model: AppModel) {
+  static func open(_ threadId: String, environment: String?, from server: Server, model: AppModel, beside: Bool = false) {
     var target = server
     if let environment, environment != server.environmentId {
       guard let other = model.servers.first(where: { $0.environmentId == environment }) else {
@@ -275,11 +275,12 @@ enum Threads {
       }
       target = other
     }
-    guard target.shell.threads[threadId] != nil else {
+    guard let thread = target.shell.threads[threadId] else {
       model.problem = "This thread is not on \(target.name) anymore."
       return
     }
-    model.destination = .thread(Ref(server: target.id, id: threadId))
+    // Beside the run, which stays in view.
+    if beside { model.show(.thread(threadId, title: thread.title)) } else { model.destination = .thread(thread.ref) }
   }
 }
 

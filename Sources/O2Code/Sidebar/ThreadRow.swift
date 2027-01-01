@@ -29,7 +29,7 @@ struct ThreadRow: View {
     .padding(.vertical, 4)
     .contentShape(.rect)
     .onHover { isHovered = $0 }
-    .background(CardOnHover(isHovered: isHovered && model.dragged == nil && model.renaming == nil) {
+    .background(CardOnHover(isHovered: isHovered && model.dragged == nil && model.renaming == nil, prepare: { await Checkouts.shared.look(at: thread, model) }) {
       ThreadCard(
         thread: thread, project: project, picture: picture, agent: agent,
         earlierAgents: thread.earlierAgents.map { model.server(thread.serverId)?.agent($0)?.name ?? $0 }, machine: machine, terminals: terminals)
