@@ -296,6 +296,8 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   /// The thread is moving to another machine, or has moved there.
   public var departure: Departure? { moveFacts.departure }
 
+  /// Its agent runs inside that of its parent, which alone can stop it.
+  public private(set) var isInner: Bool
   /// Words that T3 Code, or an agent, filed it under.
   public private(set) var tags: [String]
 
@@ -304,6 +306,7 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     self.id = id
     self.projectId = projectId
     title = json["title"]?.string ?? "Untitled"
+    isInner = json["creationSource"]?.string == "provider"
     tags = (json["tags"]?.array ?? []).compactMap(\.string)
     branch = json["branch"]?.string
     worktree = json["worktreePath"]?.string

@@ -18,11 +18,11 @@ struct RootView: View {
         NavigationSplitView {
           SidebarView().navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 380)
         } detail: {
-          DetailArea().overlay { if isNarrow { InspectorSheet() } }
+          DetailArea(isNarrow: isNarrow).overlay { if isNarrow { InspectorSheet() } }
         }
-        .inspector(isPresented: .init(get: { model.showsInspector && !isNarrow }, set: { if !isNarrow { model.showsInspector = $0 } })) {
+        .inspector(isPresented: .init(get: { model.showsInspector && !isNarrow && !model.panels.isMaximized }, set: { if !isNarrow, !model.panels.isMaximized { model.showsInspector = $0 } })) {
           // Not kept alive behind the sheet, or two copies would share one terminal or web page.
-          Group { if isNarrow { Color.clear } else { InspectorView() } }.inspectorColumnWidth(min: 360, ideal: panelWidth, max: 1400)
+          Group { if isNarrow || model.panels.isMaximized { Color.clear } else { InspectorView() } }.inspectorColumnWidth(min: 360, ideal: panelWidth, max: 1400)
         }
         .onGeometryChange(for: Bool.self) { $0.size.width <= 980 } action: { isNarrow = $0 }
         .onGeometryChange(for: Double.self) { min(540, max(360, (($0.size.width - 700) / 30).rounded(.down) * 30)) } action: { panelWidth = $0 }
@@ -43,13 +43,16 @@ struct RootView: View {
 }
 
 private struct DetailArea: View {
+  let isNarrow: Bool
   @Environment(AppModel.self) private var model
   @State private var height = 600.0
 
   var body: some View {
     @Bindable var model = model
     VStack(spacing: 0) {
-      switch model.destination {
+      if model.showsInspector, model.panels.isMaximized, !isNarrow {
+        InspectorView().transition(.opacity)
+      } else { switch model.destination {
       case .thread: if let thread = model.openThread { ThreadView(thread: thread) }
       case .newThread(let project, _): NewThreadView(project: project)
       case .settings: SettingsView().onExitCommand { model.leavePage() }
@@ -58,7 +61,7 @@ private struct DetailArea: View {
           .onExitCommand { model.leavePage() }
       case nil:
         StartView()
-      }
+      } }
       if model.showsTerminal, !isPage {
         Divider()
         if let terminal = Extensions.app.terminal { terminal() } else { NotBuiltYet("Terminal", symbol: "terminal").frame(height: 240) }
@@ -144,7 +147,7 @@ private struct InspectorSheet: View {
         if model.showsInspector {
           Color.black.opacity(0.15).ignoresSafeArea().contentShape(.rect)
             .onTapGesture { model.showsInspector = false }.accessibilityHidden(true).transition(.opacity)
-          InspectorView()
+          InspectorView(canMaximize: false)
             .frame(width: min(540, area.size.width - 40)).frame(maxHeight: .infinity)
             .background(Color(nsColor: .windowBackgroundColor), in: .rect(cornerRadius: 16))
             .clipShape(.rect(cornerRadius: 16))

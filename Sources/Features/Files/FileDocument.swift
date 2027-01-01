@@ -17,6 +17,8 @@ import T3Kit
     case text
     case image(NSImage)
     case pdf(PDFDocument)
+    /// Film or sound, played from the server's file address.
+    case media(URL, isFilm: Bool)
     case binary
     case failed(String)
   }
@@ -45,6 +47,8 @@ import T3Kit
   private(set) var version = 0
   private(set) var isTruncated = false
   private(set) var isReadOnly = false
+  /// Too large to be read as text by the server, so it came whole as a file and is only read.
+  private(set) var isLarge = false
   private(set) var isDirty = false
   private(set) var isSaving = false
   /// The file on disk changed while the editor held changes of its own.
@@ -63,14 +67,22 @@ import T3Kit
 
   var isSettled: Bool { !isDirty && !isSaving && conflict == nil }
   /// Only files of the project can be written.
-  var isEditable: Bool { !isTruncated && !isReadOnly && !key.path.hasPrefix("/") && !key.path.hasPrefix("~") }
+  var isEditable: Bool { !isTruncated && !isLarge && !isReadOnly && !key.path.hasPrefix("/") && !key.path.hasPrefix("~") }
   var lineBreak: String { saved.contains("\r\n") ? "\r\n" : "\n" }
 
-  static let imageExtensions: Set = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif", "heic", "tif", "tiff", "icns"]
+  nonisolated static let imageExtensions: Set = [
+    "png", "apng", "jpg", "jpeg", "jfif", "gif", "webp", "bmp", "ico", "avif", "heic", "heif", "tif", "tiff", "icns", "svg",
+  ]
+  nonisolated static let filmExtensions: Set = ["mp4", "mov", "m4v"]
+  nonisolated static let soundExtensions: Set = ["mp3", "wav", "m4a", "aac", "aiff", "flac"]
+  /// The largest file read whole when the server only sends the beginning as text.
+  nonisolated static let wholeLimit = 20_000_000
   var fileExtension: String { (key.path as NSString).pathExtension.lowercased() }
   var isImage: Bool { Self.imageExtensions.contains(fileExtension) }
   var isPDF: Bool { fileExtension == "pdf" }
   var isMarkdown: Bool { ["md", "markdown", "mdown", "mkd", "mdx"].contains(fileExtension) }
+  var isFilm: Bool { Self.filmExtensions.contains(fileExtension) }
+  var isMedia: Bool { isFilm || Self.soundExtensions.contains(fileExtension) }
 
   // MARK: Reading
 
@@ -79,26 +91,37 @@ import T3Kit
     guard let connection = server.connection else { return }
     self.connection = connection
     if isImage || isPDF { return await loadData(server, connection) }
+    if isMedia {
+      if case .media = content { return }
+      do { content = .media(try await url(server, connection), isFilm: isFilm) } catch { content = .failed(FileProblem.message(error)) }
+      return
+    }
     let wasText: Bool
     if case .text = content { wasText = true } else { wasText = false }
     do {
       let file = try await connection.readFile(root: key.root, path: key.path)
       // A save of our own may be on its way; what was read could be from before it.
       guard !isSaving else { return }
-      isTruncated = file.isTruncated
+      var text = file.text
+      var isCut = file.isTruncated
+      isLarge = false
+      if isCut, file.byteLength <= Self.wholeLimit, let whole = try? await whole(server, connection) {
+        (text, isCut, isLarge) = (whole, false, true)
+      }
+      isTruncated = isCut
       isReadOnly = file.isReadOnly
       if !wasText {
-        replace(file.text)
+        replace(text)
         content = .text
-      } else if file.text != saved {
-        if file.text == storage.string {
-          saved = file.text
+      } else if text != saved {
+        if text == storage.string {
+          saved = text
           isDirty = false
           conflict = nil
         } else if !isDirty {
-          replace(file.text)
-        } else if !sent.contains(FileRevision.of(file.text)) {
-          conflict = file.text
+          replace(text)
+        } else if !sent.contains(FileRevision.of(text)) {
+          conflict = text
         }
       }
     } catch {
@@ -118,21 +141,24 @@ import T3Kit
     version += 1
   }
 
+  /// Where the server serves the file itself.
+  func url(_ server: Server, _ connection: Connection) async throws -> URL {
+    try await FileSaving.url(key.path, root: key.root, server: server, connection: connection)
+  }
+
+  private func data(_ server: Server, _ connection: Connection) async throws -> Data {
+    try await FileSaving.data(key.path, root: key.root, server: server, connection: connection)
+  }
+
+  private func whole(_ server: Server, _ connection: Connection) async throws -> String? {
+    let data = try await data(server, connection)
+    return String(data: data, encoding: .utf8)
+  }
+
   /// Images and PDFs come whole from the server's file address, as reading them as text stops at 1 MB.
   private func loadData(_ server: Server, _ connection: Connection) async {
     do {
-      let path = key.path.hasPrefix("/") ? key.path : "\(key.root)/\(key.path)"
-      let reply = try await connection.call(
-        "assets.createUrl", ["resource": ["_tag": "draft-workspace-file", "cwd": .string(key.root), "path": .string(path)]])
-      guard let relative = reply["relativeUrl"]?.string, let url = URL(string: relative, relativeTo: server.session.server.base) else {
-        content = .failed("The file could not be accessed or read. It may be missing or inaccessible.")
-        return
-      }
-      let (data, response) = try await URLSession.shared.data(from: url)
-      guard (response as? HTTPURLResponse)?.statusCode ?? 200 < 300 else {
-        content = .failed("The file could not be accessed or read. It may be missing or inaccessible.")
-        return
-      }
+      let data = try await data(server, connection)
       if isPDF, let document = PDFDocument(data: data) {
         content = .pdf(document)
       } else if isImage, let image = NSImage(data: data) {

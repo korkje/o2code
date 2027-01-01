@@ -36,17 +36,32 @@ struct SideThreadView: View {
   }
 
   private var header: some View {
-    HStack {
-      if thread.detail.activeRun != nil {
-        ProgressView().controlSize(.mini)
-        Text("Working")
-      }
-      Spacer()
-      Button("Open in Main Area", systemImage: "arrow.up.left.and.arrow.down.right") { model.destination = .thread(thread.id) }
+    HStack(spacing: 12) {
+      if let summary { if summary.isSideChat { sideChat(summary) } else { subagent(summary) } } else { Spacer() }
+      Button("Open in Main Area", systemImage: "arrow.up.forward.app") { model.destination = .thread(thread.id) }
         .labelStyle(.iconOnly).help("Open in the main area")
     }
     .font(.callout).foregroundStyle(.secondary).buttonStyle(.borderless)
     .padding(.horizontal, 16).padding(.vertical, 6)
+  }
+
+  @ViewBuilder private func sideChat(_ summary: ThreadSummary) -> some View {
+    let isEmpty = thread.blocks.isEmpty
+    Button("Add to Chat", systemImage: "text.badge.plus") {
+      if let environment = server?.environmentId { model.attach(.thread(summary.id, title: summary.title, environment: environment)) }
+    }
+    .disabled(isEmpty).help(isEmpty ? "Available after the first message" : "Adds this side chat to the main thread’s next message")
+    Spacer()
+    Button("Delete Side Chat", systemImage: "trash") { model.delete([summary.ref]) }.labelStyle(.iconOnly).help("Delete the side chat")
+  }
+
+  @ViewBuilder private func subagent(_ summary: ThreadSummary) -> some View {
+    if ![.working, .approval, .question, .waiting, .failed, .limited].contains(summary.status) { Text("Done") }
+    RelativeState(thread: summary)
+    Spacer()
+    if model.canStop(summary) {
+      Button("Stop Subagent", systemImage: "stop.fill") { model.stop(summary) }.labelStyle(.iconOnly).help("Stop the subagent")
+    }
   }
 
   private var bottom: some View {
@@ -138,14 +153,26 @@ struct SubagentsView: View {
     if subagents.isEmpty {
       ContentUnavailableView("No Subagents", systemImage: "person.2", description: Text("Agents that this thread starts show up here."))
     } else {
-      ScrollView {
+      VStack(spacing: 0) { ScrollView {
         LazyVStack(alignment: .leading, spacing: 2) { ForEach(subagents) { agent in
             let found = model.server(agent.serverId)?.agent(agent.model?.agentId)
             RelativeRow(thread: agent, opensBeside: true) { AgentMark(driver: found?.driver ?? agent.model?.agentId ?? "", name: found?.name ?? "") }
           } }.padding(8)
       }
       .buttonStyle(CardButtonStyle()).labelStyle(CardLabelStyle())
+      Divider()
+      Text(Self.count(subagents)).font(.callout).foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 8) }
     }
+  }
+
+  /// "2 running, 1 needs you, 5 done".
+  static func count(_ agents: [ThreadSummary]) -> String {
+    let (running, asking) = (agents.count { [.working, .waiting].contains($0.status) }, agents.count { [.approval, .question].contains($0.status) })
+    let failed = agents.count { [.failed, .limited].contains($0.status) }
+    let done = agents.count - running - asking - failed
+    return [(running, "running"), (asking, asking == 1 ? "needs you" : "need you"), (failed, "stopped"), (done, "done")]
+      .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
   }
 }
 

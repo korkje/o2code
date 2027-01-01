@@ -8,10 +8,12 @@ struct ChangesView: View {
   @Environment(AppModel.self) private var model
   /// The tab's value; see `ChangeSource`.
   let source: String
+  @AppStorage(DiffDefault.key) private var remembered = ""
 
   var body: some View {
     if let server = model.server, let folder = model.folder {
-      let scope = ChangesStore.Scope(server: server.id, folder: folder, thread: model.openThread?.id.id, source: ChangeSource(source))
+      let shown = DiffDefault.source(source, remembered: remembered, hasThread: model.openThread != nil)
+      let scope = ChangesStore.Scope(server: server.id, folder: folder, thread: model.openThread?.id.id, source: shown)
       ChangesContent(store: ChangesStore.store(for: scope), server: server).id(scope)
     } else {
       ContentUnavailableView("No Changes", systemImage: "plus.forwardslash.minus", description: Text("Pick a thread or a project to see its changes."))
@@ -31,10 +33,13 @@ private struct ChangesContent: View {
   @State private var matches: [DiffMatch] = []
   @State private var matchNumber = 0
   @State private var showsFiles = false
+  @State private var width = 400.0
+  @AppStorage("diffFileTreeWidth") private var listWidth = 220.0
   @FocusState private var findFocused: Bool
 
   private var options: DiffOptions { .shared }
   private var source: ChangeSource { store.scope.source }
+  @AppStorage(DiffDefault.key) private var remembered = ""
 
   private var turns: [Turn] { model.openThread.map { Turn.list($0.detail.runs) } ?? [] }
 
@@ -75,8 +80,16 @@ private struct ChangesContent: View {
           .font(.callout).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 5).frame(maxWidth: .infinity, alignment: .leading)
       }
       Divider()
-      content.frame(maxWidth: .infinity, maxHeight: .infinity)
+      HStack(spacing: 0) {
+        content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        if showsList, !store.files.isEmpty {
+          SideDivider(width: $listWidth, range: 160...max(160, width * 0.5))
+          ChangedFiles(files: shownFiles, isBeside: true) { jump(to: $0) }
+            .frame(width: min(listWidth, max(160, width * 0.36)))
+        }
+      }
     }
+    .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
     .task(
       id: Request(
         checkout: source.isTurn ? "" : checkout, activity: source.isTurn ? 0 : activity, connection: server.connection.map(ObjectIdentifier.init),
@@ -115,6 +128,28 @@ private struct ChangesContent: View {
     }
   }
 
+  /// Beside the diff where both have room, else a popover.
+  private var hasRoom: Bool { width >= 520 }
+  private var showsList: Bool { hasRoom && options.showsList }
+
+  /// Test files are left out when asked, except one that was jumped to, as in T3.
+  private var hidden: Set<String> {
+    guard options.hideTests else { return [] }
+    return Set(store.files.map(\.path).filter { $0 != store.revealed && TestFiles.isTest($0) })
+  }
+
+  private var shownFiles: [DiffFile] {
+    let hidden = hidden
+    return store.files.filter { !hidden.contains($0.path) }
+  }
+
+  private func jump(to path: String) {
+    store.unfold(path)
+    store.jumpTo = path
+  }
+
+  private var allFolded: Bool { !shownFiles.isEmpty && shownFiles.allSatisfy { store.folded.contains($0.path) } }
+
   // MARK: The bar
 
   private var bar: some View {
@@ -125,14 +160,25 @@ private struct ChangesContent: View {
       Spacer(minLength: 4)
       if store.isRefreshing { ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14) }
       if !store.files.isEmpty {
-        Counts(added: store.additions, removed: store.deletions).fixedSize()
-        Button("Files", systemImage: "list.bullet.indent") { showsFiles.toggle() }
-          .help("Jump to a Changed File")
+        let shown = shownFiles
+        // The counts give way first where the buttons need the room.
+        if width >= 430 { Counts(added: shown.reduce(0) { $0 + $1.additions }, removed: shown.reduce(0) { $0 + $1.deletions }).fixedSize() }
+        toggle(
+          options.split ? "Show Unified" : "Show Side by Side", symbol: options.split ? "rectangle" : "rectangle.split.2x1") { options.split.toggle() }
+        toggle(
+          allFolded ? "Expand All Files" : "Collapse All Files",
+          symbol: allFolded ? "arrow.up.and.line.horizontal.and.arrow.down" : "arrow.down.and.line.horizontal.and.arrow.up"
+        ) { store.foldAll(!allFolded) }
+        if options.hideTests || store.files.contains(where: { TestFiles.isTest($0.path) }) {
+          toggle(options.hideTests ? "Show Test Files" : "Hide Test Files", symbol: options.hideTests ? "flask.fill" : "flask") {
+            options.hideTests.toggle()
+          }
+        }
+        toggle("Changed Files", symbol: "list.bullet.indent") { if hasRoom { options.showsList.toggle() } else { showsFiles.toggle() } }
           .popover(isPresented: $showsFiles, arrowEdge: .bottom) {
-            ChangedFiles(files: store.files) { path in
+            ChangedFiles(files: shownFiles) { path in
               showsFiles = false
-              store.unfold(path)
-              store.jumpTo = path
+              jump(to: path)
             }
           }
       }
@@ -143,7 +189,15 @@ private struct ChangesContent: View {
     .padding(.horizontal, 12).padding(.vertical, 6)
   }
 
-  private func show(_ next: ChangeSource) { model.show(Panel(.changes, next.value)) }
+  private func toggle(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+    Button(title, systemImage: symbol, action: action).help(title)
+  }
+
+  private func show(_ next: ChangeSource) {
+    if let picked = DiffDefault.value(picking: next), !AppModel.isStudio { remembered = picked }
+    // "Changes" is a tab without a source, so it says so when something else is remembered.
+    model.show(Panel(.changes, next.value))
+  }
 
   private var sourceTitle: String {
     switch source {
@@ -234,6 +288,7 @@ private struct ChangesContent: View {
         Text("Side by Side").tag(true)
       }
       .pickerStyle(.inline)
+      // Side by side always wraps.
       Toggle("Wrap Lines", isOn: Bindable(options).wrap).disabled(options.split)
       Toggle("Hide Whitespace Changes", isOn: Bindable(options).ignoreWhitespace)
       Divider()
@@ -270,11 +325,17 @@ private struct ChangesContent: View {
       } else {
         ContentUnavailableView("No Changes", systemImage: "checkmark.circle", description: Text(emptyText))
       }
+    } else if options.hideTests, shownFiles.isEmpty {
+      ContentUnavailableView {
+        Label("Only Test Files Changed", systemImage: "flask")
+      } actions: {
+        Button("Show Test Files") { options.hideTests = false }
+      }
     } else {
       let comments = comments
       DiffTable(
         store: store, split: options.split, wrap: options.wrap, comments: comments.anchors, commentText: comments.text,
-        query: isFinding ? query : "", match: isFinding ? matches[safe: matchNumber] : nil, actions: actions)
+        hidden: hidden, query: isFinding ? query : "", match: isFinding ? matches[safe: matchNumber] : nil, actions: actions)
     }
   }
 
@@ -376,6 +437,13 @@ private struct ChangesContent: View {
           remove: { model.contexts.removeAll { $0.id == id } })
       },
       removeComment: { id in model.contexts.removeAll { $0.id == id } },
+      picture: { path in
+        guard let connection = server.connection,
+          let data = try? await FileSaving.data(path, root: store.folder, server: server, connection: connection)
+        else { return nil }
+        return NSImage(data: data)
+      },
+      copyPath: { FileMenu.copy($0) },
       find: { action in
         _ = server
         find(action)
@@ -434,7 +502,8 @@ private struct ChangesContent: View {
     if !query.isEmpty {
       // As unified rows, which hold every line once, the unfolded ones too. Folded files count.
       let unified = DiffRow.Options(split: false, canExpand: store.canExpand)
-      search: for (number, file) in store.files.enumerated() {
+      let hidden = hidden
+      search: for (number, file) in store.files.enumerated() where !hidden.contains(file.path) {
         for row in DiffRow.rows(of: file, at: number, reveals: store.reveals[file.path] ?? [:], comments: [:], options: unified) {
           guard row.kind == .line, let line = row.left?.line else { continue }
           let text = line.text as NSString
@@ -464,6 +533,8 @@ private struct ChangesContent: View {
 /// The changed files, to jump to one.
 struct ChangedFiles: View {
   let files: [DiffFile]
+  /// Beside the diff it fills what it is given; in a popover it has a size of its own.
+  var isBeside = false
   let pick: (String) -> Void
   @State private var filter = ""
   @State private var selected: String?
@@ -498,7 +569,7 @@ struct ChangedFiles: View {
       }
       Text(files.count == 1 ? "1 changed file" : "\(files.count) changed files").font(.caption).foregroundStyle(.secondary).padding(6)
     }
-    .frame(width: 340, height: min(420, CGFloat(files.count) * 36 + 90))
+    .frame(width: isBeside ? nil : 340, height: isBeside ? nil : min(420, CGFloat(files.count) * 36 + 90))
   }
 
   private func symbol(_ change: PatchFile.Change) -> String {

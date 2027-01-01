@@ -23,8 +23,9 @@ struct StartPage: View {
       } else {
         ScrollView {
           VStack(alignment: .leading, spacing: 18) {
-            servers(isOnline: isOnline)
+            // T3's order: what was used, then what is running.
             if !recent.isEmpty { history(recent) }
+            servers(isOnline: isOnline)
           }
           .padding(14)
           .frame(maxWidth: 560)

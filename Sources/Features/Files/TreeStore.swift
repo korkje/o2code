@@ -36,6 +36,9 @@ import T3Kit
   private(set) var isTruncated = false
   private(set) var problem: String?
   var selected: String?
+  /// The last click, to tell a second one apart, and how far the tree is scrolled.
+  @ObservationIgnored var lastClick: (path: String, time: Date)?
+  @ObservationIgnored var scrollY: CGFloat?
   var filter = ""
   /// The matches of the filter, as a tree of their own. Nil while there is no filter.
   private(set) var found: [WorkspaceEntry]?

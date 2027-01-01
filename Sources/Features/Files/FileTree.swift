@@ -1,3 +1,4 @@
+import AppKit
 import O2Core
 import SwiftUI
 import T3Kit
@@ -16,10 +17,13 @@ struct FilesView: View {
   }
 }
 
-private struct TreeContent: View {
+/// The tree, as a tab of its own or beside an open file.
+struct TreeContent: View {
   @Environment(AppModel.self) private var model
   let store: TreeStore
   let server: Server
+  /// The file open beside the tree, which is marked and brought into view.
+  var opened: String?
   @State private var checkout = ""
   @FocusState private var isFiltering: Bool
 
@@ -43,7 +47,7 @@ private struct TreeContent: View {
     VStack(spacing: 0) {
       HStack(spacing: 8) {
         SearchField("Search Files", text: $store.filter, focus: $isFiltering)
-          .onSubmit { if let path = store.selected { open(path) } }
+          .onSubmit { if let path = store.selected { open(path, preview: false) } }
           .onKeyPress(.escape) {
             guard !store.filter.isEmpty else { return .ignored }
             store.filter = ""
@@ -72,6 +76,10 @@ private struct TreeContent: View {
     }
     .task(id: Request(checkout: checkout, activity: activity, connection: server.connection.map(ObjectIdentifier.init))) {
       await store.refresh(server.connection)
+    }
+    .task(id: opened) {
+      // A file picked in the tree is already where it was; one opened from elsewhere is unfolded to.
+      if let opened, store.selected != opened { await store.reveal(opened, server.connection) }
     }
     .task(id: server.connection.map(ObjectIdentifier.init)) {
       try? await server.connection?.stream(GitStatus.method, GitStatus.request(folder: store.key.root)) { events in
@@ -132,16 +140,18 @@ private struct TreeContent: View {
           FileActionMenu(actions: FileMenu.actions(path, root: store.key.root, isDirectory: row.isDirectory, model: model))
         }
       } primaryAction: { paths in
-        if let path = paths.first, let row = rows.first(where: { $0.path == path }) { activate(row) }
+        if let path = paths.first, let row = rows.first(where: { $0.path == path }) { activate(row, preview: false) }
       }
       .onKeyPress(.rightArrow) { fold(rows, open: true) }
       .onKeyPress(.leftArrow) { fold(rows, open: false) }
       .onKeyPress(.return) {
         guard let row = rows.first(where: { $0.path == store.selected }) else { return .ignored }
-        activate(row)
+        activate(row, preview: false)
         return .handled
       }
       .onChange(of: store.selected) { if let selected = store.selected { proxy.scrollTo(selected) } }
+      // Opening a file draws the tree anew, so it goes back to where it was scrolled.
+      .background(ScrollKeeper(store: store))
     }
   }
 
@@ -162,16 +172,14 @@ private struct TreeContent: View {
     .padding(.leading, CGFloat(row.depth) * 14)
     .opacity(row.isIgnored ? 0.5 : 1)
     .contentShape(.rect)
-    // One click opens, as in T3.
-    .simultaneousGesture(TapGesture().onEnded {
-      store.selected = row.path
-      activate(row)
-    })
+    // One click glances and a second keeps, as in T3.
+    .simultaneousGesture(TapGesture().onEnded { click(row) })
     .help(row.path)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("\(row.name), \(row.isDirectory ? row.isOpen ? "open folder" : "folder" : "file")\(row.isIgnored ? ", ignored" : "")")
     .accessibilityAddTraits(.isButton)
     .accessibilityAction { activate(row) }
+    .accessibilityAction(named: "Keep Open") { activate(row, preview: false) }
     .draggable(FileMenu.absolute(row.path, in: store.key.root))
   }
 
@@ -179,19 +187,30 @@ private struct TreeContent: View {
     let type = (path as NSString).pathExtension.lowercased()
     if FileDocument.imageExtensions.contains(type) { return "photo" }
     if type == "pdf" { return "doc.richtext" }
+    if FileDocument.filmExtensions.contains(type) { return "film" }
+    if FileDocument.soundExtensions.contains(type) { return "waveform" }
+    if Delimited.separator(path) != nil { return "tablecells" }
     if ["md", "markdown", "mdx", "txt"].contains(type) { return "doc.text" }
     return Syntax.Language.of(path: path) == nil ? "doc" : "curlybraces"
   }
 
-  private func activate(_ row: TreeStore.Row) {
+  /// Opening a file draws the tree anew, so the second click of two is told apart by its time.
+  func click(_ row: TreeStore.Row, at now: Date = .now) {
+    let isSecond = store.lastClick.map { $0.path == row.path && now.timeIntervalSince($0.time) <= NSEvent.doubleClickInterval } ?? false
+    store.lastClick = isSecond ? nil : (row.path, now)
+    store.selected = row.path
+    activate(row, preview: !isSecond)
+  }
+
+  private func activate(_ row: TreeStore.Row, preview: Bool = true) {
     if !row.isDirectory {
-      open(row.path)
+      open(row.path, preview: preview)
     } else if store.found == nil {
       store.toggle(row, server.connection)
     }
   }
 
-  private func open(_ path: String) { model.showFile(path) }
+  private func open(_ path: String, preview: Bool) { model.showFile(path, preview: preview) }
 
   private func fold(_ rows: [TreeStore.Row], open: Bool) -> KeyPress.Result {
     guard store.found == nil, let row = rows.first(where: { $0.path == store.selected }) else { return .ignored }
@@ -213,4 +232,52 @@ private struct TreeContent: View {
     store.selected = files[min(max(now + step, 0), files.count - 1)].path
     return .handled
   }
+}
+
+/// Saves how far the tree is scrolled and puts it back when the tree is drawn again.
+private struct ScrollKeeper: NSViewRepresentable {
+  let store: TreeStore
+
+  final class Marker: NSView {
+    var store: TreeStore?
+    private var token: NSObjectProtocol?
+
+    override func viewDidMoveToWindow() {
+      if let token { NotificationCenter.default.removeObserver(token) }
+      token = nil
+      guard window != nil else { return }
+      // A moment later, when the list has its rows.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.attach() }
+    }
+
+    /// The list's scroll view, which is the nearest one around the mark.
+    private var scroll: NSScrollView? {
+      var view = superview
+      while let now = view {
+        if let found = now.first(NSTableView.self)?.enclosingScrollView { return found }
+        view = now.superview
+      }
+      return nil
+    }
+
+    private func attach() {
+      guard let scroll, let store else { return }
+      if let y = store.scrollY {
+        scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: y))
+        scroll.reflectScrolledClipView(scroll.contentView)
+      }
+      scroll.contentView.postsBoundsChangedNotifications = true
+      token = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main) { [weak scroll, weak store] _ in
+        MainActor.assumeIsolated { if let scroll, scroll.window != nil { store?.scrollY = scroll.contentView.bounds.minY } }
+      }
+    }
+  }
+
+  func makeNSView(context: Context) -> Marker {
+    let view = Marker()
+    view.store = store
+    return view
+  }
+
+  func updateNSView(_ view: Marker, context: Context) {}
 }

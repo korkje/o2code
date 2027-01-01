@@ -13,6 +13,8 @@ struct DiffActions {
   var comment: (DiffFile, [DiffCell], NSView, NSRect) -> Void
   var editComment: (String, NSView, NSRect) -> Void
   var removeComment: (String) -> Void
+  var picture: (String) async -> NSImage?
+  var copyPath: (String) -> Void
   var find: (NSTextFinder.Action) -> Void
 }
 
@@ -30,6 +32,8 @@ struct DiffTable: NSViewRepresentable {
   let wrap: Bool
   let comments: [LineAnchor: [String]]
   let commentText: [String: String]
+  /// Files left out, such as tests.
+  var hidden: Set<String> = []
   let query: String
   let match: DiffMatch?
   let actions: DiffActions
@@ -64,6 +68,7 @@ final class DiffCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     var wrap: Bool
     var comments: [LineAnchor: [String]]
     var commentText: [String: String]
+    var hidden: Set<String>
   }
 
   func make() -> NSScrollView {
@@ -101,7 +106,7 @@ final class DiffCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     view = next
     let key = Built(
       store: ObjectIdentifier(next.store), revision: next.store.revision, split: next.split, wrap: next.wrap, comments: next.comments,
-      commentText: next.commentText)
+      commentText: next.commentText, hidden: next.hidden)
     if key != built {
       let restoring = built?.store != key.store
       built = key
@@ -124,8 +129,8 @@ final class DiffCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     let anchor = restoring ? store.anchor : (topRow() ?? store.anchor)
     var next: [DiffRow] = []
     var most = 0
-    let options = DiffRow.Options(split: view.split, canExpand: store.canExpand)
-    for (number, file) in store.files.enumerated() {
+    let options = DiffRow.Options(split: view.split, canExpand: store.canExpand, showsPictures: store.showsPictures)
+    for (number, file) in store.files.enumerated() where !view.hidden.contains(file.path) {
       next.append(DiffRow(kind: .file, file: number))
       guard !store.folded.contains(file.path) else { continue }
       next += DiffRow.rows(of: file, at: number, reveals: store.reveals[file.path] ?? [:], comments: view.comments, options: options)
@@ -153,6 +158,7 @@ final class DiffCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
       switch row.kind {
       case .file: "file"
       case .note: "note"
+      case .image: "picture"
       case .gap(let gap, _, _): "gap \(gap)"
       case .hunk(let header): header
       case .line: "line \(row.left?.line.old ?? -1) \(row.left?.line.new ?? -1) \(row.right?.line.new ?? -1)"
@@ -203,7 +209,11 @@ final class DiffCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     isReloading = true
     sizeColumn()
     heights = [:]
-    table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<rows.count))
+    // At once: rows sliding to their new places while the panel is resized would overlap.
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0
+      table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<rows.count))
+    }
     redraw()
     if let anchor { scroll(to: anchor) }
     isReloading = false
@@ -250,6 +260,7 @@ final class DiffCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
       return CodeStyle.lineHeight * CGFloat(max(visualLines(item.left), visualLines(item.right)))
     case .file: return 30
     case .note: return 30
+    case .image: return 220
     case .gap: return 24
     case .hunk: return 22
     case .comment(let id):
@@ -290,6 +301,10 @@ final class DiffCoordinator: NSObject, NSTableViewDataSource, NSTableViewDelegat
     case .file:
       let cell = make("file") { DiffHeaderCell() }
       cell.show(file, isFolded: view.store.folded.contains(file.path), actions: view.actions)
+      return cell
+    case .image:
+      let cell = make("picture") { DiffPictureCell() }
+      cell.show(file.path, revision: view.store.revision, load: view.actions.picture)
       return cell
     case .note(let text, let retry):
       let cell = make("note") { DiffNoteCell() }
@@ -605,6 +620,8 @@ private final class DiffHeaderCell: NSView {
   private let open = NSButton(image: NSImage(systemSymbolName: "arrow.up.forward.square", accessibilityDescription: "Open File")!, target: nil, action: nil)
   private var onFold: () -> Void = {}
   private var onOpen: () -> Void = {}
+  private let copy = NSButton(image: NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy Path")!, target: nil, action: nil)
+  private var onCopy: () -> Void = {}
   private var menuItems: () -> [NSMenuItem] = { [] }
 
   override var isFlipped: Bool { true }
@@ -617,7 +634,7 @@ private final class DiffHeaderCell: NSView {
     backdrop.blendingMode = .withinWindow
     backdrop.autoresizingMask = [.width, .height]
     addSubview(backdrop)
-    for button in [fold, open] {
+    for button in [fold, open, copy] {
       button.isBordered = false
       button.contentTintColor = .secondaryLabelColor
       button.target = self
@@ -626,6 +643,8 @@ private final class DiffHeaderCell: NSView {
     fold.action = #selector(folded)
     open.action = #selector(opened)
     open.toolTip = "Open File"
+    copy.action = #selector(copied)
+    copy.toolTip = "Copy Path"
     name.lineBreakMode = .byTruncatingHead
     name.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
     name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -657,6 +676,7 @@ private final class DiffHeaderCell: NSView {
     let path = file.path
     onFold = { actions.toggleFold(path) }
     onOpen = { actions.openFile(path, nil) }
+    onCopy = { actions.copyPath(path) }
     menuItems = { actions.fileMenu(path, nil) }
     open.isHidden = file.patch.change == .deleted
     needsLayout = true
@@ -667,8 +687,9 @@ private final class DiffHeaderCell: NSView {
     let visible = bounds.width
     fold.frame = NSRect(x: 6, y: 6, width: 18, height: 18)
     open.frame = NSRect(x: visible - 26, y: 6, width: 18, height: 18)
+    copy.frame = NSRect(x: visible - 48, y: 6, width: 18, height: 18)
     counts.sizeToFit()
-    counts.frame.origin = NSPoint(x: visible - 32 - counts.frame.width, y: (30 - counts.frame.height) / 2)
+    counts.frame.origin = NSPoint(x: visible - 54 - counts.frame.width, y: (30 - counts.frame.height) / 2)
     name.frame = NSRect(x: 28, y: 7, width: max(20, counts.frame.minX - 34), height: 17)
   }
 
@@ -697,6 +718,43 @@ private final class DiffHeaderCell: NSView {
 
   @objc private func folded() { onFold() }
   @objc private func opened() { onOpen() }
+  @objc private func copied() { onCopy() }
+}
+
+/// A changed picture, read when its row comes into view.
+private final class DiffPictureCell: NSView {
+  private let picture = NSImageView()
+  private var shown = ""
+  private var reading: Task<Void, Never>?
+
+  override var isFlipped: Bool { true }
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    picture.imageScaling = .scaleProportionallyDown
+    addSubview(picture)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  func show(_ path: String, revision: Int, load: @escaping (String) async -> NSImage?) {
+    let key = "\(path) \(revision)"
+    picture.setAccessibilityLabel(path)
+    guard key != shown else { return }
+    shown = key
+    picture.image = nil
+    reading?.cancel()
+    reading = Task { [weak self] in
+      let image = await load(path)
+      guard !Task.isCancelled else { return }
+      self?.picture.image = image ?? NSImage(systemSymbolName: "photo.badge.exclamationmark", accessibilityDescription: "Couldn’t read the picture")
+    }
+  }
+
+  override func layout() {
+    super.layout()
+    picture.frame = bounds.insetBy(dx: 12, dy: 10)
+  }
 }
 
 private final class DiffNoteCell: NSView {

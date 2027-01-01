@@ -56,6 +56,10 @@ package struct Extensions {
   package var linkHandlers: [(URL, AppModel) -> Bool] = []
   /// Tabs on the right that hold something which ends with them.
   package var panelClosing: [Panel.Kind: PanelClosing] = [:]
+  /// For a tab that the next glance replaces: what keeps it. Nil for a tab that stays.
+  package var panelPreview: [Panel.Kind: (Panel, AppModel) -> (() -> Void)?] = [:]
+  /// A tab that holds several pages closes one of them first. True when it did.
+  package var closesWithin: [Panel.Kind: (AppModel) -> Bool] = [:]
   /// Steps for dev/studio.sh.
   package var studioSteps: [String: (String, NSWindow, AppModel) async -> Void] = [:]
 

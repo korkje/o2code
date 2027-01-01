@@ -6,6 +6,11 @@ import T3Kit
 extension GitFeature {
   /// `git:<what>` steps for dev/studio.sh, such as `git:commit` or `git:state:label`.
   static func addStudioSteps(to app: inout Extensions) {
+    // Puts a row on the details card or takes it off, as its menu does.
+    app.studioSteps["card-item"] = { value, _, model in
+      let parts = value.split(separator: "=").map(String.init)
+      if let item = CardItem(rawValue: parts[0]) { Choices.shared.show(item, parts.last != "off") } else { print("no card item \(value)") }
+    }
     app.studioSteps["git"] = { value, _, model in
       let parts = value.split(separator: ":", maxSplits: 1).map(String.init)
       let argument = parts.count > 1 ? parts[1] : ""

@@ -103,6 +103,13 @@ import T3Kit
     }
   }
 
+  /// Carries a port of another machine here until it is stopped.
+  func canForward(on server: Server) -> Bool { isRemote(server) && machines[server.id]?.isThisMac != true }
+
+  func stop(port there: Int, on server: Server.ID) {
+    machines[server]?.ports.removeValue(forKey: there)?.stop()
+  }
+
   func stop(_ server: Server.ID) {
     for listener in machines[server]?.ports.values ?? [:].values { listener.stop() }
     machines[server] = nil

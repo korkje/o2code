@@ -1,3 +1,4 @@
+import AppKit
 import O2Core
 import SwiftUI
 import T3Kit
@@ -7,7 +8,9 @@ struct ServerRows: View {
   @Environment(AppModel.self) private var model
   let thread: ThreadSummary
   @State private var found: [LocalServer] = []
-  @State private var limit = 4
+  @State private var limit = ServerRows.page
+  /// T3 shows four, and as many more at each press.
+  static let page = 4
   @State private var stopping: LocalServer.ID?
 
   private var server: Server? { model.server(thread.serverId) }
@@ -19,9 +22,10 @@ struct ServerRows: View {
         CardHeading("Servers")
         ForEach(found.prefix(limit)) { row($0) }
         if found.count > limit {
-          Button { limit = found.count } label: {
-            Text("Show \(found.count - limit) More").foregroundStyle(.secondary).padding(.leading, 26).frame(maxWidth: .infinity, alignment: .leading)
-          }
+          more("Show \(min(Self.page, found.count - limit)) More") { limit += Self.page }
+        }
+        if limit > Self.page, found.count > Self.page {
+          more("Show Less") { limit = Self.page }
         }
       }
     }
@@ -34,9 +38,40 @@ struct ServerRows: View {
     }
   }
 
+  private func more(_ title: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Text(title).foregroundStyle(.secondary).padding(.leading, 26).frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
+  /// A click opens beside the thread and a ⌘-click in the default browser, as in T3.
+  private func open(_ found: LocalServer) {
+    if NSApp.currentEvent?.modifierFlags.contains(.command) == true || !Actions.canAttach(model) {
+      Actions.openExternally(found.url, on: server) { model.problem = $0 }
+    } else {
+      Actions.open(found.url, on: model)
+    }
+  }
+
+  @ViewBuilder private func forward(_ found: LocalServer) -> some View {
+    if let server, Forwards.shared.canForward(on: server) {
+      let here = Forwards.shared.carried(server.id).first { $0.there == found.port }?.here
+      let title = here.map { "Forwarded to localhost:\($0) on this Mac. Click to stop." } ?? "Forward to this Mac, for any app here"
+      Button(title, systemImage: here == nil ? "cable.connector" : "cable.connector.slash") {
+        if here != nil { return Forwards.shared.stop(port: found.port, on: server.id) }
+        guard let url = WebURL(found.url) else { return }
+        Task {
+          do { _ = try await Forwards.shared.address(for: url, on: server) }
+          catch { model.problem = "localhost:\(found.port) couldn’t be forwarded. \(error.localizedDescription)" }
+        }
+      }
+      .labelStyle(.iconOnly).imageScale(.small).foregroundStyle(here == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint)).help(title)
+    }
+  }
+
   private func row(_ found: LocalServer) -> some View {
     HStack(spacing: 0) {
-      Button { if let url = URL(string: found.url) { model.open(link: url) } } label: {
+      Button { open(found) } label: {
         Label {
           VStack(alignment: .leading, spacing: 1) {
             Text("localhost:\(String(found.port))").lineLimit(1)
@@ -48,7 +83,8 @@ struct ServerRows: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .help("Open \(found.url)")
+      .help("Open \(found.url). ⌘-click opens it in the default browser.")
+      forward(found)
       if let pid = found.pid, server?.capabilities["localServerStop"]?.bool == true {
         Button("Stop", systemImage: "stop.fill") { stop(found, pid: pid) }
           .labelStyle(.iconOnly).imageScale(.small).foregroundStyle(.secondary).disabled(stopping != nil).help("Stop this server")

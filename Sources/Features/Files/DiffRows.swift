@@ -106,6 +106,8 @@ nonisolated struct DiffRow: Sendable, Equatable {
   enum Kind: Sendable, Equatable {
     case file
     case note(String, retry: Bool)
+    /// A changed picture, as it is now.
+    case image
     /// Unchanged lines that can be unfolded. The count is unknown past the last change until the file is read.
     case gap(Int, hidden: Int?, context: String)
     case hunk(String)
@@ -123,6 +125,8 @@ nonisolated struct DiffRow: Sendable, Equatable {
   struct Options: Sendable {
     var split = false
     var canExpand = false
+    /// The comparison ends at the working tree, the one version of a picture that can be read.
+    var showsPictures = false
   }
 
   /// The rows below one file's header.
@@ -141,6 +145,10 @@ nonisolated struct DiffRow: Sendable, Equatable {
     case .ready: break
     }
     if patch.isBinary {
+      if options.showsPictures, patch.change != .deleted, FileDocument.imageExtensions.contains((patch.path as NSString).pathExtension.lowercased()) {
+        rows.append(DiffRow(kind: .image, file: number))
+        return rows
+      }
       note("Binary file")
       return rows
     }

@@ -65,16 +65,23 @@ private struct CommentEditor: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       Text(title).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
-      TextField("Comment for the agent", text: $text, axis: .vertical)
-        .lineLimit(3...10)
-        .textFieldStyle(.roundedBorder)
+      // Return is a new line and Command-Return comments, as in T3.
+      TextEditor(text: $text)
+        .font(.body)
+        .scrollContentBackground(.hidden)
+        .padding(4)
+        .frame(height: 72)
+        .background(.background, in: .rect(cornerRadius: 6))
+        .overlay(alignment: .topLeading) {
+          if text.isEmpty { Text("Comment for the agent").foregroundStyle(.tertiary).padding(.horizontal, 9).padding(.vertical, 4).allowsHitTesting(false) }
+        }
         .focused($isFocused)
-        .onSubmit { if !isEmpty { save(text) } }
+        .accessibilityLabel("Comment for the agent")
       HStack {
         if let remove { Button("Remove", role: .destructive, action: remove) }
         Spacer()
         Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-        Button(remove == nil ? "Add to Message" : "Save") { save(text) }
+        Button(remove == nil ? "Comment" : "Save") { save(text) }
           .keyboardShortcut(.return, modifiers: .command)
           .buttonStyle(.borderedProminent)
           .disabled(isEmpty)

@@ -4,6 +4,10 @@ import SwiftUI
 
 package enum FilesFeature: FeatureModule {
   package static func add(to app: inout Extensions) {
+    app.panelPreview[.file] = { panel, model in
+      let place = model.destination
+      return FileTabs.shared.isPreview(panel.id, at: place) ? { FileTabs.shared.keep(panel.id, at: place) } : nil
+    }
     app.panel(.changes) { ChangesView(source: $0.value) }
     app.panel(.files) { _ in FilesView() }
     app.panel(.file) { FileViewer(value: $0.value) }
@@ -67,6 +71,10 @@ package enum FilesFeature: FeatureModule {
     // A pick in the list of changed files, and the whitespace choice in a menu.
     app.studioSteps["diff-jump"] = { path, _, _ in ChangesStore.current?.jumpTo = path }
     app.studioSteps["diff-whitespace"] = { value, _, _ in DiffOptions.shared.ignoreWhitespace = value != "shown" }
+    // The comment box on the nth row of the diff, which a pointer opens from beside the line.
+    app.studioSteps["diff-comment"] = { row, window, _ in
+      window.contentView?.first(DiffList.self)?.coordinator?.comment(at: Int(row) ?? 0)
+    }
     app.studioSteps["diff-find"] = { _, window, _ in
       window.contentView?.first(DiffList.self)?.coordinator?.find(.showFindInterface)
     }
@@ -77,6 +85,13 @@ package enum FilesFeature: FeatureModule {
       scroll.reflectScrolledClipView(scroll.contentView)
     }
     // The Add to Message of a row's menu, which a test run does not open.
+    // A click and a double click in the tree, which a test run does not make.
+    app.studioSteps["files-glance"] = { path, _, model in model.showFile(path, preview: true) }
+    app.studioSteps["files-keep"] = { path, _, model in model.showFile(path) }
+    app.studioSteps["files-tabs"] = { label, _, model in
+      let tabs = model.panels.open.map { FileTabs.shared.isPreview($0.id, at: model.destination) ? "(\($0.title))" : $0.title }
+      print("[\(label)] tabs \(tabs), selected \(model.panels.selected?.title ?? "none")")
+    }
     app.studioSteps["files-mention"] = { path, _, model in FileMenu.mention(path, in: model) }
     // Stands for coming back to the app, without bringing it to the front.
     app.studioSteps["files-focus"] = { _, _, _ in NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp) }

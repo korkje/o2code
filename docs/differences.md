@@ -73,7 +73,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ⬜ Answer footer lacks Reply and status
 - ⬜ No "Read from here" on a selection
 - ⬜ Read Aloud gives less to follow
-- ⬜ Side chat header lacks its actions
+- ✅ Side chat header lacks its actions
 - ⬜ Rows for subagents show no state
 - ⬜ Viewed pictures hide with the folded work
 - ⬜ Parent of a subagent or context thread is not named at the top
@@ -130,41 +130,41 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ Diff files start unfolded
 - ✅ Every thread starts with a Changes tab, and there is no launcher
 - ✅ Panel open or closed is one switch for the whole window
-- ⬜ Clicking a file in the tree piles up tabs
-- ⬜ No file tree beside an open file
-- ⬜ Markdown opens rendered, T3 opens source
-- ⬜ Maximize panel is missing
+- ✅ Clicking a file in the tree piles up tabs
+- ✅ No file tree beside an open file
+- ➖ Markdown opens rendered, T3 opens source: as Quick Look shows it, and the choice is remembered
+- ✅ Maximize panel is missing
 - ✅ Panel is much narrower
-- ⬜ Tabs have no menu, middle click or drag
+- ✅ Tabs have no menu, middle click or drag
 - ✅ Add-tab menu differs
-- ⬜ Browser pages are tabs inside one tab
+- ➖ Browser pages are tabs inside one tab: as in a browser window; ⌘W closes one page
 - ✅ Clicking a file name in a diff folds it instead of opening it
-- ⬜ Servers in the details card open in the default browser
-- ⬜ Clean-branch Git button and its caption
-- ⬜ Closing a terminal tab ignores "Ask before closing a terminal"
-- ⬜ HTML, CSV, SVG, video and audio are not shown
-- ⬜ Files over 1 MB stop at the beginning
-- ⬜ No "Hide test files" in the diff
-- ⬜ Diff controls are all behind "..."
-- ⬜ Diff file tree is a popover
-- ⬜ The diff source picked is not remembered
-- ⬜ Changed images are "Binary file"
-- ⬜ Return saves a comment
-- ⬜ File context menus miss items
-- ⬜ File header lacks Copy contents and Open in
-- ⬜ Browser toolbar lacks screenshot, recording, floating preview and open-in-browser buttons
-- ⬜ Browser start page order is reversed
-- ⬜ Subagents tab is only a list
+- ✅ Servers in the details card open in the default browser
+- ✅ Clean-branch Git button and its caption
+- ✅ Closing a terminal tab ignores "Ask before closing a terminal"
+- ✅ HTML, CSV, SVG, video and audio are not shown
+- ✅ Files over 1 MB stop at the beginning
+- ✅ No "Hide test files" in the diff
+- ✅ Diff controls are all behind "..."
+- ✅ Diff file tree is a popover
+- ✅ The diff source picked is not remembered
+- ✅ Changed images are "Binary file"
+- ✅ Return saves a comment
+- ✅ File context menus miss items
+- ✅ File header lacks Copy contents and Open in
+- ⬜ Browser has no recording or floating preview
+- ✅ Browser start page order is reversed
+- ✅ Subagents tab is only a list
 - ⬜ Automation rows hide their controls
 - ➖ Several terminals are listed differently: tabs on top, as in Terminal
 - ➖ Commit dialog behaves differently: checkboxes straight away
 - ➖ Changed words are highlighted: easier to read
-- ⬜ No copy-path button on diff file headers
+- ✅ No copy-path button on diff file headers
 - ➖ Tab and source are called Changes; T3's tab is "Diff": T3 uses both words
-- ⬜ Servers: "Show N More" shows all, no "Show less"
+- ✅ Servers: "Show N More" shows all, no "Show less"
 - ⬜ Browser menu has no profiles and no separate preview window
 - ⬜ No "proactive panels" setting
-- ⬜ Terminal drawer default height 260, T3 280
+- ✅ Terminal drawer default height 260, T3 280
 - ➖ Terminal context menu has more: only adds to it
 - ➖ Git menu has "Refresh Status": only adds to it
 - ➖ "Sync Branch" vs "Sync ref": clearer words
@@ -227,7 +227,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ Threads of filtered-out projects still notify
 - ✅ Side chats and background wakes notify too much
 - ✅ Search finds projects and settings differently
-- ⬜ ⌘T and ⌘⌥E do nothing (F6 is the Mac’s own keyboard navigation)
+- ✅ ⌘T and ⌘⌥E do nothing (F6 is the Mac’s own keyboard navigation)
 - ✅ Cannot add a keyboard shortcut or open the file
 - ✅ Machines cannot be renamed
 - ✅ First run has no project step (importing old threads is left to T3 Code)

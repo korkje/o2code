@@ -37,7 +37,14 @@ enum BuiltIn: FeatureModule {
     AppCommand("chat.newLocal", title: { model in model.project(model.selectedThread?.projectRef).map { "New Thread in \($0.title)" } ?? "New Thread in This Project" }, symbol: "square.and.pencil", menu: .file, shortcut: .init("n", [.command, .shift]), isAvailable: { !$0.servers.isEmpty }) { $0.newThread() },
     AppCommand("project.add", "Add Project…", symbol: "folder.badge.plus", menu: .file, isAvailable: { $0.localServer != nil }) { $0.isAddingProject = true },
     AppCommand("settings.open", "Settings…", symbol: "gearshape", menu: .app, shortcut: .init(","), isAvailable: { !$0.servers.isEmpty }) { $0.destination = .settings },
-    AppCommand("rightPanel.close", "Close Tab", symbol: "xmark", menu: .file, group: 1, shortcut: .init("w"), isAvailable: { $0.showsInspector && $0.panels.selected != nil }) { model in if let panel = model.panels.selected { model.askToClose(panel) } },
+    AppCommand("rightPanel.close", "Close Tab", symbol: "xmark", menu: .file, group: 1, shortcut: .init("w"), isAvailable: { $0.showsInspector && $0.panels.selected != nil }) { model in
+      if let panel = model.panels.selected, Extensions.app.closesWithin[panel.kind]?(model) != true { model.askToClose(panel) }
+    },
+    AppCommand("rightPanel.new", "New Tab", symbol: "plus.rectangle.on.rectangle", menu: .file, group: 1, shortcut: .init("t"), isAvailable: { $0.destination != nil }) { model in
+      // What there is to open, in the panel itself.
+      model.panels.selectedId = nil
+      model.showsInspector = true
+    },
     AppCommand("view.reopenClosed", "Reopen Closed Tab", symbol: "arrow.uturn.backward", menu: .file, group: 1, shortcut: .init("t", [.command, .shift]), isAvailable: \.canReopenPanel) { $0.reopenPanel() },
   ]
 
@@ -50,6 +57,7 @@ enum BuiltIn: FeatureModule {
     AppCommand("threadPanel.toggle", title: { $0.detailsAreOpen ? "Hide Details" : "Show Details" }, symbol: "list.bullet.rectangle", menu: .view, shortcut: .init("b", [.command, .shift])) { $0.detailsAreOpen.toggle() },
     AppCommand("terminal.toggle", title: { $0.showsTerminal ? "Hide Terminal" : "Show Terminal" }, symbol: "terminal", menu: .view, shortcut: .init("j")) { $0.showsTerminal.toggle() },
     AppCommand("rightPanel.toggle", title: { $0.showsInspector ? "Hide Inspector" : "Show Inspector" }, symbol: "sidebar.right", menu: .view, shortcut: .init("b", [.command, .option])) { $0.showsInspector.toggle() },
+    AppCommand("rightPanel.toggleMaximized", title: { $0.panels.isMaximized ? "Restore Inspector Size" : "Maximize Inspector" }, symbol: "arrow.up.left.and.arrow.down.right", menu: .view, shortcut: .init("e", [.command, .option]), isAvailable: \.showsInspector) { $0.panels.isMaximized.toggle() },
     AppCommand("view.biggerText", "Make Text Bigger", symbol: "textformat.size.larger", menu: .view, group: 2, shortcut: .init("+", [.command, .option]), isAvailable: { _ in Choices.shared.textSize < Choices.textSizes.upperBound }) { _ in Choices.shared.textSize += 1 },
     AppCommand("view.smallerText", "Make Text Smaller", symbol: "textformat.size.smaller", menu: .view, group: 2, shortcut: .init("-", [.command, .option]), isAvailable: { _ in Choices.shared.textSize > Choices.textSizes.lowerBound }) { _ in Choices.shared.textSize -= 1 },
     AppCommand("diff.toggle", "Changes", symbol: "plus.forwardslash.minus", menu: .view, group: 1, shortcut: .init("d"), isAvailable: hasThread) { model in

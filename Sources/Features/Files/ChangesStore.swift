@@ -9,6 +9,9 @@ import T3Kit
   var split = read("diffSplit", false) { didSet { save(split, "diffSplit") } }
   var wrap = read("diffWrap", true) { didSet { save(wrap, "diffWrap") } }
   var ignoreWhitespace = read("diffIgnoreWhitespace", true) { didSet { save(ignoreWhitespace, "diffIgnoreWhitespace") } }
+  var hideTests = read("diffHideTestFiles", false) { didSet { save(hideTests, "diffHideTestFiles") } }
+  /// The list of changed files beside the diff, where there is room for it.
+  var showsList = read("diffFileTree", false) { didSet { save(showsList, "diffFileTree") } }
 
   /// Files start folded, as in T3.
   var startsFolded = read("diffFilesCollapsed", true) { didSet { save(startsFolded, "diffFilesCollapsed") } }
@@ -36,6 +39,27 @@ import T3Kit
 
   private func save(_ value: Bool, _ key: String) {
     if !AppModel.isStudio { UserDefaults.standard.set(value, forKey: key) }
+  }
+}
+
+/// T3 makes Changes, Uncommitted or Latest turn, once picked, what the next thread starts on.
+nonisolated enum DiffDefault {
+  static let key = "diffSource"
+
+  /// A tab without a source of its own shows the one picked last.
+  static func source(_ value: String, remembered: String, hasThread: Bool) -> ChangeSource {
+    guard value.isEmpty else { return ChangeSource(value) }
+    let picked = ChangeSource(remembered)
+    return picked == .latestTurn && !hasThread ? .branch(base: nil) : picked
+  }
+
+  /// What picking a source remembers; nil leaves the choice as it was.
+  static func value(picking source: ChangeSource) -> String? {
+    switch source {
+    case .branch(nil): ""
+    case .uncommitted, .latestTurn: source.value
+    default: nil
+    }
   }
 }
 
@@ -89,7 +113,9 @@ import T3Kit
   /// Where the view was scrolled to.
   var anchor: (row: DiffRow, offset: Double)?
   /// A file to bring into view once it is listed.
-  var jumpTo: String? { didSet { if let jumpTo { unfold(jumpTo) } } }
+  var jumpTo: String? { didSet { if let jumpTo { (revealed, _) = (jumpTo, unfold(jumpTo)) } } }
+  /// The file last jumped to, which stays listed whatever is hidden.
+  private(set) var revealed: String?
 
   private var loading: Task<Void, Never>?
   private var workers = 0
@@ -106,6 +132,8 @@ import T3Kit
   }
 
   var folder: String { repository?.path ?? scope.folder }
+  /// Only uncommitted and branch changes end at the working tree.
+  var showsPictures: Bool { !scope.source.isTurn && commit == nil }
   var additions: Int { files.reduce(0) { $0 + $1.additions } }
   var deletions: Int { files.reduce(0) { $0 + $1.deletions } }
 

@@ -908,6 +908,10 @@ import T3Kit
     if sent, drafts[key]?.text == text { forgetDraft(key) }
   }
 
+  /// A subagent at work, which the person can stop on its own.
+  package func canStop(_ child: ThreadSummary) -> Bool { child.isChild && !child.isInner && child.status == .working }
+  package func stop(_ child: ThreadSummary) { run(.stop(threadId: child.id), on: server(child.serverId)) }
+
   package func stop() { if let id = openThread?.id.id { run(.stop(threadId: id)) } }
 
   /// The server that can use folders picked on this Mac.
@@ -948,25 +952,6 @@ import T3Kit
     guard let id = await deliver(request, to: server(project.server))?["threadId"]?.string else { return false }
     destination = .thread(Ref(server: project.server, id: id))
     return true
-  }
-}
-
-/// Something attached to a message, as T3's composer context records (packages/contracts/src/composerContext.ts).
-package struct DraftContext: Identifiable, Hashable {
-  /// Letters, digits, - and _.
-  package var id: String
-  /// T3's kind: image, file, terminal, review-comment, mention, thread, response and so on.
-  package var kind: String
-  /// What the chip in the message box says.
-  package var label: String
-  /// The other fields of T3's record for this kind.
-  package var fields: [String: JSON]
-
-  package init(id: String = UUID().uuidString.lowercased(), kind: String, label: String, fields: [String: JSON] = [:]) {
-    self.id = id
-    self.kind = kind
-    self.label = label
-    self.fields = fields
   }
 }
 

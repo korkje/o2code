@@ -1,9 +1,15 @@
 import O2Core
 import SwiftUI
+import T3Kit
 
 /// The panel on the right. Each tab belongs to a feature.
 struct InspectorView: View {
+  /// Over a narrow window there is nothing to gain.
+  var canMaximize = true
   @Environment(AppModel.self) private var model
+  @State private var hovered: Panel.ID?
+  @State private var widths: [Panel.ID: Double] = [:]
+  @State private var moving: Move?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -22,6 +28,13 @@ struct InspectorView: View {
           }
         }
         .labelStyle(.iconOnly).menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize()
+        if canMaximize {
+          let isLarge = model.panels.isMaximized
+          Button(isLarge ? "Restore Size" : "Maximize", systemImage: isLarge ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+            withAnimation(.snappy(duration: 0.25)) { model.panels.isMaximized.toggle() }
+          }
+          .labelStyle(.iconOnly).buttonStyle(.borderless).help(isLarge ? "Restore the panel’s size" : "Maximize the panel")
+        }
       }
       .padding(.horizontal, 10).padding(.vertical, 8)
       Divider()
@@ -95,18 +108,103 @@ struct InspectorView: View {
 
   private func tab(_ panel: Panel) -> some View {
     let isSelected = panel.id == model.panels.selectedId
+    let keep = Extensions.app.panelPreview[panel.kind]?(panel, model)
     return HStack(spacing: 5) {
       Button { model.panels.selectedId = panel.id } label: {
-        Label(panel.title, systemImage: panel.kind.symbol).lineLimit(1).frame(maxWidth: 160)
+        Label { Text(panel.title).italic(keep != nil) } icon: { icon(panel) }.lineLimit(1).frame(maxWidth: 160)
       }
-      .accessibilityAddTraits(isSelected ? .isSelected : [])
+      .accessibilityAddTraits(isSelected ? .isSelected : []).accessibilityValue(keep == nil ? "" : "Preview")
       Button("Close Tab", systemImage: "xmark") { model.askToClose(panel) }
-        .labelStyle(.iconOnly).imageScale(.small).foregroundStyle(.secondary).opacity(isSelected ? 1 : 0)
+        .labelStyle(.iconOnly).imageScale(.small).foregroundStyle(.secondary).opacity(isSelected || hovered == panel.id ? 1 : 0)
     }
     .buttonStyle(.plain).fixedSize()
     .padding(.horizontal, 10).padding(.vertical, 5)
-    .background(.primary.opacity(isSelected ? 0.1 : 0), in: .capsule)
+    .background(.primary.opacity(isSelected ? 0.1 : hovered == panel.id ? 0.05 : 0), in: .capsule)
+    .contentShape(.capsule)
+    .onHover { if $0 { hovered = panel.id } else if hovered == panel.id { hovered = nil } }
+    .onGeometryChange(for: Double.self) { $0.size.width } action: { widths[panel.id] = $0 }
+    .offset(x: moving?.id == panel.id ? moving?.offset ?? 0 : 0).zIndex(moving?.id == panel.id ? 1 : 0)
+    .simultaneousGesture(TapGesture(count: 2).onEnded { keep?() })
+    .simultaneousGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global).onChanged { drag(panel.id, by: $0.translation.width) }.onEnded { _ in
+      withAnimation(.snappy(duration: 0.2)) { moving = nil }
+    })
+    .overlay { MiddleClick { model.askToClose(panel) } }
+    .contextMenu { menu(panel, keep) }
   }
+
+  /// A tab of agents says when one is at work or waits for an answer.
+  @ViewBuilder private func icon(_ panel: Panel) -> some View {
+    let agents: [ThreadSummary] =
+      switch panel.kind {
+      case .subagents: model.selectedThread.map { model.children(of: $0.ref, areSideChats: false) } ?? []
+      case .thread: model.server.flatMap { $0.shell.threads[panel.value] }.map { [$0] } ?? []
+      default: []
+      }
+    if agents.contains(where: { [.approval, .question].contains($0.status) }) {
+      Image(systemName: panel.kind.symbol).foregroundStyle(.orange).accessibilityLabel("Needs you")
+    } else if agents.contains(where: { [.working, .waiting].contains($0.status) }) {
+      ProgressView().controlSize(.mini).accessibilityLabel("Working")
+    } else {
+      Image(systemName: panel.kind.symbol)
+    }
+  }
+
+  @ViewBuilder private func menu(_ panel: Panel, _ keep: (() -> Void)?) -> some View {
+    let open = model.panels.open
+    let place = open.firstIndex(of: panel) ?? 0
+    if let keep {
+      Button("Keep Open", systemImage: "pin", action: keep)
+      Divider()
+    }
+    Button("Close Tab", systemImage: "xmark") { model.askToClose(panel) }
+    Button("Close Other Tabs") { close(open.filter { $0.id != panel.id }) }.disabled(open.count < 2)
+    Button("Close Tabs to the Right") { close(Array(open[(place + 1)...])) }.disabled(place >= open.count - 1)
+    Button("Close All Tabs") { close(open) }
+  }
+
+  /// Those that end something when they close are asked about, and stay until then.
+  private func close(_ panels: [Panel]) { for panel in panels { model.askToClose(panel) } }
+
+  /// The tab stays under the pointer, and the others make room.
+  private func drag(_ id: Panel.ID, by distance: Double) {
+    var move = moving?.id == id ? moving! : Move(id: id)
+    move.offset = distance - move.passed
+    let open = model.panels.open
+    if let place = open.firstIndex(where: { $0.id == id }) {
+      let side = move.offset > 0 ? 1 : -1
+      if let next = open[safe: place + side], let width = widths[next.id], abs(move.offset) > width / 2 + 4 {
+        move.passed += Double(side) * (width + 4)
+        move.offset = distance - move.passed
+        withAnimation(.snappy(duration: 0.2)) { model.panels.open.swapAt(place, place + side) }
+      }
+    }
+    moving = move
+  }
+
+  private struct Move {
+    let id: Panel.ID
+    var offset = 0.0
+    /// The room that the tabs it went past gave up.
+    var passed = 0.0
+  }
+}
+
+/// Takes clicks of the middle button, and leaves all others to what is below.
+private struct MiddleClick: NSViewRepresentable {
+  let act: () -> Void
+
+  final class Catcher: NSView {
+    var act: () -> Void = {}
+    override func hitTest(_ point: NSPoint) -> NSView? {
+      guard let event = NSApp.currentEvent, event.type == .otherMouseDown || event.type == .otherMouseUp, event.buttonNumber == 2 else { return nil }
+      return super.hitTest(point)
+    }
+    override func otherMouseDown(with event: NSEvent) {}
+    override func otherMouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { act() } }
+  }
+
+  func makeNSView(context: Context) -> Catcher { Catcher() }
+  func updateNSView(_ view: Catcher, context: Context) { view.act = act }
 }
 
 private struct LauncherStyle: ButtonStyle {

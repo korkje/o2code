@@ -56,7 +56,7 @@ struct ActionControl: View {
           .foregroundStyle(step.reason == nil ? .primary : .secondary)
       }
       .disabled(step.reason != nil)
-      .help(step.reason ?? "")
+      .accessibilityHint(step.reason ?? "")
       Menu {
         menu(repo, busy: busy)
       } label: {
@@ -66,10 +66,8 @@ struct ActionControl: View {
       .accessibilityLabel("Git actions")
       .help("Git actions")
     }
-    if !busy, let reason = step.reason {
-      Text(reason).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        .padding(.leading, 34).padding(.trailing, 8).padding(.bottom, 2)
-    }
+    // Why the button is off shows on hover, as in T3. A disabled button shows no help of its own.
+    .help(busy ? "" : step.reason ?? "")
   }
 
   @ViewBuilder private func menu(_ repo: Repo, busy: Bool) -> some View {

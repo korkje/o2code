@@ -14,36 +14,8 @@ enum Message {
     paste.utf8.count >= 32 * 1024 || paste.utf16.count > remaining
   }
 
-  static func label(_ text: String, fallback: String) -> String {
-    let flat = text.split { $0.isWhitespace || "[]\\".contains($0) }.joined(separator: " ")
-    var result = ""
-    for char in flat {
-      if result.utf16.count + char.utf16.count > 200 { break }
-      result.append(char)
-    }
-    result = result.trimmingCharacters(in: .whitespaces)
-    return result.isEmpty ? fallback : result
-  }
-
-  private static func fnv1a64(_ value: String) -> String {
-    let units = Array(value.utf16)
-    var forward: UInt32 = 0x811c9dc5
-    var reverse: UInt32 = 0x9dc5811c
-    for index in units.indices {
-      forward = (forward ^ UInt32(units[index])) &* 0x01000193
-      reverse = (reverse ^ UInt32(units[units.count - 1 - index])) &* 0x01000193
-    }
-    return String(format: "%08x%08x", forward, reverse)
-  }
-
-  /// An id of the sort T3's records take, the same for the same thing.
-  static func contextId(_ producer: String) -> String {
-    func allowed(_ c: Character) -> Bool { c.isASCII && (c.isLetter || c.isNumber || c == "_" || c == "-") }
-    if !producer.isEmpty, producer.count <= 128, producer.allSatisfy(allowed) { return producer }
-    let slug = producer.split(whereSeparator: { !allowed($0) }).joined(separator: "-")
-      .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-    return (slug.isEmpty ? "ctx" : String(slug.prefix(48))) + "-" + fnv1a64(producer)
-  }
+  static func label(_ text: String, fallback: String) -> String { DraftContext.label(text, fallback: fallback) }
+  static func contextId(_ producer: String) -> String { DraftContext.contextId(producer) }
 
   /// A file or folder mention, as `serializeComposerFileLink` writes it.
   static func fileLink(_ path: String) -> String {
@@ -155,12 +127,5 @@ extension DraftContext {
       let kind = fields.removeValue(forKey: "kind")?.string, let label = fields.removeValue(forKey: "label")?.string else { return nil }
     fields["version"] = nil
     self.init(id: id, kind: kind, label: label, fields: fields)
-  }
-
-  /// Another thread on the same server, for the agent to read.
-  static func thread(_ id: String, title: String, environment: String) -> Self {
-    let title = Message.label(title, fallback: "thread")
-    return Self(id: Message.contextId("thread_" + id), kind: "thread", label: title,
-      fields: ["threadId": JSON(id), "title": JSON(title), "environmentId": JSON(environment)])
   }
 }

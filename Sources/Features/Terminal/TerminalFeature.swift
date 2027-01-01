@@ -18,8 +18,9 @@ package enum TerminalFeature: FeatureModule {
     app.terminal = { AnyView(Drawer()) }
     app.panel(.terminal) { TerminalArea(panel: $0).id($0.id) }
     app.panelClosing[.terminal] = PanelClosing { panel, place, model in
+      // T3's "Ask before closing a terminal" covers tabs too.
       let count = held(panel, place, model)?.ids.count ?? 0
-      if count == 0 { return nil }
+      if count == 0 || !Choices.shared.asksBeforeClosingTerminal { return nil }
       return count == 1
         ? ("Close “\(panel.title)”?", "This stops the running process and permanently clears its history.")
         : ("Close \(count) Terminals?", "This stops their running processes and permanently clears their histories.")
@@ -154,7 +155,7 @@ private struct DrawerMemory: View {
 }
 
 private struct Drawer: View {
-  @AppStorage("terminal.height") private var height = 260.0
+  @AppStorage("terminal.height") private var height = 280.0
   @State private var initial: CGFloat?
   @State private var limit = 580.0
 
@@ -319,12 +320,11 @@ private struct Terminals: View {
         if panel == nil { tabs.add() } else { model.show(Panel(.terminal, UUID().uuidString)) }
       }.help("New Terminal (⌘N)")
         .disabled(!tabs.loaded || connection == nil)
+      Button("Split Side by Side", systemImage: "rectangle.split.2x1") { tabs.add(stacked: false) }
+        .help("Split Side by Side (⌘D)").disabled(!tabs.canSplit || connection == nil)
+      Button("Split Stacked", systemImage: "rectangle.split.1x2") { tabs.add(stacked: true) }
+        .help("Split Stacked (⇧⌘D)").disabled(!tabs.canSplit || connection == nil)
       Menu("Terminal Options", systemImage: "ellipsis") {
-        Button("Split Side by Side", systemImage: "rectangle.split.2x1") { tabs.add(stacked: false) }
-          .disabled(!tabs.canSplit)
-        Button("Split Stacked", systemImage: "rectangle.split.1x2") { tabs.add(stacked: true) }
-          .disabled(!tabs.canSplit)
-        Divider()
         Button("Find…", systemImage: "magnifyingglass") { tabs.current?.screen?.findText() }
         Button("Add Selection to Message", systemImage: "text.badge.plus") { tabs.current?.screen?.attachSelection() }
         Button("Clear Terminal", systemImage: "clear") { tabs.current?.screen?.clear() }

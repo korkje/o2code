@@ -165,7 +165,7 @@ struct RelativeRow<Icon: View>: View {
       HStack(spacing: 8) {
         Label { Text(thread.title).lineLimit(1) } icon: { icon }
         Spacer(minLength: 4)
-        state.font(.callout).fixedSize()
+        RelativeState(thread: thread).font(.callout).fixedSize()
       }
       .contentShape(.rect)
     }
@@ -173,10 +173,19 @@ struct RelativeRow<Icon: View>: View {
     .contextMenu {
       Button("Open in Main Area") { model.destination = .thread(thread.ref) }
       Button("Open in Inspector") { model.show(.thread(thread.id, title: thread.title)) }
+      if model.canStop(thread) {
+        Divider()
+        Button("Stop", systemImage: "stop.fill") { model.stop(thread) }
+      }
     }
   }
+}
 
-  @ViewBuilder private var state: some View {
+/// How another thread is doing, in a word.
+struct RelativeState: View {
+  let thread: ThreadSummary
+
+  var body: some View {
     switch thread.status {
     case .working:
       HStack(spacing: 6) {
@@ -186,7 +195,8 @@ struct RelativeRow<Icon: View>: View {
         }
         ProgressView().controlSize(.mini).accessibilityLabel("Working")
       }
-    case .approval, .question, .waiting: Text("Needs You").foregroundStyle(.orange)
+    case .waiting: Text("Waiting").foregroundStyle(.secondary)
+    case .approval, .question: Text("Needs You").foregroundStyle(.orange)
     case .failed, .limited: Text("Stopped").foregroundStyle(.red)
     default: Text(ThreadRow.age(from: thread.lastMessageAt, to: .now)).foregroundStyle(.secondary)
     }

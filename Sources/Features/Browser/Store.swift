@@ -104,6 +104,13 @@ import WebKit
     stopForwarding()
   }
 
+  /// T3 gives each page a tab, so ⌘W closes one page. False when only the panel's tab is left to close.
+  func closePageBeforePanel(_ model: AppModel) -> Bool {
+    guard tabs(at: model.destination).count > 1, let tab = current(model) else { return false }
+    close(tab)
+    return true
+  }
+
   /// The panel was closed: the addresses stay for when it opens again.
   func release(_ place: Destination) {
     for tab in tabs(at: place) { tab.release() }

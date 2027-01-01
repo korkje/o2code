@@ -37,6 +37,7 @@ enum TerminalStudio {
         return nil
       }
       switch parts[0] {
+      case "type": screen.send(txt: argument + "\r")
       case "restart": session.retry(restart: true)
       case "clearHistory": await session.call("clear")
       case "reconnect": model.server?.connection?.close()

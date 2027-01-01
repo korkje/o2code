@@ -197,6 +197,7 @@ import Testing
     case .gap(let gap, let hidden, _): "gap \(gap) \(hidden.map(String.init) ?? "?")"
     case .comment(let id): "comment \(id)"
     case .note(let text, _): text
+    case .image: "picture"
     case .hunk: "hunk"
     case .file: "file"
     }
@@ -206,6 +207,15 @@ import Testing
     -> [String]
   {
     DiffRow.rows(of: file, at: 0, reveals: reveals, comments: comments, options: .init(split: split, canExpand: canExpand)).map(text)
+  }
+
+  @Test func aChangedPictureShowsWhereItCanBeRead() {
+    var patch = PatchFile(path: "a.png")
+    patch.isBinary = true
+    func rows(_ shows: Bool) -> [String] {
+      DiffRow.rows(of: DiffFile(patch: patch), at: 0, reveals: [:], comments: [:], options: .init(showsPictures: shows)).map(text)
+    }
+    #expect(rows(true) == ["picture"] && rows(false) == ["Binary file"])
   }
 
   @Test func offersTheUnchangedLines() {

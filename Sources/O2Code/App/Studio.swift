@@ -91,6 +91,11 @@ struct Studio {
     case "details": model.detailsAreOpen.toggle()
     case "terminal": model.showsTerminal.toggle()
     case "inspector": model.showsInspector.toggle()
+    case "subagents":  // The tab of subagents, or the one named.
+      guard let parent = model.selectedThread else { break }
+      if value.isEmpty { model.show(Panel(.subagents)) } else if let child = (model.children(of: parent.ref, areSideChats: false) + model.children(of: parent.ref, areSideChats: true)).first(where: { $0.title == value }) {
+        model.show(.thread(child.id, title: child.title))
+      }
     case "draft": model.draft = value
     case "send": await model.send()
     case "smooth":  // Opens and closes a side panel and tells how evenly the window kept up.

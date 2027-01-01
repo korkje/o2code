@@ -5,6 +5,7 @@ import SwiftUI
 /// Web pages beside a thread.
 package enum BrowserFeature: FeatureModule {
   package static func add(to app: inout Extensions) {
+    app.closesWithin[.browser] = { BrowserStore.shared.closePageBeforePanel($0) }
     app.panel(.browser) { BrowserPanel(panel: $0) }
     app.commands += Actions.commands
     app.settingsEntries += [

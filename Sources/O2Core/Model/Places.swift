@@ -106,6 +106,8 @@ package struct PanelSet: Hashable {
   package var open: [Panel] = []
   package var selectedId: Panel.ID?
   package var isShown = false
+  /// It covers the thread. Not kept between launches.
+  package var isMaximized = false
   package var selected: Panel? { open.first { $0.id == selectedId } }
 
   private struct Saved: Codable {

@@ -157,6 +157,11 @@ private struct Toolbar: View {
         .toggleStyle(.button)
         .disabled(tab.url == nil || tab.failure != nil || !Actions.canAttach(model))
         .help("Point at an element or draw a region, and add a note to your message")
+      Button("Add Page Picture to Message", systemImage: "camera") { Actions.attachPicture(model) }
+        .disabled(tab.url == nil || tab.failure != nil || !Actions.canAttach(model))
+        .help("Add Page Picture to Message")
+      Button("Open in Default Browser", systemImage: "safari") { Actions.openExternally(tab) }.disabled(tab.url == nil)
+        .help("Open in Default Browser")
       menu
     }
     .labelStyle(.iconOnly)
@@ -187,10 +192,7 @@ private struct Toolbar: View {
     Menu("Page Options", systemImage: "ellipsis") {
       Button("Find on Page…", systemImage: "text.magnifyingglass") { Actions.find(model) }.disabled(tab.url == nil)
       Button("Reload Ignoring Cache", systemImage: "arrow.clockwise.circle") { tab.reload(fromOrigin: true) }.disabled(tab.url == nil)
-      Button("Add Page Picture to Message", systemImage: "camera") { Actions.attachPicture(model) }
-        .disabled(tab.url == nil || tab.failure != nil || !Actions.canAttach(model))
       Divider()
-      Button("Open in Default Browser", systemImage: "safari") { Actions.openExternally(tab) }.disabled(tab.url == nil)
       Button("Copy Address", systemImage: "doc.on.doc") { Actions.copyAddress(tab) }.disabled(tab.url == nil)
       Button("Web Inspector", systemImage: "ladybug") { Actions.inspect(tab) }.disabled(tab.url == nil)
       Divider()

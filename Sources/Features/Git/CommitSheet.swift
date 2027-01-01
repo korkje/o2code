@@ -85,9 +85,14 @@ struct CommitSheet: View {
                 } else if file.added + file.removed > 0 {
                   Counts(added: file.added, removed: file.removed)
                 }
+                if let editor {
+                  Button("Open \(file.path) in \(Editors.name(editor))", systemImage: "arrow.up.forward.app") { open(file.path, in: editor) }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Open in \(Editors.name(editor))")
+                }
               }
             }
             .toggleStyle(.checkbox)
+            .contextMenu { if let editor { Button("Open in \(Editors.name(editor))") { open(file.path, in: editor) } } }
           }
         }
       } header: {
@@ -119,6 +124,14 @@ struct CommitSheet: View {
     }
     .formStyle(.grouped)
   }
+
+  /// The editor of this Mac, for looking at a file before it is committed.
+  private var editor: String? {
+    guard let server = model.server, server.isThisMac else { return nil }
+    return server.editors.first { $0 != "file-manager" }
+  }
+
+  private func open(_ path: String, in editor: String) { model.open("\(place.folder)/\(path)", in: editor) }
 
   private func included(_ path: String) -> Binding<Bool> {
     Binding(get: { !excluded.contains(path) }, set: { if $0 { excluded.remove(path) } else { excluded.insert(path) } })

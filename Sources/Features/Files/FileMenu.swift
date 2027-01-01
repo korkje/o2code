@@ -45,15 +45,28 @@ enum FileMenu {
     return "[\(label)](\(prefix)\(encoded))"
   }
 
+  /// The file itself on the clipboard, as Finder copies it.
+  static func copyFile(_ full: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.writeObjects([URL(filePath: full) as NSURL])
+  }
+
   static func actions(_ path: String, root: String, line: Int? = nil, isDirectory: Bool = false, model: AppModel, open: Bool = true) -> [FileAction] {
     let full = absolute(path, in: root)
+    let server = model.server
     var actions: [FileAction] = []
     if open, !isDirectory {
-      actions.append(FileAction(title: "Open in New Tab", symbol: "doc.text") { model.showFile(path, line: line) })
+      actions.append(FileAction(title: "Open", symbol: "doc.text") { model.showFile(path, line: line, preview: true) })
+      actions.append(FileAction(title: "Open in New Tab", symbol: "plus.square.on.square") { model.showFile(path, line: line) })
+    }
+    if server?.isThisMac == true, !isDirectory {
+      actions.append(FileAction(title: "Copy File", symbol: "doc.on.clipboard") { copyFile(full) })
+    }
+    if !isDirectory, let server {
+      actions.append(FileAction(title: "Save a Copy…", symbol: "square.and.arrow.down") { FileSaving.saveCopy(path, root: root, server: server) })
     }
     actions.append(FileAction(title: "Copy Path", symbol: "doc.on.doc") { copy(full) })
     if full != path { actions.append(FileAction(title: "Copy Relative Path", symbol: "doc.on.doc") { copy(path) }) }
-    let server = model.server
     let editors = server?.editors.filter { $0 != "file-manager" } ?? []
     if !editors.isEmpty, server?.isThisMac == true {
       let children = editors.map { editor in
@@ -66,6 +79,7 @@ enum FileMenu {
         NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: full)])
       })
     }
+    actions.append(FileAction(title: "Copy Mention", symbol: "at") { copy(link(path)) })
     actions.append(FileAction(title: "Add to Message", symbol: "text.badge.plus") { mention(path, in: model) })
     return actions
   }
@@ -98,11 +112,11 @@ struct FileActionMenu: View {
 }
 
 extension AppModel {
-  /// Opens a file in a tab, at a line when one is given.
-  func showFile(_ path: String, line: Int? = nil) {
+  /// Opens a file in a tab, at a line when one is given. A `preview` tab is replaced by the next one.
+  func showFile(_ path: String, line: Int? = nil, preview: Bool = false) {
     let name = path.split(separator: "/").last.map(String.init) ?? path
     if let line { FileJumps.shared.ask(path, line: line) }
-    show(Panel(.file, path, title: name))
+    FileTabs.shared.open(Panel(.file, path, title: name), preview: preview, in: self)
   }
 }
 
