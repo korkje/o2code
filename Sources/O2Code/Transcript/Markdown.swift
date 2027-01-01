@@ -60,10 +60,13 @@ struct Markdown {
     private var paragraph = NSMutableParagraphStyle()
     private var font = NSFont.systemFont(ofSize: 14)
     private var isCode = false
+    private var language: String?
     private var code: (start: Int, language: Syntax.Language)?
     private var wasInList = false
     private var seenItems: Set<Int> = []
     private var blocks: [Int: NSTextBlock] = [:]
+    /// Where the cells of the table start in the text, row by row.
+    private var cells: [[Int]] = []
     private var table: (id: Int, table: NSTextTable, alignments: [NSTextAlignment], row: Int, rowId: Int, column: Int, isHeader: Bool)?
 
     init(style: Markdown) { self.style = style }
@@ -88,6 +91,11 @@ struct Markdown {
       if inline.contains(.code) {
         attributes[.font] = Markdown.code(size: font.pointSize)
         attributes[.backgroundColor] = ChipLayoutManager.chip
+        // A path in a folder opens the file. It keeps the look of code, as most of them are only mentioned.
+        if link == nil, text.wholeMatch(of: /(?:~\/|\.{1,2}\/|\/)?(?:[\w.@+\-\[\]()]+\/)+[\w.@+\-\[\]()]*\.[A-Za-z]\w{0,9}(?::\d+(?:[:\-]\d+)?)?/) != nil,
+          let url = URL(string: text.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.union(.init(charactersIn: ":"))) ?? text) {
+          attributes[.link] = url
+        }
       } else {
         var traits: NSFontDescriptor.SymbolicTraits = []
         if inline.contains(.stronglyEmphasized) { traits.insert(.bold) }
@@ -97,7 +105,10 @@ struct Markdown {
           attributes[.font] = NSFont(descriptor: descriptor, size: font.pointSize)
         }
       }
-      if isCode { attributes[.codeToCopy] = text }
+      if isCode {
+        attributes[.codeToCopy] = text
+        if let language { attributes[.codeLanguage] = language }
+      }
       if inline.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
       if let link {
         attributes[.link] = link
@@ -147,6 +158,7 @@ struct Markdown {
           paragraph.paragraphSpacing = 6
         case .codeBlock(let hint):
           isCode = true
+          language = hint.map { String($0.prefix { !$0.isWhitespace && $0 != "{" }) }.flatMap { $0.isEmpty ? nil : $0 }
           code = hint.flatMap { Syntax.Language.named(String($0.prefix { !$0.isWhitespace && $0 != "{" })) }.map { (out.length, $0) }
           font = Markdown.code(size: style.size)
           paragraph.paragraphSpacing = 0
@@ -209,6 +221,7 @@ struct Markdown {
           default: .left
           }
         }
+        cells = []
         table = (intent.identity, grid, alignments, 0, row.id, 0, row.isHeader)
       } else if table?.rowId != row.id {
         fillCells(upTo: table!.alignments.count)
@@ -233,6 +246,8 @@ struct Markdown {
 
     private mutating func styleCell(_ column: Int) {
       guard let table else { return }
+      while cells.count <= table.row { cells.append([]) }
+      cells[table.row].append(out.length)
       let cell = NSTextTableBlock(table: table.table, startingRow: table.row, rowSpan: 1, startingColumn: column, columnSpan: 1)
       cell.setWidth(9, type: .absoluteValueType, for: .padding, edge: .minY)
       cell.setWidth(9, type: .absoluteValueType, for: .padding, edge: .maxY)
@@ -248,14 +263,60 @@ struct Markdown {
       font = .systemFont(ofSize: style.size, weight: table.isHeader ? .semibold : .regular)
     }
 
+    /// The whole table for the copy button: as Markdown, and in columns for a spreadsheet.
+    private func offerCopy() {
+      guard let start = cells.first?.first else { return }
+      let text = out.string as NSString
+      let ends = cells.flatMap(\.self).dropFirst() + [out.length]
+      var places = ends.makeIterator()
+      let rows = cells.map { row in
+        row.map { start in text.substring(with: NSRange(location: start, length: max(0, (places.next() ?? start) - start))).trimmingCharacters(in: .whitespacesAndNewlines) }
+      }
+      out.addAttribute(.codeToCopy, value: CopiedTable(rows: rows), range: NSRange(location: start, length: out.length - start))
+    }
+
     private mutating func endTable() {
       guard let count = table?.alignments.count else { return }
       fillCells(upTo: count)
       table = nil
+      offerCopy()
       // Keeps the next block away from the last row; a table has no margin of its own.
       let gap = NSMutableParagraphStyle()
       gap.maximumLineHeight = 12
       out.append(NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: 8), .paragraphStyle: gap]))
     }
+  }
+}
+
+/// A table as it goes to the clipboard.
+nonisolated final class CopiedTable: NSObject {
+  let rows: [[String]]
+  init(rows: [[String]]) { self.rows = rows }
+
+  override func isEqual(_ object: Any?) -> Bool { (object as? CopiedTable)?.rows == rows }
+  override var hash: Int { rows.hashValue }
+
+  private func flat(_ cell: String) -> String { cell.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+
+  var markdown: String {
+    var lines = rows.map { "| " + $0.map { flat($0).replacing("|", with: "\\|") }.joined(separator: " | ") + " |" }
+    if let first = rows.first { lines.insert("| " + first.map { _ in "---" }.joined(separator: " | ") + " |", at: 1) }
+    return lines.joined(separator: "\n")
+  }
+
+  var columns: String { rows.map { $0.map(flat).joined(separator: "\t") }.joined(separator: "\n") }
+
+  var html: String {
+    func safe(_ text: String) -> String { text.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;").replacing("\n", with: "<br>") }
+    let lines = rows.enumerated().map { index, row in "<tr>" + row.map { index == 0 ? "<th>\(safe($0))</th>" : "<td>\(safe($0))</td>" }.joined() + "</tr>" }
+    return "<meta charset=\"utf-8\"><table>" + lines.joined() + "</table>"
+  }
+
+  /// Each app takes what suits it: a message box Markdown, a spreadsheet cells, a document a table.
+  func write(to board: NSPasteboard) {
+    board.clearContents()
+    board.setString(markdown, forType: .string)
+    board.setString(columns, forType: .tabularText)
+    board.setString(html, forType: .html)
   }
 }

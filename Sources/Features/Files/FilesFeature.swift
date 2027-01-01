@@ -13,6 +13,10 @@ package enum FilesFeature: FeatureModule {
     app.panel(.file) { FileViewer(value: $0.value) }
     app.overlay { ContentSearchSheet() }
     app.linkHandlers.append(openFileLink)
+    app.fileLinkMenu = { url, model in
+      guard let folder = model.folder, let target = FileLink.parse(url.relativeString, folder: folder), !target.path.isEmpty else { return [] }
+      return FileMenu.items(FileMenu.actions(target.path, root: folder, line: target.line, model: model))
+    }
     app.commands += commands
     addStudioSteps(&app)
   }

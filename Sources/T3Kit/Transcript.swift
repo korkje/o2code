@@ -126,7 +126,7 @@ public enum Transcript {
 
   private static func isSeen(_ entry: Entry) -> Bool {
     switch entry.content {
-    case .approval, .question, .secret, .moveRequest: false  // Shown above the composer while they wait.
+    case .approval, .question, .secret, .moveRequest, .linkRequest, .feedbackRequest: false  // Shown above the composer while they wait.
     case .checkpoint: false
     case .reasoning(let text), .assistant(let text), .notice(let text): !text.isEmpty
     case .command: entry.title != "Workspace ready"

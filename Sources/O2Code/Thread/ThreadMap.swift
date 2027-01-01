@@ -5,6 +5,7 @@ struct ThreadMapRail: View {
   let map: ThreadMap
 
   private static let spacing = 9.0
+  @State private var isNear = false
 
   var body: some View {
     GeometryReader { room in
@@ -32,6 +33,10 @@ struct ThreadMapRail: View {
         .gesture(SpatialTapGesture().onEnded { tap in
           if let index = ThreadMap.index(at: tap.location.y, of: height, count: map.stops.count) { map.go(map.stops[index].id) }
         })
+        .overlay(alignment: .topLeading) { arrow("Previous Message", "chevron.up", by: -1).offset(y: -24) }
+        .overlay(alignment: .topLeading) { arrow("Next Message", "chevron.down", by: 1).offset(y: height + 4) }
+        // The arrows are part of what the pointer has to stay over.
+        .background(alignment: .topLeading) { Color.clear.frame(width: 32, height: height + 48).contentShape(.rect).offset(y: -24).onHover { isNear = $0 } }
         if let pointed = map.pointed, let stop = map.stops[safe: pointed] {
           preview(stop)
             .alignmentGuide(.top) { $0.height / 2 - (Double(pointed) + 0.5) * height / Double(map.stops.count) }
@@ -39,11 +44,19 @@ struct ThreadMapRail: View {
         }
       }
       .frame(maxHeight: .infinity, alignment: .leading).padding(.leading, 8)
+      .animation(.easeOut(duration: 0.15), value: isNear)
       .animation(.easeOut(duration: 0.12), value: map.pointed)
     }
     .accessibilityElement().accessibilityLabel("Messages in this thread")
     .accessibilityValue(map.current.map { "\($0 + 1) of \(map.stops.count)" } ?? "\(map.stops.count)")
     .accessibilityAdjustableAction { map.step($0 == .increment ? 1 : -1) }
+  }
+
+  private func arrow(_ title: String, _ symbol: String, by step: Int) -> some View {
+    let isPossible = map.stops.indices.contains((map.current ?? -1) + step)
+    return Button(title, systemImage: symbol) { map.step(step) }
+      .labelStyle(.iconOnly).buttonStyle(.borderless).font(.caption.weight(.semibold)).frame(width: 20, height: 20)
+      .disabled(!isPossible).opacity(isNear || map.pointed != nil ? 1 : 0).help(title).accessibilityHidden(true)
   }
 
   private func preview(_ stop: ThreadMap.Stop) -> some View {

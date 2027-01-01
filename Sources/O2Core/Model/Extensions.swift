@@ -42,6 +42,12 @@ package struct Extensions {
   package var discardDraft: ((String, AppModel) -> (putBack: () -> Void, over: () -> Void))?
   /// Plays film or sound attached to a message.
   package var playAttachment: ((Entry.Attachment, AppModel) -> Void)?
+  /// What else can be done with a file that an answer links to.
+  package var fileLinkMenu: ((URL, AppModel) -> [NSMenuItem])?
+  /// Reads words of an answer aloud.
+  package var readAloud: ((_ entryId: String, _ text: String) -> Void)?
+  /// What is being read aloud: the answer, and the sentence in it.
+  package var spoken: (() -> (entryId: String, sentence: String)?)?
   /// Buttons in the message box, before the one that sends.
   package var composerButtons: [() -> AnyView] = []
   /// Gives a pasted key to what an agent asks for in the thread. False when nothing there waits for one.

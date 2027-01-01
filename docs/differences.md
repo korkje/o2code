@@ -51,45 +51,45 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ Reading position is forgotten
 - ✅ Long user messages are not collapsed
 - ⬜ Tasks are missing from the details card (in the conversation they are one line now)
-- ⬜ Code blocks have no header, language or wrap control, and Copy only on hover
+- ✅ Code blocks have no header, language or wrap control, and Copy only on hover (language shown beside Copy while pointing at it; long lines always wrap)
 - ⬜ Approvals: other wording and layout
 - ⬜ Agent questions work differently
 - ⬜ No line for background work, waiting on you, or a Stop that hangs
-- ⬜ Lists and headings in your own messages are not rendered (code is)
-- ⬜ Steered, unsent and system messages are not marked
+- ✅ Lists and headings in your own messages are not rendered (code is)
+- ✅ Steered, unsent and system messages are not marked
 - ⬜ Goal of the thread is missing
 - ⬜ Subagent approvals cannot be answered from the parent
 - ⬜ Feedback, link and created-thread items show as raw type names
 - ⬜ No sign-in button in the thread for an MCP server
 - ⬜ Worktree setup lives only in the details card
 - ⬜ A workflow agent's first message has no workflow block
-- ⬜ No dividers for a fresh session, a model switch or a moved thread
-- ⬜ Fork, handoff and interrupt lines say less
-- ⬜ Attached files are only a line of text
-- ⬜ Proposed plan has no collapse and fewer actions
-- ⬜ File and web links look and act like plain text links
-- ⬜ Tables cannot be copied
-- ⬜ Loading older history is silent
-- ⬜ Answer footer lacks Reply and status
-- ⬜ No "Read from here" on a selection
-- ⬜ Read Aloud gives less to follow
+- ✅ No dividers for a fresh session, a model switch or a moved thread
+- ✅ Fork, handoff and interrupt lines say less
+- ✅ Attached files are only a line of text
+- ✅ Proposed plan has no collapse and fewer actions
+- ✅ File and web links look and act like plain text links (menu and inline paths; no site icons, which would tell every site what is being read)
+- ✅ Tables cannot be copied
+- ✅ Loading older history is silent
+- ✅ Answer footer lacks Reply and status
+- ✅ No "Read from here" on a selection
+- ✅ Read Aloud gives less to follow
 - ✅ Side chat header lacks its actions
-- ⬜ Rows for subagents show no state
-- ⬜ Viewed pictures hide with the folded work
-- ⬜ Parent of a subagent or context thread is not named at the top
+- ✅ Rows for subagents show no state
+- ✅ Viewed pictures hide with the folded work
+- ✅ Parent of a subagent or context thread is not named at the top
 - ✅ Changed-files block that T3 does not have
-- ⬜ Command output boxes have no copy button
+- ✅ Command output boxes have no copy button
 - ➖ Math is drawn by default: nothing to gain from a switch
-- ⬜ Diagrams have no "Show code"
+- ✅ Diagrams have no "Show code" (Show Source in the menu of a diagram)
 - ⬜ Limit banner lacks "Resume now" and the admin request
-- ⬜ No empty state for a new thread
-- ⬜ No previous/next turn buttons on the map
+- ✅ No empty state for a new thread
+- ✅ No previous/next turn buttons on the map
 - ⬜ Scroll to End says nothing about what is waiting
 - ⬜ Find in thread wording
-- ⬜ Failed compaction gives no reason; running shows no timer
-- ⬜ Pictures open one at a time
-- ⬜ No "Copy prompt link"
-- ⬜ A longer subagent list cannot be folded again
+- ✅ Failed compaction gives no reason; running shows no timer (reason shown; the line above already counts the time)
+- ✅ Pictures open one at a time
+- ➖ No "Copy prompt link" (the link only opens T3's web app)
+- ✅ A longer subagent list cannot be folded again
 
 ## Message box and new thread
 

@@ -9,7 +9,7 @@ struct TranscriptAction: Equatable {
     /// Opens the changes of a turn.
     case diff
     /// Acts on the entry with this id.
-    case copy, edit, implement, implementElsewhere
+    case copy, edit, reply, implement, implementElsewhere, savePlan
     /// Acts on the run with this id.
     case fork, resume
     /// Opens a subagent's conversation.
@@ -18,8 +18,8 @@ struct TranscriptAction: Equatable {
     case custom
     /// Shows a picture in full.
     case picture
-    /// Plays the attachment with this id.
-    case play
+    /// Plays the attachment with this id, or shows it.
+    case play, attachment
   }
 
   let kind: Kind

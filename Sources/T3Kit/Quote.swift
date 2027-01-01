@@ -56,6 +56,14 @@ public struct Quote: Equatable, Sendable {
     return Self.start + ids + "?" + fields.map { "\($0)=\(Self.encoded($1))" }.joined(separator: "&")
   }
 
+  /// T3's citation, as the record of a reply holds it.
+  public var citation: JSON {
+    [
+      "version": 1, "environmentId": .string(environmentId), "threadId": .string(threadId), "messageId": .string(messageId), "text": .string(text),
+      "start": .number(Double(range.lowerBound)), "end": .number(Double(range.upperBound)), "prefix": .string(prefix), "suffix": .string(suffix),
+    ]
+  }
+
   public var markdown: String { "[Assistant quote](\(link))" }
 
   /// The start of it, in one line.

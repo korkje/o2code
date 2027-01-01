@@ -91,6 +91,9 @@ struct Studio {
     case "details": model.detailsAreOpen.toggle()
     case "terminal": model.showsTerminal.toggle()
     case "inspector": model.showsInspector.toggle()
+    case "map": ThreadMap.front?.pointed = Int(value)
+    case "pretend":  // A thread from a file, for what the test servers never send.
+      if let text = try? String(contentsOfFile: value, encoding: .utf8), let snapshot = try? JSON.parse(text) { model.openThread?.pretend(snapshot) } else { print("no thread in \(value)") }
     case "subagents":  // The tab of subagents, or the one named.
       guard let parent = model.selectedThread else { break }
       if value.isEmpty { model.show(Panel(.subagents)) } else if let child = (model.children(of: parent.ref, areSideChats: false) + model.children(of: parent.ref, areSideChats: true)).first(where: { $0.title == value }) {

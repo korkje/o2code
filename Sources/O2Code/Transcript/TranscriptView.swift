@@ -37,6 +37,7 @@ struct TranscriptView: NSViewRepresentable {
     context.coordinator.update(
       blocks: Transcript.blocks(thread.blocks, showing: toolCalls, isRunning: thread.detail.activeRun != nil), size: choices.textSize, width: Column.text, outputs: thread.outputs, pictures: thread.pictures, hasOlder: thread.detail.olderCursor != nil, insets: insets,
       reserve: reserve)
+    context.coordinator.follow(spoken: Extensions.app.spoken?())
   }
 
   final class Coordinator: NSObject, NSTextViewDelegate {
@@ -87,6 +88,12 @@ struct TranscriptView: NSViewRepresentable {
         if aside { self.model.startSideChat(quoting: quote) } else { self.model.attach(DraftContext(quote)) }
       }
       text.canAskAside = { [weak self] in self?.model.selectedThread?.isChild == false && self?.model.selectedThread?.ref == self?.thread.id }
+      text.canRead = { Extensions.app.readAloud != nil }
+      text.read = { [weak self] in self?.read(from: $0) }
+      text.itemsForLink = { [weak self] url in
+        guard let self, !["o2", "http", "https", "mailto"].contains(url.scheme?.lowercased() ?? ""), self.model.openThread === self.thread else { return [] }
+        return Extensions.app.fileLinkMenu?(url, self.model) ?? []
+      }
       text.owner = { [weak self] in self?.owner(of: $0) }
       scroll.documentView = Paper(text)
       scroll.drawsBackground = false
@@ -287,7 +294,8 @@ struct TranscriptView: NSViewRepresentable {
         changes[turn] = .init(turn: turn, files: files.count, added: files.reduce(0) { $0 + $1.added }, removed: files.reduce(0) { $0 + $1.removed })
       }
 
-      var next = blocks.flatMap { block -> [Piece] in
+      var steerBefore = -2
+      var next = blocks.enumerated().flatMap { index, block -> [Piece] in
         if case .changes(_, _, _?) = block { return [] }
         if case .answer(let entry) = block {
           let chunks = MarkdownChunks.split(entry.content.text)
@@ -303,6 +311,9 @@ struct TranscriptView: NSViewRepresentable {
                 entryId: entry.id, date: entry.completedAt ?? entry.startedAt, forkRunId: entry.isLocal ? entry.runId : nil,
                 isAlwaysShown: entry.id == lastAnswer && !isRunning, isAnswer: true,
                 changes: entry.isShownMidway ? nil : entry.runId.flatMap { thread.detail.runs[$0] }.flatMap { changes[Int($0.ordinal)] })
+              piece.footer?.status = ["completed", ""].contains(entry.status) ? nil : (entry.stateName ?? entry.status.capitalized)
+              piece.footer?.canReply = map != nil && entry.messageId != nil && !entry.content.text.allSatisfy(\.isWhitespace)
+              piece.footer?.isCopied = copied == entry.id
             }
             return piece
           }
@@ -325,12 +336,20 @@ struct TranscriptView: NSViewRepresentable {
         }
         var piece = Piece(id: block.id, content: .block(block))
         switch block {
+        case .user(let entry) where entry.movedFrom != nil:
+          return [Piece(id: block.id, content: .divider(words(movedFrom: entry.movedFrom!)))]
         case .user(let entry):
+          defer { steerBefore = [.steered, .unread].contains(entry.delivery) ? index : -2 }
           piece.width = column
+          piece.author = entry.guest
+          if entry.startsFresh { piece.above = .init(symbol: "sparkle", text: "New Session") }
+          if opened.contains("files:\(entry.id)") { piece.opened["files:\(entry.id)"] = "" }
           piece.sender = sender(of: entry)
           if isOpen(entry.id) { piece.opened[entry.id] = "" }
           if !entry.isFolded || isOpen(entry.id) {
             piece.footer = .init(entryId: entry.id, date: entry.startedAt ?? entry.completedAt, canEdit: thread.detail.checkpoint(before: entry) != nil)
+            piece.footer?.isCopied = copied == entry.id
+            piece.footer?.notes = notes(on: entry, continuesSteer: steerBefore == index - 1)
           }
           if case .user(_, let attachments) = entry.content { piece.pictures = arrived(attachments.filter(\.isImage).map { "attachment:\($0.id)" }) }
         case .work(let stretch):
@@ -351,10 +370,13 @@ struct TranscriptView: NSViewRepresentable {
           let id = "visual:\(entry.id)"
           if items[id] == nil { items[id] = .some(Extensions.app.visuals.lazy.compactMap { $0(entry, self.thread) }.first) }
           if let item = items[id] ?? nil { fill(&piece, with: item) }
+        case .plan(let entry): if isOpen(entry.id) { piece.opened[entry.id] = "" }
+        case .notice(let entry): piece.words = words(for: entry)
         default: break
         }
         return [piece]
       }
+      if !hasOlder, !next.isEmpty, let parent = parentWords { next.insert(Piece(id: "parent", content: .divider(parent)), at: 0) }
       for index in next.indices { next[index].size = renderer.size }
       for key in wanted where pictures[key] == nil { Task { await thread.loadPicture(key) } }
       waiting = held(next)
@@ -372,6 +394,131 @@ struct TranscriptView: NSViewRepresentable {
       items[id] = .some(item)
       fill(&piece, with: item)
       return piece
+    }
+
+    // MARK: Names
+
+    private var server: Server? { model.server(thread.id.server) }
+
+    /// A thread as it is called now, or was then, and the link that opens it.
+    private func known(_ related: Related) -> (title: String?, link: URL?) {
+      let server = related.environmentId.map { environment in model.servers.first { $0.environmentId == environment } } ?? self.server
+      let found = server?.shell.threads[related.threadId]
+      let link = found.flatMap { found in server?.environmentId.map { ThreadLink(environmentId: $0, threadId: found.id).url } }
+      return (found?.title ?? related.title.flatMap { $0.isEmpty ? nil : $0 }, link)
+    }
+
+    private func name(_ endpoint: Entry.Endpoint) -> String {
+      let agent = server?.agent(endpoint.agentId)
+      guard let model = endpoint.model else { return agent?.name ?? endpoint.agentId }
+      return agent?.models.first { $0.id == model }?.name ?? model
+    }
+
+    private func effort(_ choice: ModelChoice) -> String? {
+      guard let option = server?.agent(choice.agentId)?.models.first(where: { $0.id == choice.model })?.options.first(where: \.isReasoning) else { return nil }
+      let id = choice.options[option.id]?.string ?? option.choices.first(where: \.isDefault)?.id
+      return option.choices.first { $0.id == id }?.label
+    }
+
+    /// "Sonnet → Opus High", with only what changed.
+    private func words(_ change: Entry.ModelSwitch) -> String? {
+      let efforts = (effort(change.from), effort(change.to))
+      let changesModel = change.from.model != change.to.model || change.from.agentId != change.to.agentId
+      guard changesModel || efforts.0 != efforts.1 else { return nil }
+      func side(_ choice: ModelChoice, _ effort: String?) -> String {
+        [changesModel ? name(Entry.Endpoint(agentId: choice.agentId, model: choice.model)) : nil, efforts.0 != efforts.1 ? effort : nil].compactMap(\.self).joined(separator: " ")
+      }
+      return "\(side(change.from, efforts.0)) → \(side(change.to, efforts.1))"
+    }
+
+    private func notes(on entry: Entry, continuesSteer: Bool) -> [Piece.Note] {
+      var notes: [Piece.Note] = []
+      let arrow = "arrow.turn.down.right"
+      switch entry.delivery {
+      case .failed: notes.append(.init(text: "Not sent", isBad: true))
+      case .cancelled: notes.append(.init(symbol: arrow, text: "Cancelled", help: "Stopped before the agent confirmed reading this. It may not have been delivered.", isBad: true))
+      case .unread:
+        notes.append(.init(symbol: arrow, text: "Waiting to be read", help: "The agent reads this between steps, after a running command finishes."))
+      case .steered: if !continuesSteer { notes.append(.init(symbol: arrow, text: "Sent while it worked", help: "Given to the turn that was running")) }
+      case nil: break
+      }
+      if entry.sender == .t3Code { notes.append(.init(text: "Sent by T3 Code")) }
+      if let change = entry.modelSwitch.flatMap(words) { notes.append(.init(text: change)) }
+      return notes
+    }
+
+    private func words(movedFrom source: Related) -> Piece.Words {
+      let from = source.environmentId.flatMap { environment in model.servers.first { $0.environmentId == environment }?.name }
+      let link = known(source).link
+      return .init(symbol: "laptopcomputer.and.arrow.down", text: "Thread moved from \(from ?? "another machine")", link: link, help: "Open the thread it was")
+    }
+
+    private func words(for entry: Entry) -> Piece.Words? {
+      switch entry.mark {
+      case .stopped(let reason):
+        let by = entry.runId.flatMap { run in thread.detail.entries.last { $0.runId == run && $0.stopRequest != nil }?.stopRequest?.by }.map(known)
+        let why = reason == "Stopped by user" ? "stopped by you" : reason == "Stopped by the provider" ? "stopped by the provider" : reason
+        return .init(
+          symbol: "stop.circle", text: (["Interrupted", why].filter { !$0.isEmpty }.joined(separator: " · ")) + (by?.title.map { " · \($0)" } ?? ""), link: by?.link, help: "Open the thread that stopped it")
+      case .handoff(let from, let to):
+        let names = from.map(name).joined(separator: ", ")
+        return .init(symbol: "arrow.left.arrow.right", text: names.isEmpty ? "Continued with \(name(to))" : "\(names) → \(name(to))", isBad: entry.failed)
+      case .fork(let source):
+        let found = source.map(known)
+        return .init(symbol: "arrow.triangle.branch", text: found?.title.map { "Forked from \($0)" } ?? "Forked from another conversation", link: found?.link, help: "Open the conversation it came from")
+      case .created(let made):
+        let found = known(made)
+        return .init(symbol: "plus.bubble", text: found.title.map { "Created thread · \($0)" } ?? "Created a thread", link: found.link, help: "Open the thread")
+      case nil: return nil
+      }
+    }
+
+    /// A subagent opened in the main area says whose it is.
+    private var parentWords: Piece.Words? {
+      guard map != nil, let summary = server?.shell.threads[thread.id.id], summary.isChild, !summary.isSideChat, let parent = summary.parentId else { return nil }
+      let found = known(Related(threadId: parent))
+      return .init(symbol: "person.2", text: found.title.map { "Subagent of \($0)" } ?? "Subagent", link: found.link, help: "Open the thread that started it")
+    }
+
+    // MARK: Reading aloud
+
+    private func read(from selection: NSRange) {
+      guard let id = owner(of: selection.location), let answer = place(of: id), let storage = text.textStorage else { return }
+      let rest = NSRange(location: selection.location, length: NSMaxRange(answer) - selection.location)
+      Extensions.app.readAloud?(id, (storage.string as NSString).substring(with: rest).replacing("\u{FFFC}", with: ""))
+    }
+
+    /// Where an answer stands in the text.
+    private func place(of id: String) -> NSRange? {
+      var (place, answer) = (0, NSRange?.none)
+      for (piece, length) in zip(pieces, lengths) {
+        if piece.id.hasPrefix(id + "#") { answer = NSRange(location: answer?.location ?? place, length: (answer?.length ?? 0) + length) }
+        place += length
+      }
+      return answer
+    }
+
+    private var lastSpoken: (id: String, end: Int)?
+
+    /// Marks the sentence that is read aloud and keeps it in view.
+    func follow(spoken: (entryId: String, sentence: String)?) {
+      guard let spoken, let answer = place(of: spoken.entryId), let storage = text.textStorage else {
+        lastSpoken = nil
+        return text.mark(spoken: nil)
+      }
+      // What is said has no marks and its own spaces, so a few words of it have to do.
+      let words = spoken.sentence.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }
+      let from = lastSpoken?.id == spoken.entryId ? max(answer.location, min(lastSpoken!.end, NSMaxRange(answer))) : answer.location
+      let pattern = words.joined(separator: "\\s+")
+      func find(from start: Int) -> NSRange? {
+        let found = (storage.string as NSString).range(of: pattern, options: .regularExpression, range: NSRange(location: start, length: NSMaxRange(answer) - start))
+        return found.location == NSNotFound ? nil : found
+      }
+      guard !words.isEmpty, let found = find(from: from) ?? find(from: answer.location) else { return text.mark(spoken: nil) }
+      let isNew = lastSpoken?.end != NSMaxRange(found) || lastSpoken?.id != spoken.entryId
+      lastSpoken = (spoken.entryId, NSMaxRange(found))
+      text.mark(spoken: found)
+      if isNew { reveal(found) }
     }
 
     /// The name a folded message goes by: the title the sender's thread has now, or had then.
@@ -682,7 +829,7 @@ struct TranscriptView: NSViewRepresentable {
       guard end == knownEnd else { return }
       followsEnd = y >= end - 30
       if map != nil { updatePlace() }
-      if hasOlder, waiting == 0, y < 2 * scroll.contentView.bounds.height, !thread.isLoadingOlder { Task { await thread.loadOlder() } }
+      if hasOlder, waiting == 0, y < 2 * scroll.contentView.bounds.height, !thread.isLoadingOlder, thread.olderProblem == nil { Task { await thread.loadOlder() } }
     }
 
     // MARK: Clicks
@@ -702,7 +849,11 @@ struct TranscriptView: NSViewRepresentable {
       switch action.kind {
       case .toggle: toggle(action.value)
       case .diff: if let turn = Int(action.value) { model.show(.changes(threadId: thread.id.id, turn: turn)) }
-      case .copy: if let entry { model.copy(entry.content.text) }
+      case .copy: if let entry { model.copy(entry.content.text); tick(entry.id) }
+      case .reply: if let entry { reply(to: entry) }
+      case .savePlan: if let entry { save(plan: entry) }
+      case .attachment:
+        if let file = files(action.value) { AttachmentGlance.show(file, of: thread, model) }
       case .edit: model.rewinding = entry
       case .implement: if let entry { model.implement(entry, in: thread) }
       case .implementElsewhere: if let entry { model.implementElsewhere(entry, from: thread) }
@@ -715,13 +866,78 @@ struct TranscriptView: NSViewRepresentable {
       case .resume: model.run(.resume(threadId: thread.id.id, runId: action.value), on: model.server(thread.id.server))
       case .thread: model.show(.thread(action.value, title: model.server(thread.id.server)?.shell.threads[action.value]?.title))
       case .play:
-        let files = blocks.flatMap { block -> [Entry.Attachment] in
-          if case .user(let entry) = block, case .user(_, let files) = entry.content { files } else { [] }
-        }
-        if let file = files.first(where: { $0.id == action.value }) { Extensions.app.playAttachment?(file, model) }
-      case .picture: if let image = pictures[action.value] { PictureWindow.show(image, name: self.name(of: action.value)) }
+        if let file = files(action.value) { Extensions.app.playAttachment?(file, model) }
+      case .picture:
+        // Those of the same message come along, for the arrow keys.
+        let all = gallery(with: action.value)
+        PictureWindow.show(all.compactMap { key in pictures[key].map { ($0, self.name(of: key)) } }, at: all.filter { pictures[$0] != nil }.firstIndex(of: action.value) ?? 0)
       }
       return true
+    }
+
+    private func files(_ id: String) -> Entry.Attachment? {
+      for case .user(let entry) in blocks {
+        if case .user(_, let files) = entry.content, let file = files.first(where: { $0.id == id }) { return file }
+      }
+      return nil
+    }
+
+    private func gallery(with key: String) -> [String] {
+      for block in blocks {
+        let keys: [String] =
+          switch block {
+          case .user(let entry): if case .user(_, let files) = entry.content { files.filter(\.isImage).map { "attachment:\($0.id)" } } else { [] }
+          case .work(let stretch): stretch.entries.compactMap { $0.work?.image.map { "file:\($0)" } }
+          default: []
+          }
+        if keys.contains(key) { return keys.reduce(into: []) { if !$0.contains($1) { $0.append($1) } } }
+      }
+      return [key]
+    }
+
+    /// What was copied last, which its button shows for a moment.
+    private var copied: String?
+
+    private func tick(_ id: String) {
+      copied = id
+      refresh()
+      Task { [weak self] in
+        try? await Task.sleep(for: .seconds(1.5))
+        guard let self, copied == id else { return }
+        copied = nil
+        refresh()
+      }
+    }
+
+    private func reply(to entry: Entry) {
+      guard let answer = place(of: entry.id), let storage = text.textStorage, let environment = server?.environmentId, let message = entry.messageId else { return }
+      let words = (storage.string as NSString).substring(with: answer) as NSString
+      let start = words.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.inverted).location
+      guard start != NSNotFound else { return }
+      let end = words.rangeOfComposedCharacterSequence(at: min(words.length - 1, start + 300)).location
+      guard let opening = Quote(NSRange(location: start, length: max(1, end - start)), of: words as String, environmentId: environment, threadId: thread.id.id, messageId: message) else { return }
+      model.attach(DraftContext(replyTo: opening, entryId: entry.id))
+    }
+
+    private func save(plan: Entry) {
+      guard let window = text.window, !AppModel.isStudio else { return }
+      let panel = NSSavePanel()
+      let text = plan.content.text
+      panel.nameFieldStringValue = Self.fileName(ofPlan: text)
+      if let folder, server?.isThisMac == true { panel.directoryURL = URL(filePath: folder) }
+      panel.beginSheetModal(for: window) { response in
+        guard response == .OK, let target = panel.url else { return }
+        do { try Data((text.hasSuffix("\n") ? text : text + "\n").utf8).write(to: target, options: .atomic) } catch {
+          NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil)
+        }
+      }
+    }
+
+    /// "Rate limits for search" becomes `rate-limits-for-search.md`.
+    static func fileName(ofPlan plan: String) -> String {
+      let heading = plan.firstMatch(of: /(?m)^#{1,6}\s+(.+)$/).map { String($0.1) } ?? "plan"
+      let words = heading.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "-")
+      return (words.isEmpty ? "plan" : String(words.prefix(60))) + ".md"
     }
 
     private func name(of picture: String) -> String {
@@ -747,13 +963,7 @@ struct TranscriptView: NSViewRepresentable {
         let id = owner(of: selection.location), id == owner(of: NSMaxRange(selection) - 1),
         case let entry? = thread.detail.entries.last(where: { $0.id == id }), case .assistant = entry.content, let message = entry.messageId
       else { return nil }
-      var place = 0
-      var answer: NSRange?
-      for (piece, length) in zip(pieces, lengths) {
-        if piece.id.hasPrefix(id + "#") { answer = NSRange(location: answer?.location ?? place, length: (answer?.length ?? 0) + length) }
-        place += length
-      }
-      guard let answer else { return nil }
+      guard let answer = place(of: id) else { return nil }
       return Quote(
         NSRange(location: selection.location - answer.location, length: selection.length),
         of: (storage.string as NSString).substring(with: answer), environmentId: environment, threadId: thread.id.id, messageId: message)

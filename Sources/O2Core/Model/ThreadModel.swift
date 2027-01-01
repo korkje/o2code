@@ -9,6 +9,8 @@ import T3Kit
   package private(set) var blocks: [Block] = []
   package private(set) var pending: [PendingRequest] = []
   package private(set) var isLoadingOlder = false
+  /// Why earlier messages did not come. They are asked for again only when the person says so.
+  package private(set) var olderProblem: String?
   package private(set) var error: String?
   /// Output of commands someone opened, by entry id. Threads arrive without it to stay small.
   package private(set) var outputs: [String: String] = [:]
@@ -27,7 +29,7 @@ import T3Kit
   package func attach(_ connection: Connection) {
     task?.cancel()
     self.connection = connection
-    error = nil
+    (error, olderProblem) = (nil, nil)
     // The new snapshot may start later than the old one ended, so older pages are loaded again.
     olderPages = []
     task = Task { [weak self, id = id.id] in
@@ -67,8 +69,17 @@ import T3Kit
     }
   }
 
+  /// For a test run: made-up content in place of the server's.
+  private var isPretending = false
+  package func pretend(_ snapshot: JSON) {
+    guard AppModel.isStudio else { return }
+    var made = ThreadDetail()
+    _ = made.apply(snapshot)
+    (isPretending, detail, blocks, pending) = (true, made, Transcript.blocks(made), made.pending)
+  }
+
   private func show(_ next: ThreadDetail, _ blocks: [Block]) {
-    guard !Task.isCancelled else { return }
+    guard !Task.isCancelled, !isPretending else { return }
     var next = next
     // Older pages were loaded into the shown copy; the stream's own copy does not have them.
     for page in olderPages { next.add(page) }
@@ -84,11 +95,18 @@ import T3Kit
   package func loadOlder() async {
     guard !isLoadingOlder, let cursor = detail.olderCursor, let connection else { return }
     isLoadingOlder = true
+    olderProblem = nil
     defer { isLoadingOlder = false }
-    guard let page = try? await connection.history(threadId: id.id, before: cursor), self.connection === connection else { return }
-    olderPages.append(page)
-    detail.add(page)
-    blocks = Transcript.blocks(detail)
+    do {
+      let page = try await connection.history(threadId: id.id, before: cursor)
+      guard self.connection === connection else { return }
+      olderPages.append(page)
+      detail.add(page)
+      blocks = Transcript.blocks(detail)
+    } catch {
+      // A lost connection comes back with a fresh snapshot, and says so elsewhere.
+      if self.connection === connection, case ConnectionError.closed = error {} else if self.connection === connection { olderProblem = error.localizedDescription }
+    }
   }
 
   // MARK: Pictures

@@ -19,6 +19,7 @@ public struct Entry: Identifiable, Equatable, Sendable {
     public var name: String
     public var mimeType: String
     public var isImage: Bool
+    public var bytes: Int?
     /// Film or sound.
     public var isPlayable: Bool { mimeType.hasPrefix("video/") || mimeType.hasPrefix("audio/") }
   }
@@ -44,6 +45,8 @@ public struct Entry: Identifiable, Equatable, Sendable {
     case error(String)
     /// An agent asks to move its thread to another machine.
     case moveRequest
+    /// An agent asks to link a machine, or to send a report to the makers of T3 Code.
+    case linkRequest, feedbackRequest
     /// A row type this version does not draw yet.
     case unknown(String)
   }
@@ -72,6 +75,16 @@ public struct Entry: Identifiable, Equatable, Sendable {
   public var sender: Sender?
   /// Shown as one line until it is opened, so what the person wrote is easy to find.
   public var isFolded: Bool { sender != nil && sender != .t3Code }
+  /// Who wrote it, when that was a guest.
+  public var guest: String?
+  public var delivery: Delivery?
+  /// The agent starts afresh with this message and remembers nothing from before.
+  public var startsFresh = false
+  public var modelSwitch: ModelSwitch?
+  /// Where the thread was before, on the message that goes on with it here.
+  public var movedFrom: Related?
+  public var mark: Mark?
+  public var stopRequest: StopRequest?
   /// The thread it was made in. A fork shows entries of the thread it came from.
   public var threadId: String?
   public var runId: String?
@@ -126,17 +139,24 @@ public struct Entry: Identifiable, Equatable, Sendable {
     let text = json["text"]?.string ?? ""
     work = Work(json, type: type, status: status)
     isCompaction = type == "compaction"
-    isLasting = type == "notification" || type == "run_interrupt_result" || type == "secret_request" || type == "handoff_request"
+    mark = Self.mark(json, type: type)
+    isLasting = mark != nil || ["link_request", "feedback_request"].contains(type) || type == "notification" || type == "run_interrupt_result" || type == "secret_request" || type == "handoff_request"
     switch type {
     case "user_message":
       sender = Sender(json)
       // Older versions of T3 Code put this in the text.
       let words = sender == nil ? text : text.replacing(/^\[Triggered by schedule task: [^\r\n]+\]\r?\n\r?\n/, with: "")
       if words != text { sender = .schedule }
-      content = .user(words, attachments: (json["attachments"]?.array ?? []).map {
+      let guestWords = json["context"]?["guest"]
+      guest = guestWords?["name"]?.string
+      delivery = Self.delivery(json, status: status)
+      startsFresh = json["freshContext"]?.bool == true
+      if let from = json["modelSwitch"]?["from"].flatMap(ModelChoice.init), let to = json["modelSwitch"]?["to"].flatMap(ModelChoice.init) { modelSwitch = ModelSwitch(from: from, to: to) }
+      if messageId?.wholeMatch(of: /thread:import:[0-9a-f]+:continue/) != nil { movedFrom = Related(json["linkedSender"]) }
+      content = .user(guestWords?["text"]?.string ?? words, attachments: (json["attachments"]?.array ?? []).map {
         Attachment(
           id: $0["id"]?.string ?? "", name: $0["name"]?.string ?? "Attachment", mimeType: $0["mimeType"]?.string ?? "",
-          isImage: $0["type"]?.string == "image")
+          isImage: $0["type"]?.string == "image", bytes: $0["fullSizeBytes"]?.int ?? $0["sizeBytes"]?.int)
       })
     case "assistant_message": content = .assistant(text)
     case "reasoning": content = .reasoning(text)
@@ -179,10 +199,17 @@ public struct Entry: Identifiable, Equatable, Sendable {
       })
     case "subagent": content = .subagent(json["title"]?.string ?? json["prompt"]?.string ?? "", threadId: json["childThreadId"]?.string)
     case "error": content = .error(json["failure"]?["message"]?.string ?? "Something went wrong.")
-    case "system_notice", "run_interrupt_result", "run_interrupt_request": content = .notice(json["message"]?.string ?? "")
+    case "system_notice", "run_interrupt_result": content = .notice(json["message"]?.string ?? "")
+    case "run_interrupt_request":
+      // Shown with what came of it.
+      stopRequest = StopRequest(by: Related(json["stoppedBy"]), unresponsiveSince: json["unresponsiveAt"]?.date)
+      content = .notice("")
+    case "thread_created": content = .notice(json["title"]?.string.map { "Created thread · \($0)" } ?? "Created a thread")
+    case "link_request", "feedback_request":
+      content = Self.outcome(json, type: type, isLocal: isLocal).map(Content.notice) ?? (type == "link_request" ? .linkRequest : .feedbackRequest)
     case "notification": content = .notice(json["summary"]?.string ?? "Notification")
     case "compaction": content = .notice(Self.compaction(json, status: status))
-    case "handoff": content = .notice("Continued with another agent")
+    case "handoff": content = .notice("Context handoff")
     case "handoff_request":
       let answer: String? = switch json["handoffStatus"]?.string {
       case "accepted": json["acceptedLabel"]?.string.map { "Accepted for \($0)" } ?? "Accepted"
@@ -191,7 +218,7 @@ public struct Entry: Identifiable, Equatable, Sendable {
       default: isLocal ? nil : "Waiting in the original thread"
       }
       content = answer.map { .notice("Move this thread · \($0)") } ?? .moveRequest
-    case "fork": content = .notice("Forked from another thread")
+    case "fork": content = .notice("Forked from another conversation")
     default: content = .unknown(type)
     }
   }
@@ -206,7 +233,9 @@ public struct Entry: Identifiable, Equatable, Sendable {
   /// "Context compacted (372K → 25.8K tokens)".
   private static func compaction(_ json: JSON, status: String) -> String {
     switch status {
-    case "failed": return "Context compaction failed"
+    case "failed":
+      let reason = json["summary"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      return "Context compaction failed" + (reason.isEmpty ? "" : " · \(reason)")
     case "cancelled", "interrupted": return "Context compaction stopped"
     case "running", "pending": return "Compacting context…"
     default:

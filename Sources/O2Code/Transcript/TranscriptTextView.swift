@@ -4,8 +4,10 @@ import SwiftUI
 import T3Kit
 
 extension NSAttributedString.Key {
-  /// On a code block: its text, for the copy button.
+  /// On a code block: its text, for the copy button. On a table: a `CopiedTable`.
   nonisolated static let codeToCopy = NSAttributedString.Key("o2.codeToCopy")
+  /// The language a code block says it is in.
+  nonisolated static let codeLanguage = NSAttributedString.Key("o2.codeLanguage")
   /// On room kept for a view: the view's id.
   nonisolated static let inlineView = NSAttributedString.Key("o2.inlineView")
 }
@@ -58,13 +60,19 @@ final class TranscriptTextView: NSTextView {
   var quote: (NSRange) -> Quote? = { _ in nil }
   var act: (Quote, _ aside: Bool) -> Void = { _, _ in }
   var canAskAside: () -> Bool = { false }
+  /// Reads aloud from a place on.
+  var canRead: () -> Bool = { false }
+  var read: (NSRange) -> Void = { _ in }
+  /// What a click with the right button offers for a link to a file.
+  var itemsForLink: (URL) -> [NSMenuItem] = { _ in [] }
   private var pointedAt: String?
-  private var code: (range: NSRange, text: String)?
+  private var code: (range: NSRange, text: NSObject)?
 
   private lazy var copyButton: NSButton = {
     let button = NSButton(title: "", target: self, action: #selector(copyCode))
     button.isBordered = false
-    button.imagePosition = .imageOnly
+    button.imagePosition = .imageTrailing
+    button.font = .systemFont(ofSize: 11)
     button.toolTip = "Copy code"
     button.isHidden = true
     button.frame.size = NSSize(width: 26, height: 24)
@@ -173,11 +181,28 @@ final class TranscriptTextView: NSTextView {
 
   override func menu(for event: NSEvent) -> NSMenu? {
     let menu = event.type == .rightMouseDown || event.type == .leftMouseDown ? super.menu(for: event) : NSMenu()
-    guard let menu, quote(selectedRange()) != nil else { return menu }
+    guard let menu else { return nil }
+    if let more = linkMenu(event), !more.isEmpty {
+      // The system's own two open and copy the bare link, which for a file says nothing.
+      menu.items.filter { ["_openLinkFromMenu:", "_copyLinkFromMenu:", "openLinkFromMenu:", "copyLinkFromMenu:"].contains($0.action.map(NSStringFromSelector) ?? "") }.forEach(menu.removeItem)
+      if menu.items.first?.isSeparatorItem == false { menu.insertItem(.separator(), at: 0) }
+      for item in more.reversed() { menu.insertItem(item, at: 0) }
+    }
+    guard quote(selectedRange()) != nil else { return menu }
     menu.insertItem(.separator(), at: 0)
+    if canRead() { menu.insertItem(item("Read from Here", #selector(readFromHere), "speaker.wave.2"), at: 0) }
     if canAskAside() { menu.insertItem(item("Ask in Side Chat", #selector(askAside), "plus.bubble"), at: 0) }
     menu.insertItem(item("Quote in Message", #selector(quoteSelection), "text.quote"), at: 0)
     return menu
+  }
+
+  private func linkMenu(_ event: NSEvent) -> [NSMenuItem]? {
+    guard [.rightMouseDown, .leftMouseDown].contains(event.type), let textStorage, let layoutManager, let textContainer, textStorage.length > 0 else { return nil }
+    let point = convert(event.locationInWindow, from: nil)
+    let index = layoutManager.characterIndex(
+      for: NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y), in: textContainer, fractionOfDistanceBetweenInsertionPoints: nil)
+    guard index < textStorage.length, let url = textStorage.attribute(.link, at: index, effectiveRange: nil) as? URL else { return nil }
+    return itemsForLink(url)
   }
 
   private func item(_ title: String, _ action: Selector, _ symbol: String) -> NSMenuItem {
@@ -188,7 +213,17 @@ final class TranscriptTextView: NSTextView {
   }
 
   @objc private func quoteSelection() { if let quote = quote(selectedRange()) { act(quote, false) } }
+  @objc private func readFromHere() { read(selectedRange()) }
   @objc private func askAside() { if let quote = quote(selectedRange()) { act(quote, true) } }
+
+  /// Marks the words that are being read aloud.
+  func mark(spoken range: NSRange?) {
+    guard let layoutManager, let textStorage, range != spoken else { return }
+    if let spoken, NSMaxRange(spoken) <= textStorage.length { layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: spoken) }
+    spoken = range
+    if let range { layoutManager.addTemporaryAttribute(.backgroundColor, value: NSColor.controlAccentColor.withAlphaComponent(0.22), forCharacterRange: range) }
+  }
+  private var spoken: NSRange?
 
   // MARK: Pointer
 
@@ -210,14 +245,14 @@ final class TranscriptTextView: NSTextView {
 
   func point(at point: NSPoint?) {
     var owner: String?
-    var code: (NSRange, String)?
+    var code: (NSRange, NSObject)?
     if let point, let layoutManager, let textContainer, let textStorage, textStorage.length > 0 {
       let place = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
       let index = layoutManager.characterIndexForGlyph(at: layoutManager.glyphIndex(for: place, in: textContainer))
       if index < textStorage.length {
         owner = self.owner(index)
         var range = NSRange()
-        if let text = textStorage.attribute(.codeToCopy, at: index, longestEffectiveRange: &range, in: NSRange(location: 0, length: textStorage.length)) as? String { code = (range, text) }
+        if let text = textStorage.attribute(.codeToCopy, at: index, longestEffectiveRange: &range, in: NSRange(location: 0, length: textStorage.length)) as? NSObject { code = (range, text) }
       }
     }
     if owner != pointedAt {
@@ -236,8 +271,13 @@ final class TranscriptTextView: NSTextView {
     guard let code, let layoutManager, let textContainer else { return }
     self.code = code
     let rect = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: code.0, actualCharacterRange: nil), in: textContainer)
-    copyButton.setFrameOrigin(NSPoint(x: textContainerOrigin.x + textContainer.size.width - copyButton.frame.width - 6, y: textContainerOrigin.y + rect.minY - 5))
+    let language = textStorage?.attribute(.codeLanguage, at: code.0.location, effectiveRange: nil) as? String ?? ""
+    copyButton.attributedTitle = NSAttributedString(string: language, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
+    copyButton.imagePosition = language.isEmpty ? .imageOnly : .imageTrailing
     show("doc.on.doc")
+    copyButton.frame.size = NSSize(width: language.isEmpty ? 26 : copyButton.fittingSize.width + 12, height: 24)
+    copyButton.toolTip = code.1 is CopiedTable ? "Copy table" : "Copy code"
+    copyButton.setFrameOrigin(NSPoint(x: textContainerOrigin.x + textContainer.size.width - copyButton.frame.width - 6, y: textContainerOrigin.y + rect.minY - 5))
     copyButton.isHidden = false
   }
 
@@ -253,8 +293,12 @@ final class TranscriptTextView: NSTextView {
 
   @objc private func copyCode() {
     guard let code else { return }
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(code.text, forType: .string)
+    if let table = code.text as? CopiedTable {
+      table.write(to: .general)
+    } else if let text = code.text as? String {
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(text, forType: .string)
+    }
     show("checkmark")
   }
 

@@ -41,6 +41,7 @@ struct ThreadView: View {
         .frame(width: Column.card).padding([.top, .trailing], 16)
       }
       .overlay(alignment: .leading) { if map.stops.count > 1 { ThreadMapRail(map: map) } }
+      .overlay(alignment: .top) { EarlierMessages(thread: thread).id(thread.id).padding(.top, 12).padding(.trailing, reserve) }
       .onChange(of: thread.id, initial: true) { (ThreadFind.front, ThreadMap.front) = (find, map) }
       .onChange(of: thread.detail.isLoaded ? model.wordsToFind[thread.id] : nil, initial: true) { _, words in
         guard let words else { return }
@@ -53,6 +54,9 @@ struct ThreadView: View {
           ContentUnavailableView("Couldn’t Open This Thread", systemImage: "exclamationmark.triangle", description: Text(error))
         } else if !thread.detail.isLoaded {
           ProgressView().controlSize(.small)
+        } else if thread.blocks.isEmpty, thread.pending.isEmpty, thread.detail.activeRun == nil {
+          ContentUnavailableView("No Messages Yet", systemImage: "bubble", description: Text("Send a message to start the conversation."))
+            .padding(.trailing, reserve).allowsHitTesting(false)
         }
       }
     }
@@ -112,6 +116,42 @@ struct ThreadView: View {
     .frame(maxWidth: Column.text)
     .padding(.horizontal, Column.margin).padding(.bottom, 16).padding(.top, 8)
     .frame(maxWidth: .infinity)
+  }
+}
+
+/// What is being fetched above the text, when that takes long enough to wonder about.
+private struct EarlierMessages: View {
+  let thread: ThreadModel
+  @State private var isSlow = false
+
+  var body: some View {
+    ZStack {
+      if thread.olderProblem != nil {
+        HStack(spacing: 8) {
+          Label("Couldn’t load earlier messages", systemImage: "exclamationmark.triangle")
+          Button("Try Again") { Task { await thread.loadOlder() } }.buttonStyle(.link)
+        }
+        .help(thread.olderProblem ?? "").modifier(Capsuled())
+      } else if isSlow {
+        HStack(spacing: 8) {
+          ProgressView().controlSize(.small)
+          Text("Loading earlier messages…").foregroundStyle(.secondary)
+        }
+        .modifier(Capsuled())
+      }
+    }
+    .animation(.easeOut(duration: 0.2), value: isSlow).animation(.easeOut(duration: 0.2), value: thread.olderProblem)
+    .task(id: thread.isLoadingOlder) {
+      guard thread.isLoadingOlder else { return isSlow = false }
+      try? await Task.sleep(for: .milliseconds(400))
+      if !Task.isCancelled { isSlow = true }
+    }
+  }
+
+  private struct Capsuled: ViewModifier {
+    func body(content: Content) -> some View {
+      content.font(.callout).padding(.horizontal, 14).padding(.vertical, 7).glassEffect(.regular, in: .capsule).transition(.opacity)
+    }
   }
 }
 

@@ -84,4 +84,11 @@ extension AppModel {
 extension DraftContext {
   /// A quote has no record at the server; its link goes into the message where the chip stands.
   package init(_ quote: Quote) { self.init(kind: "quote", label: quote.label, fields: ["link": .string(quote.markdown)]) }
+
+  /// A reply to one answer, which is named by how it begins.
+  package init(replyTo opening: Quote, entryId: String) {
+    self.init(
+      id: Self.contextId("response_" + opening.messageId), kind: "response", label: Self.label(String(opening.text.prefix(64)), fallback: "response"),
+      fields: ["citation": opening.citation, "itemId": .string(entryId)])
+  }
 }

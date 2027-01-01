@@ -15,6 +15,11 @@ package enum VoiceFeature: FeatureModule {
       MessageAction("voice.read", help: "Read Aloud", symbol: "speaker.wave.2") { entry, _ in
         if let text = answer(entry) { read(entry.id, text) }
       })
+    app.readAloud = { id, text in
+      Reader.shared.stop()
+      read(id, text)
+    }
+    app.spoken = { Reader.shared.id.map { ($0, Reader.shared.sentence) } }
     app.beforeSend.append { _ in await Dictation.shared.finish() }
     app.settings.append(SettingsPane("voice", title: "Voice", symbol: "mic", order: 45) { VoicePane() })
     app.settingsEntries += entries
