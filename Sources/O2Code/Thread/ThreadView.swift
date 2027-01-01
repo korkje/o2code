@@ -31,6 +31,7 @@ struct ThreadView: View {
       GeometryReader { inner in
         TranscriptView(thread: thread, insets: insets(inner.safeAreaInsets, belowFind: find.isShown && reserve == 0), reserve: reserve, find: find, map: map).id(thread.id)
           .ignoresSafeArea(edges: .vertical)
+          .overlay(alignment: .top) { topFade.frame(height: inner.safeAreaInsets.top + 12).offset(y: -inner.safeAreaInsets.top) }
       }
       .safeAreaInset(edge: .bottom, spacing: 0) { bottom.padding(.trailing, reserve).background { fade } }
       .overlay(alignment: .topTrailing) {
@@ -86,6 +87,13 @@ struct ThreadView: View {
     let paper = Color(nsColor: .textBackgroundColor)
     return LinearGradient(stops: [.init(color: paper.opacity(0), location: 0), .init(color: paper, location: 0.6)], startPoint: .top, endPoint: .bottom)
       .ignoresSafeArea().allowsHitTesting(false)
+  }
+
+  /// The same under the toolbar, or the title would stand on top of the text.
+  private var topFade: some View {
+    let paper = Color(nsColor: .textBackgroundColor)
+    return LinearGradient(stops: [.init(color: paper, location: 0), .init(color: paper, location: 0.62), .init(color: paper.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+      .allowsHitTesting(false).accessibilityHidden(true)
   }
 
   private var askingChildId: String? {
