@@ -59,15 +59,15 @@ struct WorkflowsPage: View {
         Spacer(minLength: 12)
         controls
       }
-      VStack(alignment: .leading, spacing: 8) {
+      VStack(alignment: .leading, spacing: 9) {
         sections
         HStack(spacing: 12) {
-          Spacer(minLength: 0)
           controls
+          Spacer(minLength: 0)
         }
       }
     }
-    .padding(.horizontal, 16).padding(.vertical, 10)
+    .padding(12)
   }
 
   private var sections: some View {

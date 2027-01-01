@@ -13,7 +13,9 @@ package enum Motion {
   package static var fold: Animation? { isReduced ? nil : .smooth(duration: 0.2) }
   package static let foldTime = 0.2
 
-  package static var isReduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+  package static var isReduced: Bool { pretendsReduced || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+  /// For tests, which leave the Mac's own setting alone.
+  package static var pretendsReduced = false
 
   package static func slide(from edge: Edge) -> AnyTransition { isReduced ? .opacity : .move(edge: edge).combined(with: .opacity) }
 }

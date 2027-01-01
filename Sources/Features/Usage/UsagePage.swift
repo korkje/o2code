@@ -96,7 +96,7 @@ struct UsagePage: View {
   // MARK: Header
 
   private var header: some View {
-    VStack(spacing: 10) {
+    VStack(spacing: 9) {
       HStack(spacing: 10) {
         machineMenu
         if store.metric != .limits { providerMenu }
@@ -126,7 +126,7 @@ struct UsagePage: View {
         }
       }
     }
-    .padding(.horizontal, 20).padding(.vertical, 12)
+    .padding(12)
   }
 
   private var metricPicker: some View {

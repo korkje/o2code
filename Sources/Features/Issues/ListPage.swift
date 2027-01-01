@@ -134,7 +134,8 @@ struct ListPage: View {
           .disabled(model.servers.isEmpty)
         Button("Refresh", systemImage: "arrow.clockwise") { generation += 1 }.keyboardShortcut("r").help("Refresh")
       }
-      .labelStyle(.iconOnly).buttonStyle(.borderless)
+      // As dark as the menus among them, which take no other colour.
+      .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.primary)
       HStack {
         // The menu takes over where the list is narrow.
         ViewThatFits(in: .horizontal) {

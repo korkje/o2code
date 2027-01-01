@@ -218,7 +218,6 @@ struct QuestionForm: View {
   @State private var goesBack = false
   @State private var goingOn: Task<Void, Never>?
   @State private var keys = UUID()
-  @Environment(\.accessibilityReduceMotion) private var isStill
 
   private var question: PendingRequest.Question { questions[min(draft.index, questions.count - 1)] }
   private var isLast: Bool { draft.index >= questions.count - 1 }
@@ -240,7 +239,7 @@ struct QuestionForm: View {
           }
         }
         .id(question.id)
-        .transition(isStill ? .opacity : .push(from: goesBack ? .leading : .trailing))
+        .transition(Motion.isReduced ? .opacity : .push(from: goesBack ? .leading : .trailing))
         HStack {
           if draft.index > 0 { Button("Back") { move(-1) } }
           Spacer()

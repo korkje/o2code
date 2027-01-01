@@ -88,6 +88,7 @@ struct Studio {
         for child in view.subviews { splits(child, depth + 1) }
       }
       if value == "splits", let content = window.contentView { splits(content, 0) }
+    case "calm": Motion.pretendsReduced = true
     case "details": model.detailsAreOpen.toggle()
     case "terminal": model.showsTerminal.toggle()
     case "inspector": model.showsInspector.toggle()
