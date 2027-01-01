@@ -525,6 +525,7 @@ struct TranscriptView: NSViewRepresentable {
     private func sender(of entry: Entry) -> Piece.Sender? {
       switch entry.sender {
       case .schedule: return .init(name: "Automation")
+      case .workflow(let name): return .init(name: "Workflow started · \(name)")
       case .agent(let id, let environment, let title):
         let server = environment.map { environment in model.servers.first { $0.environmentId == environment } } ?? model.server(thread.id.server)
         let known = id.flatMap { server?.shell.threads[$0] }

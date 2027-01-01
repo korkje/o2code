@@ -92,24 +92,27 @@ struct ThreadView: View {
     return model.server?.shell.listed.first { $0.id == thread.id.id }?.askingChildId
   }
 
+  private var summaries: [String: ThreadSummary]? { model.server(thread.id.server)?.shell.threads }
+
+  /// What waits below, where it can't be seen.
+  private var endWords: String {
+    let child = askingChildId.flatMap { summaries?[$0] }
+    let queued = thread.detail.queued.count
+    return ["Scroll to End", child.map { $0.isSideChat ? "Side chat waiting" : "Subagent waiting" }, queued > 0 ? "\(queued) queued" : nil].compactMap(\.self).joined(separator: " · ")
+  }
+
   private var bottom: some View {
     VStack(alignment: .leading, spacing: 10) {
       if !map.isAtEnd {
-        Button { map.goToEnd() } label: { Label("Scroll to End", systemImage: "chevron.down").font(.callout).padding(.horizontal, 2) }
+        Button { map.goToEnd() } label: { Label(endWords, systemImage: "chevron.down").font(.callout).padding(.horizontal, 2) }
           .buttonStyle(.glass).buttonBorderShape(.capsule).frame(maxWidth: .infinity).transition(.opacity)
       }
       ForEach(thread.pending.prefix(1)) { request in
-        RequestCard(threadId: thread.id.id, request: request, waiting: thread.pending.count - 1).id(request.id)
+        RequestCard(thread: thread.id, request: request, waiting: thread.pending.count - 1, takesKeys: true).id(request.id)
       }
-      if let child = askingChildId {
-        HStack {
-          Label("A subagent needs your answer", systemImage: "person.2.wave.2")
-          Spacer()
-          Button("Open") { model.destination = .thread(Ref(server: thread.id.server, id: child)) }.buttonStyle(.glassProminent)
-        }
-        .padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .rect(cornerRadius: 20))
-      }
+      if let child = askingChildId.flatMap({ summaries?[$0] }) { ChildRequest(asker: child).id(child.id) }
       ForEach(Extensions.app.threadBanners.indices, id: \.self) { Extensions.app.threadBanners[$0](thread).id(thread.id) }
+      if StandingLines.isNeeded(thread, summaries?[thread.id.id]) { StandingLines(thread: thread).id(thread.id).transition(.opacity) }
       MessageBox(isRunning: thread.detail.activeRun != nil)
     }
     .animation(.easeOut(duration: 0.15), value: map.isAtEnd)

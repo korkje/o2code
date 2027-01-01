@@ -1,0 +1,137 @@
+import O2Core
+import SwiftUI
+import T3Kit
+
+/// How the thread stands right now, in a quiet line or two over the message box: a Stop that takes its time, what
+/// still runs in the background, and the goal.
+struct StandingLines: View {
+  @Environment(AppModel.self) private var model
+  let thread: ThreadModel
+  @State private var stopAsked: Date?
+  @State private var isForcing = false
+  @State private var showsGoal = false
+  @State private var showsTasks = false
+
+  private var server: Server? { model.server(thread.id.server) }
+  private var summary: ThreadSummary? { thread.made ?? server?.shell.threads[thread.id.id] }
+
+  var body: some View {
+    let stopping = thread.detail.stopping
+    let isWorking = thread.detail.activeRun != nil
+    // While a turn runs, the rows above tell what it does.
+    let background = isWorking ? [] : summary?.background ?? []
+    let forPerson = background.filter(\.needsPerson), others = background.filter { !$0.needsPerson }
+    let goal = summary?.goal
+    VStack(alignment: .leading, spacing: 6) {
+      if let stopping { stop(stopping) }
+      if !forPerson.isEmpty { tasks(forPerson, title: "Waiting on you · \(LeftRunning.list(forPerson))", symbol: "person.crop.circle.badge.exclamationmark", isBlue: true, canStop: others.isEmpty && stopping == nil) }
+      if !others.isEmpty { tasks(others, title: LeftRunning.title(others), symbol: others.allSatisfy { $0.kind != "subagent" } ? "terminal" : "person.2", isBlue: false, canStop: stopping == nil) }
+      if let goal { line(goal, isWorking: isWorking) }
+    }
+    .padding(.horizontal, 14).padding(.vertical, 8)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .font(.callout).buttonStyle(.link)
+    .glassEffect(.regular, in: .rect(cornerRadius: 16))
+    .opacity(stopping == nil && background.isEmpty && goal == nil ? 0 : 1)
+    .frame(height: stopping == nil && background.isEmpty && goal == nil ? 0 : nil)
+    .onChange(of: background.map(\.id)) { stopAsked = nil }
+  }
+
+  /// False where there is nothing to say, so the lines above the box keep no gap for it.
+  static func isNeeded(_ thread: ThreadModel, _ summary: ThreadSummary?) -> Bool {
+    let summary = thread.made ?? summary
+    return summary?.goal != nil || thread.detail.stopping != nil || (thread.detail.activeRun == nil && summary?.background.isEmpty == false)
+  }
+
+  private func row(_ symbol: String, _ tint: some ShapeStyle, _ title: String, detail: String? = nil, @ViewBuilder actions: () -> some View) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Image(systemName: symbol).foregroundStyle(tint).frame(width: 18).accessibilityHidden(true)
+      Text(title).lineLimit(1).truncationMode(.tail).layoutPriority(1)
+      if let detail { Text(detail).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail) }
+      Spacer(minLength: 8)
+      actions().fixedSize()
+    }
+  }
+
+  private func clock(_ since: Date?) -> some View {
+    TimelineView(.periodic(from: since ?? .now, by: 1)) { context in
+      if let since { Text(Transcript.format(duration: context.date.timeIntervalSince(since))).monospacedDigit().foregroundStyle(.secondary) }
+    }
+  }
+
+  // MARK: Stop
+
+  private func stop(_ stopping: Stopping) -> some View {
+    row(
+      stopping.isUnanswered ? "exclamationmark.triangle.fill" : "stop.circle", stopping.isUnanswered ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary),
+      stopping.isUnanswered ? "The agent does not answer to Stop" : "Stopping…", detail: stopping.isUnanswered ? "It may be short on memory." : nil
+    ) {
+      clock(stopping.since)
+      if stopping.isUnanswered, server?.capabilities["threadForceStop"]?.bool == true || thread.made != nil {
+        Button(isForcing ? "Forcing…" : "Force Stop") { force(stopping) }.disabled(isForcing).help("Ends the agent’s processes")
+      }
+    }
+  }
+
+  private func force(_ stopping: Stopping) {
+    isForcing = true
+    Task {
+      await model.deliver(Command.forceStop(threadId: thread.id.id, runId: stopping.runId), to: server)
+      isForcing = false
+    }
+  }
+
+  // MARK: Background work
+
+  private func tasks(_ tasks: [LeftRunning], title: String, symbol: String, isBlue: Bool, canStop: Bool) -> some View {
+    row(symbol, isBlue ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary), title, detail: tasks.count > 1 && !isBlue ? LeftRunning.list(tasks) : nil) {
+      // The provider gives up on a Stop after ten seconds.
+      let isStopping = stopAsked.map { $0.timeIntervalSinceNow > -10 } ?? false
+      if tasks.count == 1, let child = tasks[0].threadId {
+        Button("Open") { model.show(.thread(child, title: tasks[0].label)) }
+      } else if tasks.count > 1 || (tasks[0].words?.count ?? 0) > 60 {
+        Button("Details") { showsTasks = true }.popover(isPresented: $showsTasks) { list(tasks) }
+      }
+      if canStop {
+        Button(isStopping ? "Stopping…" : "Stop") { stopAsked = .now; model.run(.stop(threadId: thread.id.id), on: server) }
+          .disabled(isStopping).help("Stop what runs in the background")
+          .task(id: stopAsked) {
+            guard stopAsked != nil else { return }
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { stopAsked = nil }
+          }
+      }
+    }
+  }
+
+  private func list(_ tasks: [LeftRunning]) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      ForEach(tasks) { task in
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Image(systemName: task.kind == "subagent" ? "person.2" : task.kind == "monitor" ? "eye" : "terminal").foregroundStyle(.secondary).frame(width: 18)
+          Text(task.label).font(task.kind == "command" ? .callout.monospaced() : .callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+          Spacer(minLength: 8)
+          if let child = task.threadId { Button("Open") { showsTasks = false; model.show(.thread(child, title: task.label)) }.buttonStyle(.link) }
+        }
+      }
+    }
+    .padding(16).frame(width: 380)
+  }
+
+  // MARK: Goal
+
+  private func line(_ goal: Goal, isWorking: Bool) -> some View {
+    let driver = summary.flatMap { summary in server?.providers.first { $0["instanceId"]?.string == summary.model?.agentId }?["driver"]?.string }
+    return row("target", .secondary, [goal.title(isWorking: isWorking), goal.usage].compactMap(\.self).joined(separator: " · "), detail: goal.objective) {
+      Button("Show") { showsGoal = true }
+        .popover(isPresented: $showsGoal) {
+          ScrollView { Text(goal.objective).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(16) }
+            .scrollBounceBehavior(.basedOnSize).frame(width: 360).frame(maxHeight: 320).fixedSize(horizontal: false, vertical: true)
+        }
+      if goal.canResume(driver: driver, isBusy: isWorking) { Button("Resume") { tell("/goal resume") } }
+      if goal.canClear(driver: driver) { Button("Clear") { tell("/goal clear") } }
+    }
+  }
+
+  private func tell(_ text: String) { model.run(.send(threadId: thread.id.id, text: text, delivery: .auto), on: server) }
+}

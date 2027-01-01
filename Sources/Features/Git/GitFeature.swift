@@ -8,12 +8,12 @@ package enum GitFeature: FeatureModule {
   package static func add(to app: inout Extensions) {
     app.detailRows += [
       DetailRow("scripts", in: .machine, order: 30, item: .scripts) { _ in ScriptRow() },
-      DetailRow("worktreeSetup", in: .machine, order: 40) { SetupRow(thread: $0) },
       DetailRow("branch", in: .git, order: 10, item: .branch) { BranchRow(thread: $0) },
       DetailRow("gitAction", in: .git, order: 30, item: .gitActions) { ActionRow(thread: $0) },
       DetailRow("repositories", in: .git, order: 50, item: .repositories) { RepositoryRows(thread: $0).id($0.ref) },
     ]
     app.overlay { GitHost() }
+    app.threadBanner { SetupBanner(thread: $0) }
     // The message box has T3's same command for where a new thread starts, so it keeps that half.
     let forNewThreads = app.commands.first { $0.id == "composer.branch" }
     app.commands.removeAll { $0.id == "composer.branch" }

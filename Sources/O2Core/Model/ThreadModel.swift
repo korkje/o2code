@@ -71,11 +71,14 @@ import T3Kit
 
   /// For a test run: made-up content in place of the server's.
   private var isPretending = false
+  /// What the list would say of it.
+  package private(set) var made: ThreadSummary?
   package func pretend(_ snapshot: JSON) {
     guard AppModel.isStudio else { return }
     var made = ThreadDetail()
     _ = made.apply(snapshot)
     (isPretending, detail, blocks, pending) = (true, made, Transcript.blocks(made), made.pending)
+    self.made = snapshot["shell"].flatMap(ThreadSummary.made)
   }
 
   private func show(_ next: ThreadDetail, _ blocks: [Block]) {

@@ -106,7 +106,7 @@ package struct PanelClosing {
 
 /// A row in the details card beside a thread.
 package struct DetailRow: Identifiable {
-  package enum Section: Int, CaseIterable { case machine, git, servers, automations, lineage, sideChats, usage }
+  package enum Section: Int, CaseIterable { case machine, git, servers, automations, lineage, sideChats, tasks, usage }
   package let id: String
   package let section: Section
   /// Low numbers first. The built-in rows use 10, 20 and so on.

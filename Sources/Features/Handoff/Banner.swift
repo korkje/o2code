@@ -13,6 +13,9 @@ struct HandoffBanner: View {
     let ref = thread.id
     let facts = model.thread(ref)?.moveFacts
     PendingMoveRequest(thread: thread)
+    ForEach(thread.detail.entries.filter { $0.isLocal && $0.content == .linkRequest }) { entry in
+      if let request = LinkRequest(entry.request) { LinkAsk(thread: ref, request: request).id(entry.id) }
+    }
     if let departure = facts?.departure {
       switch departure.state {
       case .pending:
@@ -56,6 +59,46 @@ struct HandoffBanner: View {
 extension Entry {
   /// An agent's request to move, still waiting for its answer.
   var isMoveRequest: Bool { isLocal && content == .moveRequest }
+}
+
+/// An agent asks for a link to another machine. The person says which one, and what agents may do there.
+private struct LinkAsk: View {
+  @Environment(AppModel.self) private var model
+  let thread: Ref
+  let request: LinkRequest
+  @State private var form: LinkForm?
+  @State private var isDeclining = false
+  @State private var problem: String?
+
+  var body: some View {
+    let server = model.server(thread.server)
+    VStack(alignment: .leading, spacing: 10) {
+      Label(request.title, systemImage: "link").font(.headline)
+      if !request.reason.isEmpty { Text(request.reason).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+      if let problem = problem ?? HandoffStore.shared.linksOff[thread.server] { Label(problem, systemImage: "exclamationmark.triangle").font(.callout) }
+      HStack {
+        Spacer()
+        Button("Decline") {
+          guard let server else { return }
+          isDeclining = true
+          problem = nil
+          Task {
+            do { try await HandoffStore.shared.decline(request, on: server) } catch { problem = error.localizedDescription }
+            isDeclining = false
+          }
+        }
+        Button(request.url == nil && request.environmentId == nil ? "Choose Machine…" : "Review Link…") {
+          form = LinkForm(server: thread.server, request: request, model: model)
+        }
+        .buttonStyle(.glassProminent)
+      }
+      .controlSize(.large).disabled(isDeclining || server?.status != .online)
+    }
+    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+    .glassEffect(.regular, in: .rect(cornerRadius: 20))
+    .accessibilityElement(children: .contain)
+    .sheet(item: $form) { LinkSheet(form: $0).environment(model) }
+  }
 }
 
 private struct Working: View {

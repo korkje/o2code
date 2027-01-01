@@ -2,7 +2,7 @@ import T3Kit
 
 /// What the details card can show, by T3's names and with T3's defaults (threadDetailsItems.ts).
 package enum CardItem: String, CaseIterable, Identifiable {
-  case environment, workspace, openIn, scripts, branch, gitActions, repositories, changes, servers, automations, lineage, sideChats, usage
+  case environment, workspace, openIn, scripts, branch, gitActions, repositories, changes, servers, automations, lineage, sideChats, tasks, usage
 
   package var id: Self { self }
 
@@ -20,6 +20,7 @@ package enum CardItem: String, CaseIterable, Identifiable {
     case .automations: "Automations"
     case .lineage: "Lineage"
     case .sideChats: "Side Chats"
+    case .tasks: "Tasks"
     case .usage: "Usage Limits"
     }
   }

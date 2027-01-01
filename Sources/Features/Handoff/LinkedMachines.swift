@@ -14,16 +14,34 @@ import T3Kit
   var problem: String?
   /// For a test run only: the one address to use.
   var address: String?
+  /// Set when an agent asked for the link, and its request is what gets answered.
+  let request: LinkRequest?
+  /// Needed for an address this app knows nothing of. It lives only here and in the answer.
+  var code = ""
 
   /// With `link` it is linked again, which is how T3 changes its access.
   init(server: Server.ID, link: PeerLink? = nil, model: AppModel) {
     self.server = server
+    request = nil
     let others = Self.candidates(for: server, model)
     if let link {
       target = others.first { $0.environmentId == link.environmentId }?.id
       access = link.access
     } else if others.count == 1 {
       target = others[0].id
+    }
+  }
+
+  init(server: Server.ID, request: LinkRequest, model: AppModel) {
+    self.server = server
+    self.request = request
+    access = request.access
+    guard request.url == nil else { return }
+    let others = Self.candidates(for: server, model)
+    if let id = request.environmentId {
+      target = others.first { $0.environmentId == id }?.id
+    } else if let hint = request.hint {
+      target = others.compactMap { other in LinkRequest.rank(other.name, hint: hint).map { (id: other.id, rank: $0) } }.min { $0.rank < $1.rank }?.id
     }
   }
 
@@ -217,22 +235,33 @@ struct LinkSheet: View {
     }
     VStack(alignment: .leading, spacing: 14) {
       VStack(alignment: .leading, spacing: 4) {
-        Text("Link \(source) to \(target?.name ?? "another machine")").font(.headline)
+        Text("Link \(source) to \(target?.name ?? form.request?.host ?? "another machine")").font(.headline)
         Text(
           "Agents here can then launch, message and wait on threads there. It appears under Authorized clients in that machine’s Sharing & access, where it can be revoked."
         )
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
-      Picker("Machine", selection: $form.target) {
-        if form.target == nil { Text("Choose a Machine").tag(Server.ID?.none) }
-        ForEach(others) { Text($0.name).tag(Optional($0.id)) }
+      if let address = form.request?.url {
+        VStack(alignment: .leading, spacing: 6) {
+          LabeledContent("Address") { Text(address).textSelection(.enabled) }
+          SecureField("Pairing code", text: $form.code, prompt: Text("From Sharing & access on that machine")).textFieldStyle(.roundedBorder)
+          Text("The agent gave this address. Make sure it is a machine you know.").font(.caption).foregroundStyle(.secondary)
+        }
+        .disabled(form.isLinking)
+      } else {
+        Picker("Machine", selection: $form.target) {
+          if form.target == nil { Text("Choose a Machine").tag(Server.ID?.none) }
+          ForEach(others) { Text($0.name).tag(Optional($0.id)) }
+        }
+        .fixedSize()
+        .disabled(form.isLinking)
+        if others.isEmpty { Text("Connect to the other machine under Settings first.").font(.callout).foregroundStyle(.secondary) }
       }
-      .fixedSize()
-      .disabled(form.isLinking)
       if isLinked {
-        Text("Already linked. Linking again renews it with the access you pick.").font(.callout).foregroundStyle(.secondary)
+        Text(form.request == nil ? "Already linked. Linking again renews it with the access you pick." : "Already linked. The agent can use that link as it is.")
+          .font(.callout).foregroundStyle(.secondary)
       }
-      VStack(alignment: .leading, spacing: 6) {
+      if form.request == nil || !isLinked { VStack(alignment: .leading, spacing: 6) {
         Picker("What agents here may do there", selection: $form.access) {
           ForEach(LinkAccess.choices, id: \.self) { Text($0.name).tag($0) }
         }
@@ -240,7 +269,7 @@ struct LinkSheet: View {
         .disabled(form.isLinking)
         Text("\(form.access.detail) \(LinkAccess.limits)")
           .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      }
+      } }
       // The server's words say how to set it right, so they are shown whole.
       if let problem = blocked ?? form.problem {
         Label(problem, systemImage: "exclamationmark.triangle").font(.callout).textSelection(.enabled)
@@ -253,8 +282,14 @@ struct LinkSheet: View {
         }
         Spacer()
         Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction).disabled(form.isLinking)
-        Button("Link") { Task { await store.makeLink(form, in: model) } }
-          .keyboardShortcut(.defaultAction).disabled(form.isLinking || target == nil || blocked != nil)
+        Button(form.request != nil && isLinked ? "Use This Link" : "Link") {
+          Task {
+            guard let request = form.request else { return await store.makeLink(form, in: model) }
+            if await store.answer(request, with: form, useExisting: isLinked, in: model) { dismiss() }
+          }
+        }
+        .keyboardShortcut(.defaultAction)
+        .disabled(form.isLinking || (form.request?.url != nil ? form.code.allSatisfy(\.isWhitespace) : target == nil || blocked != nil && !(form.request != nil && isLinked)))
       }
     }
     .padding(20)
@@ -262,5 +297,7 @@ struct LinkSheet: View {
     .interactiveDismissDisabled(form.isLinking)
     // What went wrong was about the other choice.
     .onChange(of: form.target) { form.problem = nil }
+    .onDisappear { form.code = "" }
+    .task { if form.request != nil, let server = model.server(form.server) { await store.readLinks(server) } }
   }
 }

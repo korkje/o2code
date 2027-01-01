@@ -69,6 +69,10 @@ package struct AgentThreadBanners: View {
         ForEach(watch.requests.filter { $0.status == "pending" }) { request in
           SecretRequestCard(server: server, request: request).id(request.id)
         }
+        ForEach(thread.detail.entries.filter { $0.isLocal && $0.content == .feedbackRequest }) { entry in
+          if let report = FeedbackReport(entry.request) { FeedbackCard(server: server, report: report).id(entry.id) }
+        }
+        SignInBanners(server: server, thread: thread)
         ProviderBanner(server: server, provider: server.shell.threads[thread.id.id]?.model?.agentId)
         if let limit = watch.limit { LimitBanner(server: server, threadID: thread.id.id, limit: limit) }
         ForEach(AgentsStudio.shared.requests) { SecretRequestCard(server: server, request: $0) }
@@ -85,12 +89,12 @@ package struct AgentThreadBanners: View {
 }
 
 /// Banners a person closed stay closed until the app quits, so another thread can't bring them back.
-@Observable private final class Dismissed {
+@Observable final class Dismissed {
   static let shared = Dismissed()
   var keys: Set<String> = []
 }
 
-private struct Banner<Actions: View>: View {
+struct Banner<Actions: View>: View {
   let symbol: String
   let title: String
   var message: String?
@@ -118,7 +122,7 @@ private struct Banner<Actions: View>: View {
 }
 
 /// The surface the app's own cards above the message box have.
-private struct Card<Content: View>: View {
+struct Card<Content: View>: View {
   @ViewBuilder let content: () -> Content
 
   var body: some View {
@@ -163,9 +167,14 @@ private struct LimitBanner: View {
     // The reset passes while the banner is up.
     TimelineView(.periodic(from: .now, by: 30)) { context in
       Banner(symbol: "gauge.with.dots.needle.100percent", title: limit.title(), message: limit.description(now: context.date)) {
-        if limit.canSchedule, let reset = limit.resetAt, reset > context.date {
-          Button(limit.autoResume ? "Don’t Resume at Reset" : "Resume at Reset") { change("autoResume", to: !limit.autoResume) }
-          Button(limit.snooze ? "Don’t Snooze" : "Snooze Until Reset") { change("snooze", to: !limit.snooze) }
+        if limit.canSchedule, let reset = limit.resetAt {
+          let isPast = reset <= context.date
+          Button(limit.autoResume ? "Don’t Resume at Reset" : isPast ? "Resume Now" : "Resume at Reset") { change("autoResume", to: !limit.autoResume) }
+          if !isPast { Button(limit.snooze ? "Wake Now" : "Snooze Until Reset") { change("snooze", to: !limit.snooze) } }
+        }
+        if limit.isWorkspaceLimit {
+          Button("Copy Request for Admin") { copyText(Banners.adminRequest) }
+            .help("Copies a message to send to whoever runs your ChatGPT workspace")
         }
       }
     }

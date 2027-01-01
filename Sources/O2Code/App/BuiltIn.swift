@@ -22,6 +22,7 @@ enum BuiltIn: FeatureModule {
       DetailRow("changes", in: .git, order: 40, item: .changes) { ChangesRow(thread: $0) },
       DetailRow("lineage", in: .lineage, order: 10, item: .lineage) { LineageRows(thread: $0).id($0.ref) },
       DetailRow("sideChats", in: .sideChats, order: 10, item: .sideChats) { SideChatRows(thread: $0) },
+      DetailRow("tasks", in: .tasks, order: 10, item: .tasks) { TaskRows(thread: $0).id($0.ref) },
     ]
   }
 

@@ -28,6 +28,8 @@ public enum Command: Sendable {
   case unqueue(threadId: String, runId: String), sendQueuedNow(threadId: String, runId: String, activeRunId: String)
   case decide(threadId: String, requestId: String, decision: String)
   case answer(threadId: String, requestId: String, answers: [String: JSON])
+  /// Puts a question aside without an answer.
+  case dismiss(threadId: String, requestId: String)
   case setModel(threadId: String, ModelChoice)
   case setMode(threadId: String, RuntimeMode)
   case setPlanning(threadId: String, Bool)
@@ -96,6 +98,7 @@ public enum Command: Sendable {
       fields = command("runtime-request.respond", id, ["requestId": .string(request), "decision": .string(decision)])
     case .answer(let id, let request, let answers):
       fields = command("runtime-request.respond", id, ["requestId": .string(request), "answers": .object(answers)])
+    case .dismiss(let id, let request): fields = command("thread.user-input.dismiss", id, ["requestId": .string(request)])
     case .setModel(let id, let choice): fields = command("thread.model-selection.set", id, ["modelSelection": choice.json])
     case .setMode(let id, let mode): fields = command("thread.runtime-mode.set", id, ["runtimeMode": .string(mode.rawValue)])
     case .setPlanning(let id, let on): fields = command("thread.interaction-mode.set", id, ["interactionMode": on ? "plan" : "default"])

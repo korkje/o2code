@@ -56,6 +56,8 @@ public struct Entry: Identifiable, Equatable, Sendable {
     /// Another agent. Its thread is known unless it came in some other way, and has an environment when it is on another machine.
     case agent(threadId: String?, environmentId: String?, title: String?)
     case schedule
+    /// The script of a workflow, which opens its thread.
+    case workflow(name: String)
     case t3Code
 
     init?(_ json: JSON) {
@@ -73,6 +75,12 @@ public struct Entry: Identifiable, Equatable, Sendable {
   public let id: String
   /// Nil for what the person wrote.
   public var sender: Sender?
+  /// The server that an agent's notice asks to sign in to, with the agent's own thread.
+  public var signIn: (server: String, threadId: String)? { signInServer.flatMap { server in signInThread.map { (server, $0) } } }
+  private var signInServer: String?
+  private var signInThread: String?
+  /// What an agent asks the person for, as the server wrote it, while it waits.
+  public private(set) var request: JSON?
   /// Shown as one line until it is opened, so what the person wrote is easy to find.
   public var isFolded: Bool { sender != nil && sender != .t3Code }
   /// Who wrote it, when that was a guest.
@@ -147,13 +155,15 @@ public struct Entry: Identifiable, Equatable, Sendable {
       // Older versions of T3 Code put this in the text.
       let words = sender == nil ? text : text.replacing(/^\[Triggered by schedule task: [^\r\n]+\]\r?\n\r?\n/, with: "")
       if words != text { sender = .schedule }
+      if json["workflowScript"]?.bool == true { sender = .workflow(name: Self.workflowName(text)) }
       let guestWords = json["context"]?["guest"]
       guest = guestWords?["name"]?.string
       delivery = Self.delivery(json, status: status)
       startsFresh = json["freshContext"]?.bool == true
       if let from = json["modelSwitch"]?["from"].flatMap(ModelChoice.init), let to = json["modelSwitch"]?["to"].flatMap(ModelChoice.init) { modelSwitch = ModelSwitch(from: from, to: to) }
       if messageId?.wholeMatch(of: /thread:import:[0-9a-f]+:continue/) != nil { movedFrom = Related(json["linkedSender"]) }
-      content = .user(guestWords?["text"]?.string ?? words, attachments: (json["attachments"]?.array ?? []).map {
+      let isScript = if case .workflow = sender { true } else { false }
+      content = .user(isScript ? "````\n\(words)\n````" : guestWords?["text"]?.string ?? words, attachments: (json["attachments"]?.array ?? []).map {
         Attachment(
           id: $0["id"]?.string ?? "", name: $0["name"]?.string ?? "Attachment", mimeType: $0["mimeType"]?.string ?? "",
           isImage: $0["type"]?.string == "image", bytes: $0["fullSizeBytes"]?.int ?? $0["sizeBytes"]?.int)
@@ -199,7 +209,9 @@ public struct Entry: Identifiable, Equatable, Sendable {
       })
     case "subagent": content = .subagent(json["title"]?.string ?? json["prompt"]?.string ?? "", threadId: json["childThreadId"]?.string)
     case "error": content = .error(json["failure"]?["message"]?.string ?? "Something went wrong.")
-    case "system_notice", "run_interrupt_result": content = .notice(json["message"]?.string ?? "")
+    case "system_notice", "run_interrupt_result":
+      content = .notice(json["message"]?.string ?? "")
+      (signInServer, signInThread) = (json["mcpSignIn"]?["server"]?.string, json["providerThreadId"]?.string)
     case "run_interrupt_request":
       // Shown with what came of it.
       stopRequest = StopRequest(by: Related(json["stoppedBy"]), unresponsiveSince: json["unresponsiveAt"]?.date)
@@ -207,6 +219,7 @@ public struct Entry: Identifiable, Equatable, Sendable {
     case "thread_created": content = .notice(json["title"]?.string.map { "Created thread · \($0)" } ?? "Created a thread")
     case "link_request", "feedback_request":
       content = Self.outcome(json, type: type, isLocal: isLocal).map(Content.notice) ?? (type == "link_request" ? .linkRequest : .feedbackRequest)
+      if [.linkRequest, .feedbackRequest].contains(content) { request = json }
     case "notification": content = .notice(json["summary"]?.string ?? "Notification")
     case "compaction": content = .notice(Self.compaction(json, status: status))
     case "handoff": content = .notice("Context handoff")
@@ -221,6 +234,14 @@ public struct Entry: Identifiable, Equatable, Sendable {
     case "fork": content = .notice("Forked from another conversation")
     default: content = .unknown(type)
     }
+  }
+
+  /// The name in the script's `meta`, or else what it says it does.
+  static func workflowName(_ script: String) -> String {
+    for key in ["name", "description"] {
+      if let match = try? Regex("\\b\(key):\\s*(['\"`])(.+?)\\1").firstMatch(in: script.prefix(4_000)), let name = match.output[2].substring { return String(name) }
+    }
+    return "Workflow"
   }
 
   /// Agents run commands as `/bin/zsh -lc "…"`; people want to read the inner command.
@@ -305,6 +326,8 @@ public struct PendingRequest: Identifiable, Equatable, Sendable {
       public var label: String
       public var detail: String
       public var value: String
+      /// What it would look like, in Markdown.
+      public var preview: String?
       public var id: String { value }
     }
     public let id: String
@@ -316,20 +339,57 @@ public struct PendingRequest: Identifiable, Equatable, Sendable {
     public var fewest = 1
     public var most = Int.max
     public var allowsOther: Bool
+    /// Words that stand in the answer from the start.
+    public var beginning = ""
+    /// It can be passed over.
+    public var isOptional = false
+  }
+
+  public struct Approval: Equatable, Sendable {
+    public var kind: String
+    public var prompt: String
+    public var folder: String?
+    public var reason: String?
+    public var appName: String?
+    /// Why the agent asks although it has full access.
+    public var override: String?
+    public var hooks: [Hook]
+    public var decisions: [Decision]
+  }
+
+  /// A line about the push that a repository's hooks are asked to run for.
+  public struct Hook: Equatable, Sendable {
+    public var label: String
+    public var name: String?
+    public var code: String
+  }
+
+  /// How an answer reaches the agent.
+  public enum Reach: Equatable, Sendable {
+    case live
+    /// The agent is gone, and the answer goes to it as a message.
+    case message
+    /// Nothing waits for the answer any more.
+    case none
   }
 
   public enum Kind: Equatable, Sendable {
-    case approval(kind: String, prompt: String, folder: String?, reason: String?, decisions: [Decision])
+    case approval(Approval)
     case questions([Question])
   }
 
   public struct Decision: Identifiable, Equatable, Sendable {
     public let id: String
     public var label: String
+    /// What to know before choosing it.
+    public var warning: String?
   }
 
   public let id: String
   public var kind: Kind
+  public var reach = Reach.live
+  /// A question that can be put aside without an answer.
+  public var canDismiss = false
 }
 
 /// One open thread, kept current by `orchestration.subscribeThread`.
@@ -357,7 +417,7 @@ public struct ThreadDetail: Sendable {
   private var checkpoints: [Checkpoint] = []
   /// Scopes of other repositories in the project; the thread itself goes back by its own.
   private var repositoryScopes: Set<String> = []
-  private var requests: [String: (status: String, createdAt: String)] = [:]
+  private var requests: [String: (status: String, createdAt: String, reach: PendingRequest.Reach)] = [:]
   private var requestItems: [String: JSON] = [:]
   /// What people wrote, by message id. A waiting message has no entry yet, only this.
   private var written: [String: String] = [:]
@@ -517,7 +577,8 @@ public struct ThreadDetail: Sendable {
 
   private mutating func track(_ request: JSON) {
     guard let id = request["id"]?.string else { return }
-    requests[id] = (request["status"]?.string ?? "", request["createdAt"]?.string ?? "")
+    let reach: PendingRequest.Reach = switch request["responseCapability"]?["type"]?.string { case "message": .message; case "not_resumable": .none; default: .live }
+    requests[id] = (request["status"]?.string ?? "", request["createdAt"]?.string ?? "", reach)
   }
 
   private mutating func track(requestItem item: JSON) {
@@ -527,29 +588,42 @@ public struct ThreadDetail: Sendable {
 
   /// What the agent waits for, oldest first.
   public var pending: [PendingRequest] {
-    requests.filter { $0.value.status == "pending" }.sorted { $0.value.createdAt < $1.value.createdAt }.compactMap { id, _ in
+    requests.filter { $0.value.status == "pending" }.sorted { $0.value.createdAt < $1.value.createdAt }.compactMap { id, state in
       guard let item = requestItems[id] else { return nil }
       switch item["type"]?.string {
       case "approval_request":
         let offered = (item["options"]?.array ?? []).compactMap { option in
-          option["decision"]?.string.map { PendingRequest.Decision(id: $0, label: option["label"]?.string ?? $0) }
+          option["decision"]?.string.map {
+            PendingRequest.Decision(
+              id: $0, label: option["scope"]?.string == "project" ? "Always Allow in This Project" : option["label"]?.string ?? $0, warning: option["warning"]?.string)
+          }
         }
         let fallback = [
-          PendingRequest.Decision(id: "accept", label: "Allow Once"),
-          PendingRequest.Decision(id: "acceptForSession", label: "Allow for Session"),
+          PendingRequest.Decision(id: "cancel", label: "Cancel"),
           PendingRequest.Decision(id: "decline", label: "Decline"),
+          PendingRequest.Decision(id: "acceptForSession", label: "Always Allow This Session"),
+          PendingRequest.Decision(id: "accept", label: "Approve"),
         ]
         let (prompt, folder) = Self.prompt(item["prompt"]?.string ?? "")
         return PendingRequest(
           id: id,
-          kind: .approval(
-            kind: item["requestKind"]?.string ?? "", prompt: prompt, folder: folder,
-            reason: item["reason"]?.string, decisions: offered.isEmpty ? fallback : offered))
+          kind: .approval(.init(
+            kind: item["requestKind"]?.string ?? "", prompt: prompt, folder: folder, reason: item["reason"]?.string, appName: item["appName"]?.string,
+            override: item["fullAccessOverride"]?.string, hooks: Self.hooks(item["pushHooks"]), decisions: offered.isEmpty ? fallback : offered)),
+          reach: state.reach)
       case "user_input_request":
-        return PendingRequest(id: id, kind: .questions((item["questions"]?.array ?? []).compactMap(Self.question)))
+        return PendingRequest(id: id, kind: .questions((item["questions"]?.array ?? []).compactMap(Self.question)), reach: state.reach,
+          canDismiss: state.reach == .message || item["responseMode"]?.string == "message")
       default: return nil
       }
     }
+  }
+
+  private static func hooks(_ json: JSON?) -> [PendingRequest.Hook] {
+    guard let json else { return [] }
+    return [.init(label: "Branch", code: json["branch"]?.string ?? "")]
+      + (json["files"]?.array ?? []).compactMap { $0.string.map { .init(label: "Hook file", code: $0) } }
+      + (json["commands"]?.array ?? []).map { .init(label: "Configured hook", name: $0["name"]?.string, code: $0["command"]?.string ?? "") }
   }
 
   /// Codex writes the command, then a `cwd …` line and sometimes a `network …` line. The folder is
@@ -567,10 +641,11 @@ public struct ThreadDetail: Sendable {
     return .init(
       id: id, header: json["header"]?.string ?? "", text: json["question"]?.string ?? "",
       options: (json["options"]?.array ?? []).compactMap { option in
-        option["label"]?.string.map { .init(label: $0, detail: option["description"]?.string ?? "", value: option["value"]?.string ?? $0) }
+        option["label"]?.string.map { .init(label: $0, detail: option["description"]?.string ?? "", value: option["value"]?.string ?? $0, preview: option["preview"]?.string) }
       },
       allowsSeveral: json["multiSelect"]?.bool ?? false, fewest: fewest,
-      most: max(fewest, json["maxSelections"]?.int ?? .max), allowsOther: json["allowCustomAnswer"]?.bool ?? true)
+      most: max(fewest, json["maxSelections"]?.int ?? .max), allowsOther: json["allowCustomAnswer"]?.bool ?? true,
+      beginning: json["initialAnswer"]?.string ?? "", isOptional: json["required"]?.bool == false)
   }
 
   // MARK: History

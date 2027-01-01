@@ -92,15 +92,23 @@ enum Banners {
     /// Waiting for a reset makes sense only when one is still ahead of the stop.
     var canSchedule = false
 
-    func title() -> String { code?.hasPrefix("chatgpt") == true ? "ChatGPT usage limit reached" : "Usage limit reached" }
+    /// A ChatGPT workspace's own limit, which only its admin can raise.
+    var isWorkspaceLimit: Bool { code == "subscription_sharing_workplace_individual_usage_limit_exceeded" }
+
+    func title() -> String { isWorkspaceLimit || code == "subscription_sharing_usage_limit_exceeded" || code?.hasPrefix("chatgpt") == true ? "ChatGPT usage limit reached" : "Usage limit reached" }
 
     func description(now: Date) -> String {
+      if isWorkspaceLimit { return "You’ve reached your workspace’s limit for using your ChatGPT plan in other apps." }
       guard let resetAt else { return "Reset time unavailable; retry manually" }
       let time = Banners.upcoming(resetAt, now: now)
       if autoResume, canSchedule, resetAt > now { return "Resumes \(time)" }
       return resetAt <= now ? "Reset \(time)" : "Resets \(time)"
     }
   }
+
+  /// OpenAI fixed this wording. The person sends it themselves.
+  static let adminRequest =
+    "I've reached the limit for using my ChatGPT plan in T3 Code. Could you increase our workspace's usage limits so I can continue?\n\nGo to admin.openai.com → Workspace → Usage limits. Thank you!"
 
   static func upcoming(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
     let time = date.formatted(date: .omitted, time: .shortened)

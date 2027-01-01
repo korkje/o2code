@@ -312,12 +312,13 @@ struct BlockRenderer {
       }
       return text.prefix(low).trimmingCharacters(in: .whitespaces) + "…"
     }
-    let name = cut(sender.name, to: widest / 2)
+    let isScript = if case .workflow = entry.sender { true } else { false }
+    let name = cut(sender.name, to: isScript ? widest - 60 : widest / 2)
     let room = widest - 68 - (name as NSString).size(withAttributes: [.font: font]).width
-    let first = entry.content.text.split(whereSeparator: \.isNewline).first { !$0.allSatisfy(\.isWhitespace) }.map(String.init) ?? ""
+    let first = isScript ? "" : entry.content.text.split(whereSeparator: \.isNewline).first { !$0.allSatisfy(\.isWhitespace) }.map(String.init) ?? ""
     let plain = MessageText.render(String(first.prefix(400)), [:]).string.replacing("\t", with: " ").trimmingCharacters(in: .whitespaces)
     let toggle = TranscriptAction(.toggle, entry.id).url
-    let out = NSMutableAttributedString(attributedString: Self.symbol(entry.sender == .schedule ? "calendar.badge.clock" : "bubble.left.and.bubble.right", color: .secondaryLabelColor))
+    let out = NSMutableAttributedString(attributedString: Self.symbol(isScript ? "point.3.connected.trianglepath.dotted" : entry.sender == .schedule ? "calendar.badge.clock" : "bubble.left.and.bubble.right", color: .secondaryLabelColor))
     out.append(NSAttributedString(string: "  "))
     out.addAttribute(.link, value: sender.link ?? toggle, range: NSRange(location: 0, length: out.length))
     var named: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.secondaryLabelColor, .link: sender.link ?? toggle]

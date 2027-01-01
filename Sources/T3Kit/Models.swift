@@ -284,7 +284,10 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
   public private(set) var issues: [LinkedIssue]
   public private(set) var runningSubagents: Int
   /// The agent works on until it has reached a goal it was given.
-  public private(set) var hasGoal: Bool
+  public var hasGoal: Bool { goal?.status == "active" }
+  public private(set) var goal: Goal?
+  /// What the agent left running. While a turn runs, the server leaves out what belongs to it.
+  public private(set) var background: [LeftRunning]
   private var visitedAt: Date?
   /// Taken off where groups are not shown.
   public var group: ThreadGroup?
@@ -324,7 +327,8 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     pullRequests = LinkedPullRequest.of(json)
     issues = (json["issues"]?.array ?? []).compactMap(LinkedIssue.init)
     runningSubagents = json["runningSubagentCount"]?.int ?? 0
-    hasGoal = json["goal"]?["status"]?.string == "active"
+    goal = Goal(json["goal"])
+    self.background = (json["pendingBackgroundTasks"]?.array ?? []).compactMap(LeftRunning.init)
     visitedAt = json["lastVisitedAt"]?.date
     group = json["group"].flatMap(ThreadGroup.init)
     moveFacts = MoveFacts(json, archived: archived)
@@ -383,6 +387,9 @@ public struct ThreadSummary: Identifiable, Hashable, Sendable {
     let finished = json["latestRunQuiet"]?.bool == true ? json["lastResultAt"]?.date : json["latestRunCompletedAt"]?.date
     if let finished, let visited = json["lastVisitedAt"]?.date { isUnread = finished > visited } else { isUnread = false }
   }
+
+  /// One from a file, for a test run.
+  public static func made(_ json: JSON) -> ThreadSummary? { ThreadSummary(json) }
 
   /// The same order of precedence T3's own sidebar uses.
   private static func status(_ json: JSON) -> Status {

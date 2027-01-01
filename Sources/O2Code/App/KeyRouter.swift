@@ -22,6 +22,7 @@ final class KeyRouter {
   func handles(_ event: NSEvent) -> Bool {
     guard event.window === window, window.attachedSheet == nil else { return false }
     if (window.firstResponder as? NSTextInputClient)?.hasMarkedText() == true { return false }
+    if QuestionKeys.handles(event, isWriting: holds("editableFocus"), isInMessageBox: holds("composerFocus")) { return true }
     let presses = Self.presses(event)
     let rules = Choices.shared.sendNeedsCommand(model.draft) ? Self.rules(model).withCommandReturnFree : Self.rules(model)
     guard rules.knows(presses) else { return false }

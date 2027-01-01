@@ -67,7 +67,7 @@ struct SideThreadView: View {
   private var bottom: some View {
     VStack(spacing: 10) {
       ForEach(thread.pending.prefix(1)) { request in
-        RequestCard(threadId: thread.id.id, request: request, waiting: thread.pending.count - 1).id(request.id)
+        RequestCard(thread: thread.id, request: request, waiting: thread.pending.count - 1).id(request.id)
       }
       if summary?.isSideChat == true || (isAlone && summary?.isChild == false) {
         SideReply(thread: thread, isAlone: isAlone)

@@ -25,6 +25,50 @@ struct LinkAccess: Hashable {
     "An agent never gets more access there than its own mode here. Below full access, it can change only threads this link started, not that machine’s own threads, projects or settings."
 }
 
+/// An agent's ask for a link to another machine.
+struct LinkRequest: Equatable {
+  var id: String
+  var threadId: String
+  var reason: String
+  var url: String?
+  /// The machine it named. What answered at an address it named proves nothing, so that one is left out.
+  var environmentId: String?
+  var label: String?
+  /// The person's own words for a machine, such as "my server".
+  var hint: String?
+  var access: LinkAccess
+
+  init?(_ item: JSON?) {
+    guard let item, let id = item["id"]?.string, let threadId = item["threadId"]?.string else { return nil }
+    (self.id, self.threadId) = (id, threadId)
+    reason = item["reason"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    url = item["url"]?.string
+    environmentId = url == nil ? item["environmentId"]?.string : nil
+    label = url == nil ? item["label"]?.string : nil
+    hint = item["hint"]?.string
+    access = item["requestedAccess"]?.string.map { LinkAccess($0) } ?? LinkAccess(RuntimeMode.askFirst)
+  }
+
+  /// The address without what could be a secret in it.
+  var host: String? { url.map { address in URL(string: address).flatMap { url in url.host().map { $0 + (url.port.map { ":\($0)" } ?? "") } } ?? "another machine" } }
+  var title: String { host.map { "Link \($0) to this machine?" } ?? label.map { "Link \($0) to this machine?" } ?? "Link another machine to this one?" }
+
+  /// How well a machine's name fits the hint; nil when it does not.
+  static func rank(_ name: String, hint: String) -> Int? {
+    let name = name.trimmingCharacters(in: .whitespaces).lowercased()
+    var wanted = hint.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    for word in ["my ", "our ", "the "] where wanted.hasPrefix(word) { wanted = String(wanted.dropFirst(word.count)).trimmingCharacters(in: .whitespaces) }
+    guard !wanted.isEmpty, !name.isEmpty else { return nil }
+    if name == wanted { return 0 }
+    if name.hasPrefix(wanted) { return 1 }
+    if name.contains(wanted) { return 2 }
+    let words = { (text: String) in " " + text.split { !$0.isLetter && !$0.isNumber }.joined(separator: " ") + " " }
+    return words(wanted).contains(words(name)) ? 3 : nil
+  }
+
+  func answer(_ answer: JSON) -> JSON { ["threadId": .string(threadId), "turnItemId": .string(id), "answer": answer] }
+}
+
 /// A link from a machine to another one, as `peerLinks.list` gives it.
 struct PeerLink: Identifiable, Equatable {
   var environmentId: String

@@ -102,8 +102,17 @@ struct WorktreeSetup: Equatable {
   }
 }
 
-/// A quiet card row while a new worktree is being set up, and when that went wrong.
-struct SetupRow: View {
+struct SetupBanner: View {
+  @Environment(AppModel.self) private var model
+  let thread: ThreadModel
+
+  var body: some View {
+    if let summary = model.thread(thread.id) { SetupCard(thread: summary) }
+  }
+}
+
+/// Above the message box while a new worktree is being set up, and when that went wrong.
+struct SetupCard: View {
   @Environment(AppModel.self) private var model
   let thread: ThreadSummary
 
@@ -122,9 +131,15 @@ struct SetupRow: View {
     let connection = model.server(thread.serverId)?.connection
     VStack(alignment: .leading, spacing: 0) {
       if let setup {
-        content(setup)
+        content(setup).buttonStyle(.plain).padding(.horizontal, 14).padding(.vertical, 10)
+          .glassEffect(.regular, in: .rect(cornerRadius: 20))
       } else if !retryable.isEmpty {
-        Note(title: "Worktree setup failed", isFailure: true) { Button("Try Again", action: retry) }
+        HStack {
+          Label("Worktree setup failed", systemImage: "exclamationmark.triangle").fontWeight(.medium)
+          Spacer()
+          Button("Try Again", action: retry)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10).glassEffect(.regular, in: .rect(cornerRadius: 20))
       }
     }
     .task(id: Followed(Checkout(server: thread.serverId, folder: thread.id), connection, more: thread.worktree == nil ? 0 : 1)) {

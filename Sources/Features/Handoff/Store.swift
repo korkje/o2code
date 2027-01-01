@@ -256,13 +256,8 @@ import T3Kit
     _ server: Server, to other: Server?, access: LinkAccess, label: String, environmentId: String, known: [String] = [], only: String? = nil
   ) async throws {
     guard let other else { throw Failed("Not connected to \(label) right now.") }
-    let config = try await call(other, "server.getConfig", [:])
-    let urls = Addresses.links(
-      reported: (config["directEndpoints"]?.array ?? []).compactMap { $0["httpBaseUrl"]?.string } + known,
-      paired: other.session.server.base)
-    guard let first = only ?? urls.first else {
-      throw Failed("\(server.name) has no address to reach \(label) at. A link needs an https or Tailscale address.")
-    }
+    let urls = try await addresses(of: other, for: server, label: label, known: known, only: only)
+    let first = urls[0]
     var payload: [String: JSON] = [
       "url": .string(first), "pairingCode": .string(try await pairingCode(on: other, access: access)), "access": .string(access.value),
     ]
@@ -273,6 +268,53 @@ import T3Kit
       if urls.count > 1 { payload["alternateUrls"] = .array(urls.dropFirst().map(JSON.string)) }
     }
     _ = try await call(server, "peerLinks.link", .object(payload))
+  }
+
+  /// Where a server can reach another machine, the best one first. Never empty.
+  private func addresses(of other: Server, for server: Server, label: String, known: [String], only: String? = nil) async throws -> [String] {
+    if let only { return [only] }
+    let config = try await call(other, "server.getConfig", [:])
+    let urls = Addresses.links(
+      reported: (config["directEndpoints"]?.array ?? []).compactMap { $0["httpBaseUrl"]?.string } + known,
+      paired: other.session.server.base)
+    guard !urls.isEmpty else {
+      throw Failed("\(server.name) has no address to reach \(label) at. A link needs an https or Tailscale address.")
+    }
+    return urls
+  }
+
+  /// Gives an agent the link it asked for. Whether that worked; the form says why not.
+  func answer(_ request: LinkRequest, with form: LinkForm, useExisting: Bool, in model: AppModel) async -> Bool {
+    guard !form.isLinking, let server = model.server(form.server) else { return false }
+    form.isLinking = true
+    form.problem = nil
+    defer { form.isLinking = false }
+    do {
+      var answer: [String: JSON] = ["type": "link", "access": .string(form.access.value)]
+      if let url = request.url {
+        answer["urls"] = [.string(url)]
+        answer["pairingCode"] = .string(form.code.trimmingCharacters(in: .whitespacesAndNewlines))
+      } else {
+        guard let other = model.server(form.target), let id = other.environmentId else { return false }
+        if useExisting {
+          answer = ["type": "use-existing", "environmentId": .string(id)]
+        } else {
+          answer["urls"] = .array(try await addresses(of: other, for: server, label: other.name, known: [], only: form.address).map(JSON.string))
+          answer["environmentId"] = .string(id)
+          answer["label"] = .string(other.name)
+          answer["pairingCode"] = .string(try await pairingCode(on: other, access: form.access))
+        }
+      }
+      _ = try await call(server, "peerLinks.answerRequest", request.answer(.object(answer)))
+      return true
+    } catch {
+      form.problem = error.localizedDescription
+      return false
+    }
+  }
+
+  func decline(_ request: LinkRequest, on server: Server) async throws {
+    _ = try await call(server, "peerLinks.answerRequest", request.answer(["type": "decline"]))
   }
 
   private func pairingCode(on server: Server, access: LinkAccess) async throws -> String {

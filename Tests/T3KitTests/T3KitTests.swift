@@ -270,7 +270,8 @@ func thread(_ name: String) throws -> ThreadDetail {
 
   @Test func offersTheChoicesOfAnApproval() throws {
     let request = try #require(try thread("approval").pending.first)
-    guard case .approval(let kind, let prompt, let folder, let reason, let decisions) = request.kind else { return #expect(Bool(false)) }
+    guard case .approval(let approval) = request.kind else { return #expect(Bool(false)) }
+    let (kind, prompt, folder, reason, decisions) = (approval.kind, approval.prompt, approval.folder, approval.reason, approval.decisions)
     #expect(kind == "command" && prompt == "pnpm db:migrate" && reason == "The migration changes the database.")
     #expect(folder?.hasSuffix("/harbor") == true)
     #expect(decisions.map(\.id).contains("accept") && decisions.map(\.id).contains("decline"))
