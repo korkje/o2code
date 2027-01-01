@@ -186,12 +186,12 @@ private struct ToastStack: View {
   var body: some View {
     VStack(alignment: .trailing, spacing: 8) {
       ForEach(notices.toasts) { toast in
-        ToastView(toast: toast).transition(.move(edge: .trailing).combined(with: .opacity))
+        ToastView(toast: toast).transition(Motion.slide(from: .trailing))
       }
     }
     .padding(12)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-    .animation(.snappy(duration: 0.25), value: notices.toasts)
+    .animation(Motion.move, value: notices.toasts)
     .onChange(of: model.destination) { notices.lookedElsewhere() }
     .onChange(of: model.filteredProjects.flatMap { $0.map(\.ref) }) { notices.lookedElsewhere() }
   }

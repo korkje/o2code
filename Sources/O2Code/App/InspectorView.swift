@@ -31,7 +31,7 @@ struct InspectorView: View {
         if canMaximize {
           let isLarge = model.panels.isMaximized
           Button(isLarge ? "Restore Size" : "Maximize", systemImage: isLarge ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
-            withAnimation(.snappy(duration: 0.25)) { model.panels.isMaximized.toggle() }
+            withAnimation(Motion.move) { model.panels.isMaximized.toggle() }
           }
           .labelStyle(.iconOnly).buttonStyle(.borderless).help(isLarge ? "Restore the panel’s size" : "Maximize the panel")
         }
@@ -126,7 +126,7 @@ struct InspectorView: View {
     .offset(x: moving?.id == panel.id ? moving?.offset ?? 0 : 0).zIndex(moving?.id == panel.id ? 1 : 0)
     .simultaneousGesture(TapGesture(count: 2).onEnded { keep?() })
     .simultaneousGesture(DragGesture(minimumDistance: 6, coordinateSpace: .global).onChanged { drag(panel.id, by: $0.translation.width) }.onEnded { _ in
-      withAnimation(.snappy(duration: 0.2)) { moving = nil }
+      withAnimation(Motion.fold) { moving = nil }
     })
     .overlay { MiddleClick { model.askToClose(panel) } }
     .contextMenu { menu(panel, keep) }
@@ -175,7 +175,7 @@ struct InspectorView: View {
       if let next = open[safe: place + side], let width = widths[next.id], abs(move.offset) > width / 2 + 4 {
         move.passed += Double(side) * (width + 4)
         move.offset = distance - move.passed
-        withAnimation(.snappy(duration: 0.2)) { model.panels.open.swapAt(place, place + side) }
+        withAnimation(Motion.fold) { model.panels.open.swapAt(place, place + side) }
       }
     }
     moving = move

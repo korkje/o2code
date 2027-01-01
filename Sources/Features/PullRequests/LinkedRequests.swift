@@ -28,7 +28,7 @@ struct LinkedRequests: View {
       if let current = ordered.first { row(current) }
       // It stays above the rows it shows, so the same place folds them again.
       if ordered.count > 1 {
-        Button { unfold(!isOpen) } label: {
+        Button { withAnimation(Motion.fold) { unfold(!isOpen) } } label: {
           Label(isOpen ? "Show Less" : "Show \(ordered.count - 1) More", systemImage: isOpen ? "chevron.up" : "chevron.down")
             .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }

@@ -31,7 +31,7 @@ struct LineageRows: View {
         }
         ForEach(active) { agent in RelativeRow(thread: agent, opensBeside: true) { mark(agent) } }
         if !previous.isEmpty {
-          Button { showsPrevious.toggle() } label: {
+          Button { withAnimation(Motion.fold) { showsPrevious.toggle() } } label: {
             HStack {
               Label("Previous Agents", systemImage: "person.2")
               Spacer(minLength: 4)

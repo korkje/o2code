@@ -112,7 +112,7 @@ struct CardRow: View {
     let title = name.isEmpty ? LimitRules.name(of: provider.driver) : name
     return VStack(alignment: .leading, spacing: 0) {
       Button {
-        expanded = !open
+        withAnimation(Motion.fold) { expanded = !open }
       } label: {
         HStack(spacing: 8) {
           AgentMark(driver: provider.driver, name: title).frame(width: 14, height: 14).frame(width: 18)

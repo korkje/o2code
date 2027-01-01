@@ -23,6 +23,8 @@ struct ThreadView: View {
   let thread: ThreadModel
   private var find: ThreadFind { ThreadTools.of(thread).find }
   private var map: ThreadMap { ThreadTools.of(thread).map }
+  /// The thread that has been open for a moment. What comes up in it from then on is news and fades in.
+  @State private var settled: Ref?
 
   var body: some View {
     let (find, map) = (find, map)
@@ -37,11 +39,17 @@ struct ThreadView: View {
       .overlay(alignment: .topTrailing) {
         VStack(spacing: 10) {
           if find.isShown { ThreadFindBar(find: find).id(thread.id) }
-          if reserve > 0, let summary = model.selectedThread { DetailsCard(thread: summary, maxHeight: outer.size.height - 32 - (find.isShown ? 50 : 0)) }
+          if reserve > 0, let summary = model.selectedThread { DetailsCard(thread: summary, maxHeight: outer.size.height - 32 - (find.isShown ? 50 : 0)).transition(.asymmetric(insertion: .opacity, removal: .identity)) }
         }
+        .animation(Motion.fade, value: model.showsDetails)
         .frame(width: Column.card).padding([.top, .trailing], 16)
       }
       .overlay { NewsPanels(thread: thread).id(thread.id) }
+      .task(id: thread.id) {
+        settled = nil
+        try? await Task.sleep(for: .milliseconds(600))
+        if !Task.isCancelled { settled = thread.id }
+      }
       .overlay(alignment: .leading) { if map.stops.count > 1 { ThreadMapRail(map: map) } }
       .overlay(alignment: .top) { EarlierMessages(thread: thread).id(thread.id).padding(.top, 12).padding(.trailing, reserve) }
       .onChange(of: thread.id, initial: true) { (ThreadFind.front, ThreadMap.front) = (find, map) }
@@ -117,15 +125,15 @@ struct ThreadView: View {
           .buttonStyle(.glass).buttonBorderShape(.capsule).frame(maxWidth: .infinity).transition(.opacity)
       }
       ForEach(thread.pending.prefix(1)) { request in
-        RequestCard(thread: thread.id, request: request, waiting: thread.pending.count - 1, takesKeys: true).id(request.id)
+        RequestCard(thread: thread.id, request: request, waiting: thread.pending.count - 1, takesKeys: true).fadesIn(settled == thread.id).id(request.id)
       }
-      if let child = askingChildId.flatMap({ summaries?[$0] }) { ChildRequest(asker: child).id(child.id) }
+      if let child = askingChildId.flatMap({ summaries?[$0] }) { ChildRequest(asker: child).fadesIn(settled == thread.id).id(child.id) }
       ForEach(Extensions.app.threadBanners.indices, id: \.self) { Extensions.app.threadBanners[$0](thread).id(thread.id) }
-      if StandingLines.isNeeded(thread, summaries?[thread.id.id]) { StandingLines(thread: thread).id(thread.id).transition(.opacity) }
+      if StandingLines.isNeeded(thread, summaries?[thread.id.id]) { StandingLines(thread: thread).fadesIn(settled == thread.id).id(thread.id) }
       OfflineCard(server: model.server(thread.id.server))
       MessageBox(isRunning: thread.detail.activeRun != nil)
     }
-    .animation(.easeOut(duration: 0.15), value: map.isAtEnd)
+    .animation(Motion.fade, value: map.isAtEnd)
     .frame(maxWidth: Column.text)
     .padding(.horizontal, Column.margin).padding(.bottom, 16).padding(.top, 8)
     .frame(maxWidth: .infinity)
@@ -155,7 +163,7 @@ private struct OfflineCard: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 16)).transition(.opacity)
       }
     }
-    .animation(.easeOut(duration: 0.2), value: isLong)
+    .animation(Motion.fade, value: isLong)
     .task(id: reason != nil) {
       isLong = false
       guard reason != nil else { return }
@@ -186,7 +194,7 @@ private struct EarlierMessages: View {
         .modifier(Capsuled())
       }
     }
-    .animation(.easeOut(duration: 0.2), value: isSlow).animation(.easeOut(duration: 0.2), value: thread.olderProblem)
+    .animation(Motion.fade, value: isSlow).animation(Motion.fade, value: thread.olderProblem)
     .task(id: thread.isLoadingOlder) {
       guard thread.isLoadingOlder else { return isSlow = false }
       try? await Task.sleep(for: .milliseconds(400))

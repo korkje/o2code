@@ -44,7 +44,7 @@ struct ThreadMapRail: View {
         }
       }
       .frame(maxHeight: .infinity, alignment: .leading).padding(.leading, 8)
-      .animation(.easeOut(duration: 0.15), value: isNear)
+      .animation(Motion.fade, value: isNear)
       .animation(.easeOut(duration: 0.12), value: map.pointed)
     }
     .accessibilityElement().accessibilityLabel("Messages in this thread")

@@ -203,7 +203,7 @@ struct Conversation: View {
 
   private var cardHeader: some View {
     let comments = thread["commentCount"]?.int ?? thread.items("comments").count
-    return Button { review.expanded[id] = !open } label: {
+    return Button { withAnimation(Motion.fold) { review.expanded[id] = !open } } label: {
       HStack(spacing: 6) {
         Image(systemName: resolved ? "checkmark.circle.fill" : "bubble.left").foregroundStyle(resolved ? Color.green : .secondary)
         Text(resolved ? "Resolved" : "Open").fontWeight(.medium)

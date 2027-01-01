@@ -11,7 +11,7 @@ struct TranscriptAction: Equatable {
     /// Acts on the entry with this id.
     case copy, edit, reply, implement, implementElsewhere, savePlan
     /// Acts on the run with this id.
-    case fork, resume
+    case fork
     /// Opens a subagent's conversation.
     case thread
     /// A button another part put under a message: its id, a space, and the entry's id.

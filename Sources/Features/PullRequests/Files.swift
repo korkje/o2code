@@ -272,7 +272,7 @@ struct Files: View {
       // A jump to one of them opens the list.
       let sought = review.jump.map { ids.contains($0.thread) } ?? false
       VStack(alignment: .leading, spacing: 0) {
-        Button { elsewhere.toggle() } label: {
+        Button { withAnimation(Motion.fold) { elsewhere.toggle() } } label: {
           HStack(spacing: 6) {
             Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.secondary).rotationEffect(.degrees(elsewhere ? 90 : 0))
             Text(ids.count == 1 ? "1 conversation not on this diff" : "\(ids.count) conversations not on this diff").foregroundStyle(.secondary)

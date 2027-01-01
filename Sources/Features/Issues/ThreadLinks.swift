@@ -169,7 +169,7 @@ struct LinkedIssues: View {
       let refs = links.compactMap { link in IssueRef(link, server: thread.serverId).map { (ref: $0, link: link) } }
       ForEach(expanded ? refs : Array(refs.prefix(1)), id: \.ref) { row(ref: $0.ref, link: $0.link) }
       if refs.count > 1 {
-        Button(expanded ? "Show Fewer" : "\(refs.count - 1) More") { expanded.toggle() }.buttonStyle(.link)
+        Button(expanded ? "Show Fewer" : "\(refs.count - 1) More") { withAnimation(Motion.fold) { expanded.toggle() } }.buttonStyle(.link)
       }
       if let problem {
         Text(problem).font(.caption).textSelection(.enabled)

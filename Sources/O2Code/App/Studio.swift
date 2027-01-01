@@ -104,7 +104,7 @@ struct Studio {
     case "smooth":  // Opens and closes a side panel and tells how evenly the window kept up.
       for turn in ["opens", "closes"] {
         await Self.measureStalls("\(value) \(turn)") {
-          if value == "sidebar" { _ = window.contentView?.first(NSOutlineView.self)?.tryToPerform(#selector(NSSplitViewController.toggleSidebar), with: nil) } else { model.showsInspector.toggle() }
+          if value == "sidebar" { _ = window.contentView?.first(NSOutlineView.self)?.tryToPerform(#selector(NSSplitViewController.toggleSidebar), with: nil) } else if value == "terminal" { model.showsTerminal.toggle() } else { model.showsInspector.toggle() }
         }
         try? await Task.sleep(for: .milliseconds(500))
       }
@@ -253,8 +253,9 @@ struct Studio {
       page.draw(image, in: CGRect(x: edge, y: edge, width: width, height: height))
       if let done = page.makeImage() { try? NSBitmapImageRep(cgImage: done).representation(using: .png, properties: [:])?.write(to: URL(filePath: value)) }
     // The sidebar frame by frame while another step happens: film:folder|settle:Sync offline
-    case "film":
+    case "film", "film-all":
       SidebarView.moves = true
+      let shown = name == "film" ? 300 : window.frame.width
       let parts = value.split(separator: "|", maxSplits: 1).map(String.init)
       let step = parts[1].split(separator: ":", maxSplits: 1).map(String.init)
       let clock = ContinuousClock()
@@ -267,7 +268,7 @@ struct Studio {
       defer { dot.removeFromSuperlayer() }
       let work = Task { await perform(step[0], step[safe: 1] ?? "", window, model) }
       while clock.now - began < .milliseconds(600) {
-        if let image = picture(of: window)?.cropping(to: CGRect(x: 0, y: 0, width: 300 * window.backingScaleFactor, height: window.frame.height * window.backingScaleFactor)) {
+        if let image = picture(of: window)?.cropping(to: CGRect(x: 0, y: 0, width: shown * window.backingScaleFactor, height: window.frame.height * window.backingScaleFactor)) {
           frames.append((Int((clock.now - began) / .milliseconds(1)), image))
         }
         dot.backgroundColor = CGColor(gray: Double(frames.count % 2), alpha: 0.1)

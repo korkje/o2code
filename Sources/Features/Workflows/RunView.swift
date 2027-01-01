@@ -336,7 +336,7 @@ struct DisclosureRow<Label: View, Content: View>: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Button {
-        isOpen.toggle()
+        withAnimation(Motion.fold) { isOpen.toggle() }
       } label: {
         HStack(spacing: 8) {
           Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.tertiary).rotationEffect(.degrees(isOpen ? 90 : 0))

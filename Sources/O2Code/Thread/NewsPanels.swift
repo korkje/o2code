@@ -45,7 +45,7 @@ struct NewsPanels: View {
     case .changes: .branchChanges
     }
     guard let panel else { return }
-    withAnimation(.snappy(duration: 0.25)) { model.show(panel) }
+    withAnimation(Motion.move) { model.show(panel) }
     // It came on its own, so the keyboard stays where it is.
     model.askedFor = nil
     left = model.panels

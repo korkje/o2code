@@ -68,7 +68,7 @@ struct ChecksList: View {
         }
       }.frame(maxHeight: 260).fixedSize(horizontal: false, vertical: true)
       if collapses {
-        Button(showsAll ? "Show Less" : "Show All \(checks.count)") { showsAll.toggle() }.buttonStyle(.link)
+        Button(showsAll ? "Show Less" : "Show All \(checks.count)") { withAnimation(Motion.fold) { showsAll.toggle() } }.buttonStyle(.link)
       }
     }.padding(14).frame(width: 380, alignment: .leading)
   }

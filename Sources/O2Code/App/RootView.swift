@@ -56,16 +56,21 @@ private struct DetailArea: View {
       } else { switch model.destination {
       case .thread: if let thread = model.openThread { ThreadView(thread: thread) }
       case .newThread(let project, _): NewThreadView(project: project)
-      case .settings: SettingsView().onExitCommand { model.leavePage() }
+      case .settings: SettingsView().fadesIn().onExitCommand { model.leavePage() }
       case .page(let page):
         Group { if let view = Extensions.app.pages[page] { view() } else { NotBuiltYet(page.title, symbol: page.symbol) } }
+          .fadesIn().id(page)
           .onExitCommand { model.leavePage() }
       case nil:
         StartView()
       } }
-      if model.showsTerminal, !isPage {
-        Divider()
-        if let terminal = Extensions.app.terminal { terminal() } else { NotBuiltYet("Terminal", symbol: "terminal").frame(height: 240) }
+      if !isPage {
+        BottomDrawer(isOpen: model.showsTerminal, of: model.selectedThread?.ref) {
+          VStack(spacing: 0) {
+            Divider()
+            if let terminal = Extensions.app.terminal { terminal() } else { NotBuiltYet("Terminal", symbol: "terminal").frame(height: 240) }
+          }
+        }
       }
     }
     .background(Color(nsColor: .textBackgroundColor))
@@ -165,11 +170,11 @@ private struct InspectorSheet: View {
             .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.separator) }
             .shadow(color: .black.opacity(0.2), radius: 18, y: 4).padding(8)
             .onExitCommand { model.showsInspector = false }
-            .transition(.move(edge: .trailing))
+            .transition(Motion.slide(from: .trailing))
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-      .animation(.snappy(duration: 0.25), value: model.showsInspector)
+      .animation(Motion.move, value: model.showsInspector)
     }
   }
 }

@@ -28,10 +28,10 @@ struct UpdateNotice: View {
         .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule)
         .popover(isPresented: $state.isOpen, arrowEdge: .trailing) { UpdateDetails().environment(model) }
         .padding(.horizontal, 10).padding(.top, 6)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(Motion.slide(from: .bottom))
       }
     }
-    .animation(.easeOut(duration: 0.2), value: notice(agents)?.title)
+    .animation(Motion.move, value: notice(agents)?.title)
   }
 
   /// Without a symbol something is under way.

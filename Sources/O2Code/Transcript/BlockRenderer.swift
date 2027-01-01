@@ -154,9 +154,8 @@ struct BlockRenderer {
     case .notice where piece.words != nil: out = divider(piece.words!)
     case .notice(let entry):
       out = line(entry.content.text, symbol: entry.isCompaction ? "arrow.down.right.and.arrow.up.left" : "info.circle", color: .secondaryLabelColor)
-    case .resume(let runId):
+    case .resume:  // The message box has the button, as in T3.
       out = line("Stopped before it was done", symbol: "pause.circle", color: .secondaryLabelColor)
-      out.insert(button("Resume", .init(.resume, runId)), at: out.length - 1)
     }
     out.append(gap)
     return out

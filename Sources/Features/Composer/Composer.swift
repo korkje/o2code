@@ -96,6 +96,10 @@ private struct ComposerBox: View {
     }
     .onChange(of: model.destination, initial: true) { _, _ in draft.appear(model) }
     .onChange(of: model.contexts) { _, _ in draft.anchor(model) }
+    // The keyboard was in the terminal that just closed. Text in another field keeps it.
+    .onChange(of: model.showsTerminal) { _, isOpen in
+      if !isOpen, let field = draft.field, let window = field.window, !(window.firstResponder is NSTextView) { window.makeFirstResponder(field) }
+    }
     .onChange(of: model.draft) { _, _ in draft.save(model) }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in draft.save(model, immediate: true) }
     .task(id: Followed(key: draft.key, connection: model.server?.connection.map(ObjectIdentifier.init))) { await follow(draft) }

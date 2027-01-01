@@ -164,7 +164,7 @@ struct SetupCard: View {
     let active = setup.stages.last { $0.status == "running" } ?? setup.stages.last { $0.status == "failed" }
     let shown = isExpanded ? setup.stages : [active].compactMap(\.self)
     return VStack(alignment: .leading, spacing: 3) {
-      Button { isExpanded.toggle() } label: {
+      Button { withAnimation(Motion.fold) { isExpanded.toggle() } } label: {
         HStack(spacing: 8) {
           Group {
             switch setup.phase {
@@ -176,7 +176,7 @@ struct SetupCard: View {
           .frame(width: 18)
           Text(setup.title).lineLimit(2).multilineTextAlignment(.leading)
           Spacer(minLength: 4)
-          Image(systemName: isExpanded ? "chevron.down" : "chevron.right").imageScale(.small).foregroundStyle(.secondary)
+          Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.secondary).rotationEffect(.degrees(isExpanded ? 90 : 0))
         }
         .contentShape(.rect)
       }

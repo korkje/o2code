@@ -180,8 +180,18 @@ private struct SnoozeSheet: View {
       }
       .pickerStyle(.segmented).labelsHidden()
       if mode == .date {
-        DatePicker("Date", selection: $date, in: Date.now..., displayedComponents: [.date]).datePickerStyle(.graphical).labelsHidden()
-        DatePicker("Time", selection: $date, displayedComponents: [.hourAndMinute])
+        HStack(alignment: .top, spacing: 20) {
+          DatePicker("Date", selection: $date, in: Date.now..., displayedComponents: [.date]).datePickerStyle(.graphical).labelsHidden()
+          VStack(alignment: .leading, spacing: 10) {
+            DatePicker("Time", selection: $date, displayedComponents: [.hourAndMinute]).fixedSize()
+            if let wake {
+              Text("Until \(wake.formatted(.dateTime.weekday(.wide).day().month().hour().minute()))").foregroundStyle(.secondary)
+            } else {
+              Text("This is in the past").foregroundStyle(.secondary)
+            }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
       } else {
         HStack {
           TextField("Amount", value: $amount, format: .number).multilineTextAlignment(.trailing).frame(width: 60).labelsHidden()

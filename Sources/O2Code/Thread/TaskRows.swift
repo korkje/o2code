@@ -14,7 +14,7 @@ struct TaskRows: View {
       let done = steps.count { $0.state == .completed }
       let current = steps.first { $0.state == .running } ?? steps.first { $0.state == .pending }
       VStack(alignment: .leading, spacing: 0) {
-        Button { withAnimation(.snappy(duration: 0.2)) { isOpen.toggle() } } label: {
+        Button { withAnimation(Motion.fold) { isOpen.toggle() } } label: {
           HStack(spacing: 6) {
             Label(isOpen ? "Tasks" : current?.text ?? "All tasks done", systemImage: "checklist").lineLimit(1)
             Spacer(minLength: 4)

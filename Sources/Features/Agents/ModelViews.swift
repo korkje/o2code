@@ -26,7 +26,7 @@ struct ModelsSection: View {
         ModelRow(server: server, row: row, item: item, rows: rows)
       }
       if shown.count < rows.count {
-        Button("Show All \(rows.count) Models") { showsAll = true }
+        Button("Show All \(rows.count) Models") { withAnimation(Motion.fold) { showsAll = true } }
       }
       HStack {
         if Driver.takesCustomModels(row.driver), Driver.named(row.driver) != nil {

@@ -220,7 +220,7 @@ struct Said: View {
     VStack(alignment: .leading, spacing: 4) {
       RunText(text: showsAll ? text : start ?? text)
       if start != nil {
-        Button(showsAll ? "Show Less" : "Show More") { showsAll.toggle() }.buttonStyle(.link)
+        Button(showsAll ? "Show Less" : "Show More") { withAnimation(Motion.fold) { showsAll.toggle() } }.buttonStyle(.link)
       }
     }
   }

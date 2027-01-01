@@ -141,11 +141,11 @@ struct RepositoryRows: View {
       ForEach(showsAll ? sections : Array(sections.prefix(Repositories.visibleCount))) { section in
         RepositoryRow(
           section: section, place: place(section), isOpen: open.contains(section.path),
-          toggle: { open.formSymmetricDifference([section.path]) },
+          toggle: { withAnimation(Motion.fold) { open.formSymmetricDifference([section.path]) } },
           remove: section.origin == .pinned ? { setPins(pinnedPaths.filter { $0 != section.path }) } : nil)
       }
       if !showsAll && sections.count > Repositories.visibleCount {
-        Button("Show \(sections.count - Repositories.visibleCount) More") { showsAll = true }
+        Button("Show \(sections.count - Repositories.visibleCount) More") { withAnimation(Motion.fold) { showsAll = true } }
       }
       if !pinnable.isEmpty {
         Menu {
@@ -240,7 +240,7 @@ private struct RepositoryRow: View {
               Text(summary(repo)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
           } icon: {
-            Image(systemName: isOpen ? "chevron.down" : "chevron.right").imageScale(.small)
+            Image(systemName: "chevron.right").imageScale(.small).rotationEffect(.degrees(isOpen ? 90 : 0))
           }
           Spacer(minLength: 4)
           if let repo, repo.hasChanges {

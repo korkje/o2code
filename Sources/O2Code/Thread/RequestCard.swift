@@ -252,7 +252,7 @@ struct QuestionForm: View {
       }
     }
     .clipped()
-    .animation(.snappy(duration: 0.25), value: draft.index).animation(.snappy(duration: 0.25), value: draft.isCollapsed)
+    .animation(Motion.move, value: draft.index).animation(Motion.fold, value: draft.isCollapsed)
     .onAppear { if takesKeys { QuestionKeys.set(keys) { choose($0) } } }
     .onDisappear { QuestionKeys.drop(keys) }
   }

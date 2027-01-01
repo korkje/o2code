@@ -55,7 +55,7 @@ struct SidebarFooter: View {
         Spacer(minLength: 0)
         PressureWarning()
       }
-      .animation(.easeOut(duration: 0.2), value: model.undoNotice?.summary)
+      .animation(Motion.fade, value: model.undoNotice?.summary)
       .padding(10)
     }
   }

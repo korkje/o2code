@@ -139,6 +139,8 @@ struct TranscriptView: NSViewRepresentable {
         thread.awaitsOwnMessage = false
         followsEnd = true
       }
+      // What a step put out came too late to open along with it.
+      let opens = outputs != self.outputs && blocks == self.blocks && size == renderer.size && width == widest
       self.blocks = blocks
       renderer.size = size
       renderer.folder = folder
@@ -151,7 +153,7 @@ struct TranscriptView: NSViewRepresentable {
       let changesInsets = scroll.contentInsets.top != next.top || scroll.contentInsets.bottom != next.bottom
       if changesInsets { quietly { scroll.contentInsets = next } }
       self.reserve = reserve
-      if !isSame || all.isEmpty { refresh() } else if isOpening, available > 100 { quietly { openWhenReady() } }
+      if opens { moving { refresh() } } else if !isSame || all.isEmpty { refresh() } else if isOpening, available > 100 { quietly { openWhenReady() } }
       if changesInsets, followsEnd { scrollToEnd() }
     }
 
@@ -864,7 +866,6 @@ struct TranscriptView: NSViewRepresentable {
         if parts.count == 2, let entry = thread.detail.entries.last(where: { $0.id == parts[1] }) {
           Extensions.app.messageActions.first { $0.id == parts[0] }?.act(entry, thread)
         }
-      case .resume: model.run(.resume(threadId: thread.id.id, runId: action.value), on: model.server(thread.id.server))
       case .thread: model.show(.thread(action.value, title: model.server(thread.id.server)?.shell.threads[action.value]?.title))
       case .play:
         if let file = files(action.value) { Extensions.app.playAttachment?(file, model) }
@@ -970,14 +971,44 @@ struct TranscriptView: NSViewRepresentable {
         of: (storage.string as NSString).substring(with: answer), environmentId: environment, threadId: thread.id.id, messageId: message)
     }
 
-    func toggle(_ id: String) {
-      if opened.remove(id) == nil {
-        opened.insert(id)
-        // Names with a colon are of several steps, which have nothing of their own to load.
-        if thread.detail.entries.last(where: { $0.id == id })?.work != nil { Task { await thread.loadOutput(of: id) } }
+    func toggle(_ id: String, moves: Bool = true) {
+      if loading.remove(id) != nil { return }
+      // Names with a colon are of several steps, which have nothing of their own to load.
+      if !opened.contains(id), thread.outputs[id] == nil, thread.detail.entries.last(where: { $0.id == id })?.work != nil {
+        loading.insert(id)
+        Task { await thread.loadOutput(of: id) }
+        // Mostly it is here in a moment. Waiting for it lets the step open once, at its full height.
+        Task { [weak self] in
+          for _ in 0..<12 where self?.thread.outputs[id]?.isEmpty != false { try? await Task.sleep(for: .milliseconds(10)) }
+          guard let self, loading.remove(id) != nil else { return }
+          outputs = thread.outputs
+          fold(id, moves: moves)
+        }
+        return
       }
+      fold(id, moves: moves)
+    }
+
+    /// The steps that open as soon as what they put out is here.
+    private var loading: Set<String> = []
+
+    private func fold(_ id: String, moves: Bool) {
+      if opened.remove(id) == nil { opened.insert(id) }
       followsEnd = false
-      refresh()
+      if moves { moving { refresh() } } else { refresh() }
+    }
+
+    /// Makes a change that opens or folds something, with what is below sliding along.
+    private func moving(_ change: () -> Void) {
+      guard let before = FoldMove.before(scroll, text) else { return change() }
+      change()
+      // Folded from its lower end, it would leave the reader at something further on.
+      let (top, lost) = (scroll.contentView.bounds.minY, before.height - text.frame.height)
+      if lost > 1, top == before.seen.minY, let start = Lines.commonEnd(before.characters, Array(text.string.utf16)), start < text.textStorage?.length ?? 0,
+        text.top(ofCharacter: start) < top + scroll.contentInsets.top {
+        move(to: min(end, max(-scroll.contentInsets.top, top - lost)))
+      }
+      FoldMove.run(from: before, scroll, text) { [text] in text.top(ofCharacter: $0) }
     }
 
     func studio(_ step: String) {
@@ -987,16 +1018,18 @@ struct TranscriptView: NSViewRepresentable {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
       case "end": followsEnd = true; scrollToEnd()
       case "open":
-        for case .work(let stretch) in blocks where stretch.fold != nil && !opened.contains(stretch.id) { toggle(stretch.id) }
+        for case .work(let stretch) in blocks where stretch.fold != nil && !opened.contains(stretch.id) { toggle(stretch.id, moves: false) }
+      case "fold":  // The last one, as a click does it.
+        for case .work(let stretch) in blocks.reversed() where stretch.fold != nil { return toggle(stretch.id) }
       case "steps":  // And the first step of each kind.
         for case .work(let stretch) in blocks {
           var seen: Set<Work.Action> = []
           for case .steps(let entries) in stretch.rows {
-            if entries.count > 1 { toggle(BlockRenderer.group(entries)) }
-            for entry in entries { if let action = entry.work?.action, seen.insert(action).inserted { toggle(entry.id) } }
+            if entries.count > 1 { toggle(BlockRenderer.group(entries), moves: false) }
+            for entry in entries { if let action = entry.work?.action, seen.insert(action).inserted { toggle(entry.id, moves: false) } }
           }
         }
-        if case .live(_, let entries)? = blocks.last, !entries.isEmpty { toggle(BlockRenderer.group(entries)) }
+        if case .live(_, let entries)? = blocks.last, !entries.isEmpty { toggle(BlockRenderer.group(entries), moves: false) }
       case "scroll": Studio.measureScroll(scroll)
       case "point":  // At the first message a person wrote, then its answer.
         if let index = pieces.firstIndex(where: { $0.footer != nil }) {
