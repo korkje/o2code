@@ -462,6 +462,7 @@ extension Studio {
   }
 
   /// Scrolls up through the thread at the screen's own pace, as a finger would, and counts the frames that came late.
+  /// Only a window on the screen gives true numbers: one beside it is drawn by the processor, some forty times slower.
   static func measureGlide(_ window: NSWindow, speed: Double) async {
     guard let scroll = window.contentView?.first(TranscriptTextView.self)?.enclosingScrollView, let screen = window.screen ?? NSScreen.main else { return print("no transcript") }
     let glide = Glide(scroll, speed: speed)
