@@ -721,21 +721,31 @@ private struct ShelfGap: View {
 
     func updateNSView(_ view: ProbeView, context: Context) {
       view.report = { heights.note($0, of: rows) }
+      view.before = { heights.top = $0 }
       view.measureSoon()
     }
   }
 
   final class ProbeView: NSView {
     var report: (NSTableView) -> Void = { _ in }
+    /// Told where the list stood, before it is corrected for what now covers it.
+    var before: (Double) -> Void = { _ in }
     private var isWaiting = false
+    private var insets: NSKeyValueObservation?
 
     override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
       NotificationCenter.default.removeObserver(self)
+      insets = nil
       guard window != nil, let table, let clip = table.enclosingScrollView?.contentView else { return }
       for view in [table, clip] as [NSView] {
         view.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(measureSoon), name: NSView.frameDidChangeNotification, object: view)
+      }
+      // What comes or goes in the bar below the list changes no frame, only how much of the list it covers.
+      insets = table.enclosingScrollView?.observe(\.contentInsets, options: .prior) { [weak self] scroll, change in
+        let isPrior = change.isPrior
+        MainActor.assumeIsolated { if isPrior { self?.before(scroll.contentView.bounds.minY) } else { self?.measureSoon() } }
       }
       measureSoon()
     }
@@ -764,6 +774,18 @@ private struct ShelfGap: View {
   private var known: [SidebarView.Row.ID: Double] = [:]
   private var usual: [String: Double] = [:]
   @ObservationIgnored private weak var list: NSScrollView?
+  @ObservationIgnored private var covered: Double?
+  /// Where the list stood when what covers it last changed.
+  @ObservationIgnored var top: Double?
+  @ObservationIgnored private var lift: Lift?
+
+  /// The list makes room for what came in the bar below it, or takes it back.
+  private struct Lift {
+    let link: CADisplayLink
+    let start = CACurrentMediaTime()
+    var room: (from: Double, to: Double)
+    let top: (from: Double, to: Double)
+  }
 
   /// The next change to the list fades in.
   func fade() {
@@ -775,8 +797,35 @@ private struct ShelfGap: View {
 
   func show(row: Int) { (list?.documentView as? NSTableView)?.scrollRowToVisible(row) }
 
-  func gap(in rows: [SidebarView.Row]) -> Double {
-    max(1, room - rows.reduce(0) { $0 + ($1.id == .gap ? 0 : (known[$1.id] ?? usual[$1.kind] ?? $1.less) - $1.less) })
+  func gap(in rows: [SidebarView.Row]) -> Double { max(1, room - height(of: rows)) }
+
+  private func height(of rows: [SidebarView.Row]) -> Double {
+    rows.reduce(0) { $0 + ($1.id == .gap ? 0 : (known[$1.id] ?? usual[$1.kind] ?? $1.less) - $1.less) }
+  }
+
+  /// The table moves no rows below a gap by itself, so the gap changes a little with each frame.
+  private func move(_ table: NSTableView, from: Double, to: Double, top: (from: Double, to: Double)) {
+    guard let screen = table.window?.screen ?? NSScreen.main else { return room = to }
+    let link = screen.displayLink(target: self, selector: #selector(step))
+    lift = Lift(link: link, room: (from, to), top: top)
+    link.add(to: .main, forMode: .common)
+    step()
+  }
+
+  @objc private func step() {
+    guard let lift else { return }
+    let time = min(1, (CACurrentMediaTime() - lift.start) / 0.25)
+    let part = 1 - pow(1 - time, 3)
+    var now = Transaction()
+    now.disablesAnimations = true
+    withTransaction(now) { room = lift.room.from + (lift.room.to - lift.room.from) * part }
+    if lift.top.from != lift.top.to, let list {
+      list.contentView.scroll(to: NSPoint(x: list.contentView.bounds.minX, y: lift.top.from + (lift.top.to - lift.top.from) * part))
+      list.reflectScrolledClipView(list.contentView)
+    }
+    guard time == 1 else { return }
+    lift.link.invalidate()
+    self.lift = nil
   }
 
   func note(_ table: NSTableView, of rows: [SidebarView.Row]) {
@@ -787,7 +836,18 @@ private struct ShelfGap: View {
     // the window, so what is below them then says nothing.
     let margins = table.rect(ofRow: 0).minY + min(table.frame.height - table.rect(ofRow: rows.count - 1).maxY, 10)
     let visible = scroll.contentView.bounds.height - insets.top - insets.bottom - margins
-    if abs(room - visible) > 0.5 { room = visible }
+    defer { (covered, top) = (insets.bottom, nil) }
+    if lift != nil {
+      lift?.room.to = visible
+    } else if let covered, covered != insets.bottom, room > 0, !Motion.isReduced {
+      // A list at its end stays there, so that the last shelf is not under the bar.
+      var clip = scroll.contentView.bounds
+      if let top { clip.origin.y = top }
+      let last = table.rect(ofRow: rows.count - 1).maxY
+      let isAtEnd = clip.maxY - covered >= last - 1
+      let end = last + min(table.frame.height - last, 10) + max(1, visible - height(of: rows)) - gap(in: rows) - (clip.height - insets.bottom)
+      move(table, from: room, to: visible, top: (clip.minY, max(-insets.top, isAtEnd ? end : min(clip.minY, end))))
+    } else if abs(room - visible) > 0.5 { room = visible }
     var (known, usual) = (known, usual)
     for (index, row) in rows.enumerated() where row.id != .gap {
       let height = table.rect(ofRow: index).height + row.less

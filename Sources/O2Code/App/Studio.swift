@@ -158,6 +158,7 @@ struct Studio {
         window.makeFirstResponder(window.contentView?.first(NSSearchField.self))
         print("search key:", AppDelegate.searches(event, model), model.foundIndex ?? -1)
       }
+    case "list-end": if let table = window.contentView?.first(NSTableView.self) { table.scrollRowToVisible(table.numberOfRows - 1) }
     // Narrows the list to the projects named, or shows all: harbor+fieldnotes.
     case "filter":
       model.filter(by: [])
