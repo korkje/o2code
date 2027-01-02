@@ -4,7 +4,8 @@
   dev/t3-watch.py --dry      only says what it would do
 
 A new release of T3 gets an issue of its own, once. What its nightlies bring is kept in one issue, which
-is rewritten each time and gets a comment only when a call we use has gone.
+is rewritten each time and gets a comment only when a call we use has gone. An issue is closed when we
+follow its version, or when a newer one has taken its place.
 """
 import importlib.util, json, pathlib, re, subprocess, sys
 
@@ -57,12 +58,23 @@ def main():
     print(f"follows {followed}, latest {latest}, nightly {nightly}")
     issues = {i["title"]: i for i in json.loads(gh("issue", "list", "--label", LABEL, "--state", "all", "--limit", "500", "--json", "number,title,state,body"))}
 
+    for title, issue in issues.items():
+        asked = re.fullmatch(r"Follow T3 Code ([\d.]+)", title)
+        if issue["state"] != "OPEN" or not asked:
+            continue
+        if numbers(asked[1]) <= numbers(followed):
+            write("issue", "close", str(issue["number"]), "--comment", f"O2 Code follows T3 Code {followed} now.")
+        elif numbers(asked[1]) < numbers(latest):
+            write("issue", "close", str(issue["number"]), "--reason", "not planned", "--comment", f"T3 Code {latest} has taken its place.")
+
     title = f"Follow T3 Code {latest}"
     if numbers(latest) > numbers(followed) and title not in issues:
         steps = f"T3 Code {latest} is out, and O2 Code follows {followed}.\n\n- [ ] Read what changed, below\n- [ ] `dev/t3-try.py {latest}` runs our calls and the app against it\n- [ ] `dev/t3-try.py {latest} --accept`, when nothing broke\n\n"
         write("issue", "create", "--title", title, "--label", LABEL, "--body-file", "-", body=fitting(steps + report(latest)))
 
     if numbers(nightly) <= max(numbers(followed), numbers(latest)):
+        if issues.get(COMING, {}).get("state") == "OPEN":
+            write("issue", "close", str(issues[COMING]["number"]), "--comment", "All of it is released. This opens again with the next nightly that brings something.")
         return print("the nightly brings nothing beyond the release")
     text = report(nightly)
     lost = gone(text)
