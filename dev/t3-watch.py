@@ -73,11 +73,11 @@ def main():
         write("issue", "create", "--title", title, "--label", LABEL, "--body-file", "-", body=fitting(steps + report(latest)))
 
     if numbers(nightly) <= max(numbers(followed), numbers(latest)):
-        if issues.get(COMING, {}).get("state") == "OPEN":
-            write("issue", "close", str(issues[COMING]["number"]), "--comment", "All of it is released. This opens again with the next nightly that brings something.")
-        return print("the nightly brings nothing beyond the release")
-    text = report(nightly)
-    lost = gone(text)
+        text, lost = f"Nothing beyond {latest} now.\n", []
+    else:
+        text = report(nightly)
+        lost = gone(text)
+    # Rewriting an issue sends nobody an email, so this one stays open and quiet.
     body = fitting("Rewritten every day from T3's latest nightly. Nothing here is released yet.\n\n" + text)
     issue = issues.get(COMING)
     if not issue:
@@ -87,7 +87,8 @@ def main():
         write("issue", "edit", number, "--body-file", "-", body=body)
     if issue["state"] == "CLOSED":
         write("issue", "reopen", number)
-    fresh = [name for name in lost if name not in gone(issue["body"])]
+    known = gone(issue["body"]) if "## Calls we use that are gone" in issue["body"] else []
+    fresh = [name for name in lost if name not in known]
     if fresh:
         write("issue", "comment", number, "--body-file", "-", body="Calls we use are gone in " + nightly + ": " + ", ".join(f"`{n}`" for n in fresh))
 
