@@ -459,13 +459,25 @@ enum LimitRules {
     environments.contains { $0.providers.contains(where: \.sharesChatGpt) }
   }
 
-  /// What an account is called on a bar: its name, its initials so no address shows, or its agent.
-  static func shortName(_ account: LimitAccount) -> String {
-    if let name = account.displayName { return name }
-    guard let email = account.email else { return account.driver }
-    let parts = email.split(separator: "@", omittingEmptySubsequences: false)
-    let initials = parts.prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
-    return initials.isEmpty ? "?" : initials
+  /// What tells the accounts of one agent apart, by key: the name someone gave it, its address, or the
+  /// machines signed in to it. An account that is alone is called what its agent is.
+  static func names(_ accounts: [LimitAccount]) -> [String: String] {
+    func isAlone(_ account: LimitAccount, _ value: (LimitAccount) -> String?) -> Bool {
+      let own = value(account)?.lowercased()
+      return accounts.filter { value($0)?.lowercased() == own }.count == 1
+    }
+    func machines(_ account: LimitAccount) -> String? {
+      account.places.isEmpty ? account.sourceLabel : account.places.map(\.label).joined(separator: ", ")
+    }
+    let pairs = accounts.map { account in
+      let agent = name(of: account.driver)
+      guard accounts.count > 1 else { return [account.key: account.displayName ?? agent] }
+      if let name = account.displayName, name.lowercased() != agent.lowercased(), isAlone(account, \.displayName) { return [account.key: name] }
+      if let email = account.email, !email.isEmpty { return [account.key: email] }
+      if let places = machines(account), isAlone(account, machines) { return [account.key: places] }
+      return [account.key: account.displayName ?? agent]
+    }
+    return pairs.reduce(into: [:]) { $0.merge($1) { first, _ in first } }
   }
 
   static func remaining(_ window: LimitWindow) -> Int { Int((100 - max(0, min(100, window.usedPercent))).rounded()) }

@@ -183,9 +183,7 @@ private struct WindowView: View {
 
   private var named: Bool { window.columns.count > 1 }
 
-  private func name(_ account: LimitAccount) -> String {
-    account.displayName ?? (account.email == nil ? account.key : "Account \(number(account))")
-  }
+  private func name(_ account: LimitAccount) -> String { LimitRules.names(pool.accounts)[account.key] ?? account.key }
 
   private func segment(_ column: PoolWindow.Column, _ label: String, number: Int) -> some View {
     let left = column.member.map { LimitRules.remaining($0.window) }
@@ -208,7 +206,7 @@ private struct WindowView: View {
         if named, wide {
           VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 4) {
-              Text(LimitRules.shortName(column.account)).lineLimit(1).fontWeight(.medium)
+              Text(name).lineLimit(1).truncationMode(.middle).fontWeight(.medium)
               if let left { Text("\(LimitRules.shown(left, used: showUsed))%").fontWeight(.semibold).monospacedDigit() }
             }
             detail(column).foregroundStyle(.secondary)
@@ -241,7 +239,7 @@ private struct WindowView: View {
     } label: {
       HStack(spacing: 6) {
         Text("\(number)").monospacedDigit().foregroundStyle(.secondary)
-        Text(LimitRules.shortName(column.account)).lineLimit(1).fontWeight(.medium)
+        Text(name(column.account)).lineLimit(1).truncationMode(.middle).fontWeight(.medium)
         if let member = column.member {
           Text("\(LimitRules.shown(LimitRules.remaining(member.window), used: showUsed))%").fontWeight(.semibold).monospacedDigit()
         }
@@ -274,8 +272,6 @@ private struct WindowView: View {
   private func credits(_ account: LimitAccount) -> Int? {
     account.limits.resetCredits.flatMap { $0.count > 0 ? $0.count : nil }
   }
-
-  private func number(_ account: LimitAccount) -> Int { (pool.accounts.firstIndex { $0.key == account.key } ?? 0) + 1 }
 }
 
 /// A bar that empties as a limit is used.
@@ -337,10 +333,10 @@ struct AccountView: View {
     VStack(alignment: .leading, spacing: 10) {
       Text(name).font(.headline)
       Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 4) {
-        if let email = account.email {
+        if let email = account.email, email != name {
           GridRow {
             label("Email")
-            // Hidden until asked for, so a shared screen shows no address.
+            // Hidden until asked for, unless it is what tells the accounts apart.
             if showsEmail { Text(email).textSelection(.enabled) } else { Button("Show") { showsEmail = true }.buttonStyle(.link) }
           }
         }

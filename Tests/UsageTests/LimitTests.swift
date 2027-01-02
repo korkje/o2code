@@ -69,6 +69,20 @@ private func desktop(_ providers: [LimitProvider] = [], _ sources: [LimitSource]
 }
 
 @Suite struct AccountTests {
+  @Test func namesAccountsByWhatTellsThemApart() {
+    func names(_ environments: [LimitEnvironment]) -> Set<String> { Set(LimitRules.names(LimitRules.accounts(environments)).values) }
+    func claude(_ id: String, _ name: String?, _ email: String?) -> LimitProvider {
+      provider(id, driver: "claudeAgent", name: name, email: email, limits([window()]))
+    }
+    let one = claude("a", "Claude", "one@example.com"), two = claude("b", "Claude", "two@example.com")
+    #expect(names([laptop([one])]) == ["Claude"])
+    #expect(names([laptop([one, two])]) == ["one@example.com", "two@example.com"])
+    #expect(names([laptop([one, claude("b", "Work", "two@example.com")])]) == ["one@example.com", "Work"])
+    #expect(names([laptop([claude("a", "Work", "one@example.com"), claude("b", "work", "two@example.com")])]) == ["one@example.com", "two@example.com"])
+    // Without an address, where it is signed in.
+    #expect(names([laptop([claude("a", "Claude", nil)]), desktop([claude("a", "Claude", nil)])]) == ["Laptop", "Desktop"])
+  }
+
   @Test func mergesOneAccountFromTwoServersAndAHub() {
     let native = provider(
       "claude", driver: "claudeAgent", name: "Claude", email: "Same@example.com", limits([window()]))
