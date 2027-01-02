@@ -12,7 +12,7 @@ struct UpdateNotice: View {
 
   var body: some View {
     let agents = state.agents(model)
-    Group {
+    VStack(spacing: 0) {
       if let notice = notice(agents) {
         Button {
           if app.phase == .ready { app.restart() } else { state.isOpen.toggle() }
@@ -25,10 +25,11 @@ struct UpdateNotice: View {
           }
           .font(.callout).foregroundStyle(isActive ? .primary : .tertiary).padding(.horizontal, 12).frame(height: 30).contentShape(.capsule)
         }
-        .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule)
+        // Not the interactive kind, which ignores fades here and is suddenly there.
+        .buttonStyle(.plain).glassEffect(.regular, in: .capsule)
         .popover(isPresented: $state.isOpen, arrowEdge: .trailing) { UpdateDetails().environment(model) }
         .padding(.horizontal, 10).padding(.top, 6)
-        .transition(Motion.slide(from: .bottom))
+        .transition(.opacity)
       }
     }
     .animation(Motion.move, value: notice(agents)?.title)

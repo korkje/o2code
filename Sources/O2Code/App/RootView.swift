@@ -125,7 +125,7 @@ private struct DetailArea: View {
       if hasTitleMenu { ToolbarSpacer(.flexible) }
       // Pages lie in front of the thread. The arrows go through them one at a time, and this leads out.
       if isPage {
-        ToolbarItem(placement: .primaryAction) { Button("Done") { model.leavePage() }.help("Back to the thread (Esc)") }
+        ToolbarItem(placement: .primaryAction) { Button { model.leavePage() } label: { Text("Done").padding(.horizontal, 6) }.help("Back to the thread (Esc)") }
         ToolbarSpacer(.fixed, placement: .primaryAction)
       }
       ToolbarItemGroup(placement: .primaryAction) {
