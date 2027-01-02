@@ -69,6 +69,14 @@ public enum ShelfPart: Equatable, Sendable {
   case thread(ThreadSummary)
   case group(ThreadGroup, [ThreadSummary])
 
+  /// What it is known by: the group, or the thread.
+  public var key: String {
+    switch self {
+    case .thread(let thread): "thread \(thread.serverId) \(thread.id)"
+    case .group(let group, _): "group \(group.id)"
+    }
+  }
+
   /// A group stands where its first thread is, or with `groupsFirst` above every thread without one.
   public static func parts(_ threads: [ThreadSummary], groupsFirst: Bool) -> [ShelfPart] {
     let members = Dictionary(grouping: threads.filter { $0.group != nil }) { $0.group!.id }

@@ -9,6 +9,7 @@ struct SidebarView: View {
   /// A table in a window that is not on a screen never ends its animations, so test runs go without.
   static var moves = !AppModel.isStudio
   @State private var heights = RowHeights()
+  @State private var live = LiveDrag<Row.ID>()
   /// The first threads to arrive are simply there. Later changes move.
   @State private var isFilled = false
   @FocusState private var isSearching: Bool
@@ -65,7 +66,7 @@ struct SidebarView: View {
 
   /// One row of the list. It is a single run of rows, headers included, because a list takes no
   /// drop after the last row of a run that something else follows.
-  fileprivate enum Row: Identifiable {
+  enum Row: Identifiable {
     case header(ThreadSummary.Shelf, Closeness = .init())
     case thread(ThreadSummary, ThreadSummary.Shelf, Place = .list)
     case group(ThreadGroup, [ThreadSummary])
@@ -169,6 +170,73 @@ struct SidebarView: View {
     return rows
   }
 
+  /// Where the thread or group that is dragged may land.
+  private func rules(_ rows: [Row]) -> LiveDrag<Row.ID>.Rules {
+    .init(ids: rows.map(\.id), allows: { allows(at: $0, in: rows) }, takes: { takes(rows[$0]) })
+  }
+
+  private func allows(at index: Int, in rows: [Row]) -> Bool {
+    guard model.search.isEmpty, index > 0 else { return false }
+    let (above, below) = (rows[index - 1], rows[safe: index])
+    switch above {
+    case .gap, .filter, .draft, .recent, .recentHeader, .result: return false
+    default: break
+    }
+    switch below {
+    case .draft, .filter, .rest, .more, .header(.pinned, _), .thread(_, _, .folder): return false
+    default: break
+    }
+    /// The rows of the same shelf, above and below.
+    func isHeader(_ row: Row) -> Bool { switch row { case .header, .gap: true; default: false } }
+    let before = rows[..<index].reversed().prefix { !isHeader($0) }, after = rows[index...].prefix { !isHeader($0) }
+
+    if let drag = model.draggedGroup {
+      if case .thread(_, _, .group)? = below { return false }
+      // Active groups stand above the active threads.
+      let isBelowThread = before.contains { if case .thread(_, _, .list) = $0 { true } else { false } }
+      return place(at: index, in: rows, forGroup: true).shelf == drag.shelf && drag.shelf != .settled && !(drag.shelf == .active && isBelowThread)
+    }
+    guard let ref = model.dragged, let thread = model.thread(ref), thread.shelf(at: .now) != .working else { return false }
+    if case .thread(_, _, .group(let group))? = below { return group.id != thread.group?.id }
+    switch place(at: index, in: rows, forGroup: false).shelf {
+    case .pinned: return true
+    case .active:
+      if Choices.shared.groupsByProject { return thread.pinnedAt != nil || thread.shelf(at: .now) != .active ? isHeader(above) : false }
+      return !after.contains { if case .group = $0 { true } else { false } }
+    // By time, so it says only that the thread goes there.
+    case .settled: return isHeader(above)
+    case .working, .snoozed: return false
+    }
+  }
+
+  private func takes(_ row: Row) -> Bool {
+    guard let ref = model.dragged, let thread = model.thread(ref) else { return false }
+    return switch row {
+    case .group(let group, let members): group.id != thread.group?.id && model.rows(of: group, members).isEmpty
+    case .folder(let folder): folder.project(for: ref, model) != nil
+    default: false
+    }
+  }
+
+  /// The drag ends over the list or a heading. Where the rows have made room counts, not what is under the pointer.
+  private func drop(in rows: [Row], at index: Int? = nil) {
+    guard live.isActive else {
+      if let index { drop(at: index, in: rows) }
+      return
+    }
+    switch live.drop() {
+    case .before(let index)?: drop(at: index, in: rows)
+    case .into(let index)?:
+      guard let ref = model.dragged else { return }
+      switch rows[index] {
+      case .group(let group, _): model.setGroup([ref], to: group)
+      case .folder(let folder): if let project = folder.project(for: ref, model) { model.relocation = Relocation(ref, to: .project(project.id)) }
+      default: break
+      }
+    case nil: break
+    }
+  }
+
   private func drop(at index: Int, in rows: [Row]) {
     if let drag = model.draggedGroup {
       let place = place(at: index, in: rows, forGroup: true)
@@ -202,13 +270,14 @@ struct SidebarView: View {
   private func list(_ shelves: ThreadShelves, now: Date) -> some View {
     let rows = rows(shelves)
     let numbers = model.showsNumbers ? Dictionary(model.visiblePlaces.prefix(9).enumerated().map { ($1, $0 + 1) }, uniquingKeysWith: { first, _ in first }) : [:]
+    live.tell(rules(rows))
     return List(selection: selection) {
       ForEach(rows) { row in
         switch row {
-        case .header(let shelf, let closeness): header(shelf, shelves, closeness)
+        case .header(let shelf, let closeness): header(shelf, shelves, closeness) { drop(in: rows) }
         case .thread(let thread, let shelf, let place): self.row(thread, on: shelf, place, now, number: numbers[.thread(thread.ref)])
-        case .group(let group, let members): GroupHeader(group: group, members: members).itemProvider { drag(group, members) }
-        case .folder(let folder): FolderHeader(folder: folder)
+        case .group(let group, let members): GroupHeader(group: group, members: members, isTargeted: live.into == row.id) { drop(in: rows) }.itemProvider { drag(group, members) }
+        case .folder(let folder): FolderHeader(folder: folder, isTargeted: live.into == row.id) { drop(in: rows) }
         case .rest(let folder):
           Button(model.fullFolders.contains(folder.id) ? "Show Less" : "Show \(folder.threads.count - ProjectFolder.preview) More") { model.toggleAll(of: folder) }
             .buttonStyle(.plain).font(.subheadline).foregroundStyle(.secondary).padding(.leading, 21).padding(.vertical, 4)
@@ -228,11 +297,11 @@ struct SidebarView: View {
             .selectionDisabled()
         }
       }
-      .onInsert(of: [.sidebarThread, .sidebarGroup]) { index, _ in drop(at: index, in: rows) }
+      .onInsert(of: [.sidebarThread, .sidebarGroup]) { index, _ in drop(in: rows, at: index) }
     }
     // A drag moves the rows itself.
     .onChange(of: model.foundIndex) { if let index = model.foundIndex { heights.show(row: index + (isFiltered ? 1 : 0)) } }
-    .animation(Self.moves && isFilled && !reducesMotion && model.dragged == nil && model.draggedGroup == nil ? .easeOut(duration: 0.15) : nil, value: rows.map(\.id))
+    .animation(Self.moves && isFilled && !reducesMotion && model.dragged == nil && model.draggedGroup == nil && !live.isActive ? .easeOut(duration: 0.15) : nil, value: rows.map(\.id))
     .environment(\.defaultMinListRowHeight, 1)
     // A list that fits stays still.
     .scrollBounceBehavior(.basedOnSize)
@@ -259,20 +328,22 @@ struct SidebarView: View {
 
   private func drag(_ group: ThreadGroup, _ members: [ThreadSummary]) -> NSItemProvider? {
     guard model.search.isEmpty, let first = members.first else { return nil }
-    model.dragStarted(group, on: model.shelves(now: .now).pinned.contains { $0.ref == first.ref } ? .pinned : .active)
+    let shelf = model.shelves(now: .now).pinned.contains { $0.ref == first.ref } ? ThreadSummary.Shelf.pinned : .active
+    model.dragStarted(group, on: shelf)
+    live.start([.group(group.id)] + model.rows(of: group, members).map { .thread($0.ref, isWorking: false) })
     return .inApp(.sidebarGroup)
   }
 
-  @ViewBuilder private func header(_ shelf: ThreadSummary.Shelf, _ shelves: ThreadShelves, _ closeness: Row.Closeness) -> some View {
+  @ViewBuilder private func header(_ shelf: ThreadSummary.Shelf, _ shelves: ThreadShelves, _ closeness: Row.Closeness, drop: @escaping () -> Void) -> some View {
     switch shelf {
-    case .pinned: ShelfHeader(title: "Pinned").modifier(DropTarget(shelf: shelf))
-    case .active: ShelfHeader(title: Choices.shared.groupsByProject ? "Projects" : "Threads").modifier(DropTarget(shelf: shelf))
+    case .pinned: ShelfHeader(title: "Pinned").modifier(DropTarget(drop: drop))
+    case .active: ShelfHeader(title: Choices.shared.groupsByProject ? "Projects" : "Threads").modifier(DropTarget(drop: drop))
     case .working, .snoozed, .settled:
       let header = ShelfHeader(
         title: shelf.rawValue.capitalized, count: shelves[shelf].count,
         isOpen: model.openShelves.contains(shelf) || !model.search.isEmpty, closeness: closeness
       ) { toggle(shelf, among: shelves) }
-      if shelf == .settled { header.modifier(DropTarget(shelf: shelf)) } else { header }
+      if shelf == .settled { header.modifier(DropTarget(drop: drop)) } else { header }
     }
   }
 
@@ -325,11 +396,12 @@ struct SidebarView: View {
       machine: model.servers.count > 1 && server?.isThisMac != true ? server?.name : nil, now: now, isInFolder: place == .folder,
       isResult: result != nil, snippet: result?.snippet, number: number)
       .padding(.leading, place == .list || place == .folder ? 0 : 14)
-      .background(CalmSelection())
+      .background(CalmSelection { live.table = $0 })
       .modifier(FileTarget(thread: thread.ref))
       .itemProvider {
         guard model.renaming == nil else { return nil }
         model.dragStarted(thread.ref)
+        if result == nil { live.start([.thread(thread.ref, isWorking: shelf == .working)]) }
         return .inApp(.sidebarThread)
       }
       .tag(thread.ref)
@@ -361,19 +433,14 @@ extension NSItemProvider {
   }
 }
 
-/// Lets a thread be dropped on the header of a shelf, which works for empty and folded ones too.
-/// A list ignores SwiftUI's own drop areas on its rows, so this is an AppKit view behind the header.
+/// Takes a thread that is let go over a header. A list ignores SwiftUI's own drop areas on its rows, so
+/// this is an AppKit view behind it.
 private struct DropTarget: ViewModifier {
-  @Environment(AppModel.self) private var model
-  @State private var isTargeted = false
-  let shelf: ThreadSummary.Shelf
+  let drop: () -> Void
 
   func body(content: Content) -> some View {
     content
-      .background(.tint.opacity(isTargeted ? 0.25 : 0), in: .rect(cornerRadius: 6))
-      .background(DropArea(type: .init(UTType.sidebarThread.identifier), isTargeted: $isTargeted) { _ in
-        if let dragged = model.dragged { model.drop(dragged, on: shelf, at: 0) }
-      })
+      .background(DropArea(type: .init(UTType.sidebarThread.identifier), isTargeted: .constant(false)) { _ in drop() })
   }
 }
 
@@ -509,8 +576,9 @@ private struct FoldHeader<Icon: View, Actions: View>: View {
 
 private struct FolderHeader: View {
   @Environment(AppModel.self) private var model
-  @State private var isTargeted = false
   let folder: ProjectFolder
+  let isTargeted: Bool
+  let drop: () -> Void
 
   var body: some View {
     FoldHeader(
@@ -522,7 +590,7 @@ private struct FolderHeader: View {
       if let project = folder.project { newThread(project).help("New thread in \(project.title)") }
     }
     .background(.tint.opacity(isTargeted ? 0.25 : 0), in: .rect(cornerRadius: 6))
-    .background(DropArea(type: .init(UTType.sidebarThread.identifier), isTargeted: $isTargeted) { _ in take(model.dragged) })
+    .background(DropArea(type: .init(UTType.sidebarThread.identifier), isTargeted: .constant(false)) { _ in drop() })
     .contextMenu {
       if let project = folder.project {
         newThread(project)
@@ -538,26 +606,26 @@ private struct FolderHeader: View {
     return server.name
   }
 
-  /// A thread dropped here is asked about before it changes project. A folder can hold clones on several machines.
-  private func take(_ ref: Ref?) {
-    guard let ref, model.canRelocate(ref), let thread = model.thread(ref), let project = folder.project,
-      let there = model.projectsToMove(ref).first(where: {
-        $0.id != thread.projectId && ($0.ref == project.ref || $0.repository != nil && $0.repository == project.repository)
-      })
-    else { return }
-    model.relocation = Relocation(ref, to: .project(there.id))
-  }
-
   private func newThread(_ project: Project) -> some View {
     Button("New Thread", systemImage: "square.and.pencil") { model.newThread(in: project.ref) }
   }
 }
 
+extension ProjectFolder {
+  /// The project that a thread dropped here would move to, which is asked about first. A folder can hold
+  /// clones on several machines.
+  fileprivate func project(for ref: Ref, _ model: AppModel) -> Project? {
+    guard model.canRelocate(ref), let thread = model.thread(ref), let project else { return nil }
+    return model.projectsToMove(ref).first { $0.id != thread.projectId && ($0.ref == project.ref || $0.repository != nil && $0.repository == project.repository) }
+  }
+}
+
 private struct GroupHeader: View {
   @Environment(AppModel.self) private var model
-  @State private var isTargeted = false
   let group: ThreadGroup
   let members: [ThreadSummary]
+  let isTargeted: Bool
+  let drop: () -> Void
 
   var body: some View {
     let refs = members.map(\.ref)
@@ -569,9 +637,7 @@ private struct GroupHeader: View {
       newThread.help("New thread in \(group.name)")
     }
     .background(.tint.opacity(isTargeted ? 0.25 : 0), in: .rect(cornerRadius: 6))
-    .background(DropArea(type: .init(UTType.sidebarThread.identifier), isTargeted: $isTargeted) { _ in
-      if let dragged = model.dragged { model.setGroup([dragged], to: group) }
-    })
+    .background(DropArea(type: .init(UTType.sidebarThread.identifier), isTargeted: .constant(false)) { _ in drop() })
     .contextMenu {
       newThread
       Button("Edit Group…", systemImage: "pencil") { model.editingGroup = group }
@@ -736,7 +802,10 @@ private struct ShelfGap: View {
 /// Keeps the list from taking the keyboard, and with it the strong blue selection that comes and
 /// goes with focus. Typing stays in the message box while you move between threads.
 private struct CalmSelection: NSViewRepresentable {
+  var found: (NSTableView) -> Void = { _ in }
+
   final class Finder: NSView {
+    var found: (NSTableView) -> Void = { _ in }
     private var observation: NSKeyValueObservation?
 
     override func viewDidMoveToWindow() {
@@ -749,10 +818,16 @@ private struct CalmSelection: NSViewRepresentable {
         }
         view = next.superview
       }
-      (view as? NSTableView)?.refusesFirstResponder = true
+      guard let table = view as? NSTableView else { return }
+      table.refusesFirstResponder = true
+      found(table)
     }
   }
 
-  func makeNSView(context: Context) -> Finder { Finder() }
+  func makeNSView(context: Context) -> Finder {
+    let finder = Finder()
+    finder.found = found
+    return finder
+  }
   func updateNSView(_ view: Finder, context: Context) {}
 }

@@ -300,7 +300,7 @@ struct Studio {
       window.contentView?.layer?.addSublayer(dot)
       defer { dot.removeFromSuperlayer() }
       let work = Task { await perform(step[0], step[safe: 1] ?? "", window, model) }
-      while clock.now - began < .milliseconds(600) {
+      while clock.now - began < .milliseconds(step[0] == "drag" ? 1600 : 600) {
         if let image = picture(of: window)?.cropping(to: CGRect(x: 0, y: 0, width: shown * window.backingScaleFactor, height: window.frame.height * window.backingScaleFactor)) {
           frames.append((Int((clock.now - began) / .milliseconds(1)), image))
         }
@@ -310,7 +310,7 @@ struct Studio {
       await work.value
       try? FileManager.default.createDirectory(atPath: parts[0], withIntermediateDirectories: true)
       for (time, image) in frames {
-        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(filePath: "\(parts[0])/\(String(format: "%03d", time)).png"))
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(filePath: "\(parts[0])/\(String(format: "%04d", time)).png"))
       }
     // Sheets and popovers are not opened in a test; this draws the one on top.
     case "shot-top":
@@ -382,6 +382,8 @@ struct Studio {
       if let ref = model.servers.flatMap(\.shell.threads.values).first(where: { $0.title.localizedStandardContains(value) })?.ref {
         if name == "wake" { model.wake([ref]) } else { model.snooze([ref], until: .now + 86400) }
       }
+    case "fold-group": if let group = model.threads(model.visibleOrder.map(\.ref)).compactMap(\.group).first(where: { $0.name.hasPrefix(value) }) { model.toggle(group) } else { print("no group named", value) }
+    case "unpin-all": for thread in model.shelves(now: .now).pinned { await model.perform(.unpin(threadId: thread.id), on: model.server(thread.serverId)) }
     case "settle":
       if let thread = model.servers.flatMap(\.shell.threads.values).first(where: { !$0.isSettled && $0.title.localizedStandardContains(value) }) {
         model.settle([thread.ref])
@@ -576,6 +578,8 @@ private final class FakeDrag: NSObject, @preconcurrency NSDraggingInfo {
     guard let list = view as? NSOutlineView else { return "no list there" }
     let row = list.row(at: list.convert(from, from: nil))
     guard row >= 0, let item = list.item(atRow: row) else { return "no row there" }
+    (LiveDragTest.pointer, AppModel.pretendsDrag) = (from, true)
+    defer { (LiveDragTest.pointer, AppModel.pretendsDrag) = (nil, false) }
     guard let writer = list.dataSource?.outlineView?(list, pasteboardWriterForItem: item) else { return "row can't be dragged" }
     let drag = FakeDrag(window: window, at: from)
     drag.draggingPasteboard.clearContents()
@@ -583,6 +587,11 @@ private final class FakeDrag: NSObject, @preconcurrency NSDraggingInfo {
     drag.source = list
     // The places to drop appear now, and the rows move.
     try? await Task.sleep(for: .milliseconds(200))
+    for step in 1...30 {
+      let part = Double(step) / 30
+      LiveDragTest.pointer = NSPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part)
+      try? await Task.sleep(for: .milliseconds(12))
+    }
     drag.draggingLocation = to
     let types = Set(drag.draggingPasteboard.types ?? [])
     /// The innermost view that takes such a drag, as the system would find it.
@@ -605,7 +614,7 @@ private final class FakeDrag: NSObject, @preconcurrency NSDraggingInfo {
       drag.draggingLocation = to
     }
     let operation = target.draggingUpdated(drag)
-    try? await Task.sleep(for: .milliseconds(100))
+    try? await Task.sleep(for: .milliseconds(250))
     midway()
     guard !operation.isEmpty else {
       target.draggingExited(drag)

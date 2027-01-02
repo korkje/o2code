@@ -18,6 +18,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ Project filter is much smaller
 - ✅ Launch opens on nothing
 - ➖ Pin mark and section headings differ: headings are how a Mac sidebar reads
+- ➖ A selected title does not turn bold: it gets wider when it does, and shifts at every click
 - ✅ Several-thread menu differs
 - ✅ No "Woke" state
 - ✅ Continue on another machine is not in the row's menu

@@ -112,6 +112,8 @@ import T3Kit
   /// The group being dragged there, by its heading.
   package private(set) var draggedGroup: GroupDrag?
   private var move: ThreadMove?
+  /// The list as it was, while a thread is taken out of a group to another place.
+  private var leaving: ThreadShelves?
   /// Several threads picked in the sidebar to act on together. Empty when it is just the open one.
   package var picked: Set<Ref> = []
   /// The thread whose title is being edited in the sidebar.
@@ -457,6 +459,7 @@ import T3Kit
   }
 
   package func shelves(now: Date) -> ThreadShelves {
+    if let leaving, move == nil { return leaving }
     let shelves = shelvesOnServer(now: now)
     return move?.applied(to: shelves) ?? shelves
   }
@@ -608,18 +611,40 @@ import T3Kit
     // A busy thread has no place of its own, so dragging it only serves to drop it on a message.
     guard move == nil, let thread = server(ref.server)?.listed.first(where: { $0.id == ref.id }), thread.shelf(at: .now) != .working else { return }
     if thread.group != nil {
-      // Out of its group first. It then has a place of its own, to be dragged from again.
-      switch shelf {
-      case .settled: settle([ref])
-      case .pinned where thread.pinnedAt == nil: togglePin([ref])
-      default: setGroup([ref], to: nil)
-      }
+      if shelf == .settled { settle([ref]) } else { takeOut(thread, to: shelf, at: index) }
       return
     }
-    let now = Date.now
+    place(thread, on: shelf, at: index)
+  }
+
+  private func place(_ thread: ThreadSummary, on shelf: ThreadSummary.Shelf, at index: Int) {
+    let now = Date.now, ref = thread.ref
     // Folders have an order of their own.
-    if shelf == .active, Choices.shared.groupsByProject, shelves(now: now).active.contains(where: { $0.ref == ref }) { return }
-    carryOut(ThreadMove(thread, to: shelf, at: index, shown: shelves(now: now), all: everyShelf(now), now: now) { server($0)?.status == .online })
+    if shelf == .active, Choices.shared.groupsByProject, shelvesOnServer(now: now).active.contains(where: { $0.ref == ref }) { return }
+    let next = ThreadMove(thread, to: shelf, at: index, shown: shelvesOnServer(now: now), all: everyShelf(now), now: now) { server($0)?.status == .online }
+    // Some places can't be told beside a pinned group. It is pinned all the same.
+    if next == nil, shelf == .pinned, thread.pinnedAt == nil { togglePin([ref]) } else { carryOut(next) }
+  }
+
+  /// Out of its group, and then to its place, which is told by what comes after it. The list shows neither
+  /// until both are known.
+  private func takeOut(_ thread: ThreadSummary, to shelf: ThreadSummary.Shelf, at index: Int) {
+    guard leaving == nil, let server = server(thread.serverId) else { return }
+    func parts(_ shelves: ThreadShelves) -> [String] { shelves.parts(of: shelf).filter { if case .group = $0 { shelf == .pinned } else { true } }.map(\.key) }
+    let shown = shelvesOnServer(now: .now), next = parts(shown)[safe: index]
+    leaving = shown
+    Task {
+      defer { leaving = nil }
+      guard await perform(.setGroup(threadId: thread.id, nil, from: thread.group), on: server) else { return }
+      for _ in 0..<40 {
+        if let alone = server.listed.first(where: { $0.id == thread.id }), alone.group == nil {
+          let now = parts(shelvesOnServer(now: .now))
+          place(alone, on: shelf, at: next.flatMap(now.firstIndex) ?? now.count)
+          return
+        }
+        try? await Task.sleep(for: .milliseconds(25))
+      }
+    }
   }
 
   /// Moves a dragged group within its shelf.
@@ -682,8 +707,11 @@ import T3Kit
     }
   }
 
+  /// For tests, which have no button to hold.
+  package static var pretendsDrag = false
+
   private func dragEnd() async {
-    while NSEvent.pressedMouseButtons & 1 == 1 { try? await Task.sleep(for: .milliseconds(100)) }
+    while NSEvent.pressedMouseButtons & 1 == 1 || Self.pretendsDrag { try? await Task.sleep(for: .milliseconds(100)) }
     // The drop itself comes right after the release.
     try? await Task.sleep(for: .milliseconds(400))
   }
