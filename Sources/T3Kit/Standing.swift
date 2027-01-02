@@ -54,6 +54,8 @@ public struct LeftRunning: Identifiable, Hashable, Sendable {
   public var needsPerson: Bool
   /// The conversation of a subagent.
   public var threadId: String?
+  /// The step that started it, by the agent's own name for it.
+  var stepId: String
 
   init?(_ json: JSON) {
     guard let id = json["taskId"]?.string else { return nil }
@@ -65,6 +67,7 @@ public struct LeftRunning: Identifiable, Hashable, Sendable {
     isAwaited = json["awaited"]?.bool == true
     needsPerson = json["needsUserAction"]?.bool == true
     threadId = json["childThreadId"]?.string
+    stepId = json["nativeItemId"]?.string ?? id
   }
 
   /// The agent goes on once it is done. A command may as well be a server it left running.
@@ -81,10 +84,12 @@ public struct LeftRunning: Identifiable, Hashable, Sendable {
 
   public var label: String { words ?? noun.prefix(1).uppercased() + noun.dropFirst() }
 
+  public static func verb(_ tasks: [LeftRunning]) -> String { tasks.contains(where: \.holdsThread) ? "Waiting" : "Running" }
+
   /// "Waiting · npm test", "Running 2 commands and a monitor".
   public static func title(_ tasks: [LeftRunning]) -> String {
     let isWaiting = tasks.contains(where: \.holdsThread)
-    let verb = isWaiting ? "Waiting" : "Running"
+    let verb = verb(tasks)
     if tasks.count == 1, let words = tasks[0].words { return "\(verb) · \(words)" }
     var counts: [(noun: String, count: Int)] = []
     for task in tasks {
@@ -125,6 +130,8 @@ extension ThreadDetail {
     guard active != nil || request.unresponsiveSince != nil else { return nil }
     return Stopping(runId: run.id, since: asked.startedAt, isUnanswered: request.unresponsiveSince != nil)
   }
+
+  public func started(_ task: LeftRunning) -> Date? { entries.last { ($0.nativeId ?? $0.id) == task.stepId }?.startedAt }
 
   /// The agent's latest list of tasks.
   public var tasks: [Entry.Step] {

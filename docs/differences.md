@@ -58,6 +58,8 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ Approvals: other wording and layout
 - ✅ Agent questions work differently
 - ✅ No line for background work, waiting on you, or a Stop that hangs
+- ✅ The line for background work, and pictures the agent looked at, are missing while it works
+- ✅ The thread list stays in a narrow window
 - ✅ Lists and headings in your own messages are not rendered (code is)
 - ✅ Steered, unsent and system messages are not marked
 - ✅ Goal of the thread is missing

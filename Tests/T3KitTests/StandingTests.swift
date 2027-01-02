@@ -35,6 +35,13 @@ import Testing
     #expect(LeftRunning.title([server, helper]).hasPrefix("Waiting"))
   }
 
+  @Test func knowsSinceWhenSomethingRuns() throws {
+    let thread = try detail([["type": "command_execution", "input": "npm run dev", "nativeItemRef": ["nativeId": "tool-1"], "startedAt": "2027-01-01T10:00:30.000Z"]])
+    let named = try #require(LeftRunning(["taskId": "tool-1", "kind": "command"])), other = try #require(LeftRunning(["taskId": "shell-7", "nativeItemId": "tool-1", "kind": "command"]))
+    #expect(thread.started(named) != nil && thread.started(named) == thread.started(other))
+    #expect(try thread.started(#require(LeftRunning(["taskId": "tool-2", "kind": "command"]))) == nil)
+  }
+
   @Test func stopThatHangsIsKnown() throws {
     let asked: JSON = ["type": "run_interrupt_request", "message": "", "status": "running"]
     #expect(try detail([asked]).stopping?.isUnanswered == false)

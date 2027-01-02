@@ -9,6 +9,8 @@ struct RootView: View {
   /// The width the panel opens with: T3's 540, or less where the thread needs the room.
   @State private var panelWidth = 540.0
   @State private var columns = NavigationSplitViewVisibility.automatic
+  /// The window became too small for the thread list, which comes back when there is room.
+  @State private var hidList = false
 
   var body: some View {
     @Bindable var model = model
@@ -25,11 +27,14 @@ struct RootView: View {
           // Not kept alive behind the sheet, or two copies would share one terminal or web page.
           Group { if isNarrow || model.panels.isMaximized { Color.clear } else { InspectorView() } }.inspectorColumnWidth(min: 360, ideal: panelWidth, max: 1400)
         }
-        .onGeometryChange(for: Bool.self) { $0.size.width <= 980 } action: { (isNarrow, model.hasRoomBeside) = ($0, !$0) }
-        .onGeometryChange(for: Double.self) { min(540, max(360, (($0.size.width - 700) / 30).rounded(.down) * 30)) } action: { panelWidth = $0 }
       }
     }
-    .frame(minWidth: 720, minHeight: 480)
+    .frame(minWidth: 720, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
+    // Of the window, since the columns claim to be wider while one of them slides in.
+    .onGeometryChange(for: Bool.self) { $0.size.width <= 980 } action: { (isNarrow, model.hasRoomBeside) = ($0, !$0) }
+    // T3's limit too.
+    .onGeometryChange(for: Bool.self) { $0.size.width < 768 } action: { makeRoom($0) }
+    .onGeometryChange(for: Double.self) { min(540, max(360, (($0.size.width - 700) / 30).rounded(.down) * 30)) } action: { panelWidth = $0 }
     .overlay { ForEach(Extensions.app.overlays.indices, id: \.self) { Extensions.app.overlays[$0]() } }
     .alert(model.closingPanel?.title ?? "", isPresented: .init(get: { model.closingPanel != nil }, set: { if !$0 { model.closingPanel = nil } }), presenting: model.closingPanel) { closing in
       Button("Close", role: .destructive) { model.close(closing.panel) }
@@ -40,6 +45,12 @@ struct RootView: View {
     } message: {
       Text(model.problem ?? "")
     }
+  }
+
+  private func makeRoom(_ isTight: Bool) {
+    guard isTight || hidList else { return }
+    hidList = isTight && columns != .detailOnly
+    withAnimation(Motion.move) { columns = isTight ? .detailOnly : .all }
   }
 }
 

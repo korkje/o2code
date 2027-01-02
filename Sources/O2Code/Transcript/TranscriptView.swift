@@ -329,12 +329,15 @@ struct TranscriptView: NSViewRepresentable {
           let isOpen = !entries.isEmpty && opened.contains(group)
           activity.show(entries, isOpen: isOpen, folder: renderer.folder, size: renderer.size) { [weak self] in self?.toggle(group) }
           var row = live(Piece(id: block.id, content: .block(block)), "activity", "What the agent does now", height: 26) { [activity] in ActivityRow(activity: activity, item: $0) }
-          guard isOpen else { return [row] }
-          row.isFollowed = true
+          var looked = Piece(id: "\(block.id)#pictures", content: .looked(entries))
+          looked.pictures = arrived(entries.compactMap { entry in entry.work?.image.map { "file:\($0)" } })
+          let pictures = looked.pictures.isEmpty ? [] : [looked]
+          row.isFollowed = isOpen || !pictures.isEmpty
+          guard isOpen else { return [row] + pictures }
           // Each step on its own, as the line above already tells what they come to.
           var steps = Piece(id: "\(block.id)#steps", content: .steps(entries))
           for entry in entries where opened.contains(entry.id) { steps.opened[entry.id] = outputs[entry.id] ?? "" }
-          return [row, steps]
+          return [row, steps] + pictures
         }
         var piece = Piece(id: block.id, content: .block(block))
         switch block {

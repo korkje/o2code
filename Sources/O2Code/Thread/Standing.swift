@@ -18,14 +18,14 @@ struct StandingLines: View {
   var body: some View {
     let stopping = thread.detail.stopping
     let isWorking = thread.detail.activeRun != nil
-    // While a turn runs, the rows above tell what it does.
-    let background = isWorking ? [] : summary?.background ?? []
+    // The server leaves out what belongs to the turn that runs, which the rows above tell.
+    let background = summary?.background ?? []
     let forPerson = background.filter(\.needsPerson), others = background.filter { !$0.needsPerson }
     let goal = summary?.goal
     VStack(alignment: .leading, spacing: 6) {
       if let stopping { stop(stopping) }
-      if !forPerson.isEmpty { tasks(forPerson, title: "Waiting on you · \(LeftRunning.list(forPerson))", symbol: "person.crop.circle.badge.exclamationmark", isBlue: true, canStop: others.isEmpty && stopping == nil) }
-      if !others.isEmpty { tasks(others, title: LeftRunning.title(others), symbol: others.allSatisfy { $0.kind != "subagent" } ? "terminal" : "person.2", isBlue: false, canStop: stopping == nil) }
+      if !forPerson.isEmpty { tasks(forPerson, title: "Waiting on you · \(LeftRunning.list(forPerson))", symbol: "person.crop.circle.badge.exclamationmark", isBlue: true, canStop: others.isEmpty && stopping == nil && !isWorking) }
+      if !others.isEmpty { tasks(others, title: LeftRunning.title(others), symbol: others.allSatisfy { $0.kind != "subagent" } ? "terminal" : "person.2", isBlue: false, canStop: stopping == nil && !isWorking) }
       if let goal { line(goal, isWorking: isWorking) }
       if let summary { shelfLine(summary) }
     }
@@ -39,7 +39,7 @@ struct StandingLines: View {
   /// False where there is nothing to say, so the lines above the box keep no gap for it.
   static func isNeeded(_ thread: ThreadModel, _ summary: ThreadSummary?) -> Bool {
     let summary = thread.made ?? summary
-    return summary?.goal != nil || summary.map { [.snoozed, .settled].contains($0.shelf(at: .now)) } == true || thread.detail.stopping != nil || (thread.detail.activeRun == nil && summary?.background.isEmpty == false)
+    return summary?.goal != nil || summary.map { [.snoozed, .settled].contains($0.shelf(at: .now)) } == true || thread.detail.stopping != nil || summary?.background.isEmpty == false
   }
 
   /// Where the thread was put, with the way back. Writing to it brings it back as well.
@@ -57,10 +57,10 @@ struct StandingLines: View {
     }
   }
 
-  private func row(_ symbol: String, _ tint: some ShapeStyle, _ title: String, detail: String? = nil, @ViewBuilder actions: () -> some View) -> some View {
+  private func row(_ symbol: String, _ tint: some ShapeStyle, _ title: String, code: String? = nil, detail: String? = nil, @ViewBuilder actions: () -> some View) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Image(systemName: symbol).foregroundStyle(tint).frame(width: 18).accessibilityHidden(true)
-      Text(title).lineLimit(1).truncationMode(.tail).layoutPriority(1)
+      (code.map { Text("\(title) · \(Text($0).monospaced())") } ?? Text(title)).lineLimit(1).truncationMode(.tail).layoutPriority(1).help(code ?? title)
       if let detail { Text(detail).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail) }
       Spacer(minLength: 8)
       actions().fixedSize()
@@ -97,8 +97,11 @@ struct StandingLines: View {
 
   // MARK: Background work
 
+  /// A Stop ends the turn that runs, and only without one what is in the background.
   private func tasks(_ tasks: [LeftRunning], title: String, symbol: String, isBlue: Bool, canStop: Bool) -> some View {
-    row(symbol, isBlue ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary), title, detail: tasks.count > 1 && !isBlue ? LeftRunning.list(tasks) : nil) {
+    let command = tasks.count == 1 && tasks[0].kind == "command" && !isBlue ? tasks[0].words : nil
+    return row(symbol, isBlue ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary), command == nil ? title : LeftRunning.verb(tasks), code: command, detail: tasks.count > 1 && !isBlue ? LeftRunning.list(tasks) : nil) {
+      if tasks.count == 1, let since = thread.detail.started(tasks[0]) { clock(since) }
       // The provider gives up on a Stop after ten seconds.
       let isStopping = stopAsked.map { $0.timeIntervalSinceNow > -10 } ?? false
       if tasks.count == 1, let child = tasks[0].threadId {

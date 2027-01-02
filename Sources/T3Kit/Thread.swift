@@ -98,6 +98,8 @@ public struct Entry: Identifiable, Equatable, Sendable {
   public var runId: String?
   /// The message this entry shows, for quoting it.
   public var messageId: String?
+  /// What the agent itself calls it.
+  var nativeId: String?
   public var ordinal: Double
   public var isLocal: Bool
   public var isQueued: Bool
@@ -134,6 +136,7 @@ public struct Entry: Identifiable, Equatable, Sendable {
     threadId = json["threadId"]?.string
     runId = json["runId"]?.string
     messageId = json["messageId"]?.string
+    nativeId = json["nativeItemRef"]?["nativeId"]?.string
     ordinal = json["ordinal"]?.number ?? 0
     status = json["status"]?.string ?? ""
     isStreaming = json["streaming"]?.bool ?? false

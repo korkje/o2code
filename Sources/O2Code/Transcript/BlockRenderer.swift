@@ -10,6 +10,8 @@ struct Piece: Equatable {
     case answer(String, isLast: Bool)
     /// The steps of a running turn, one by one.
     case steps([Entry])
+    /// The pictures it looked at.
+    case looked([Entry])
     /// A quiet line across the middle that says what became of the thread.
     case divider(Words)
     /// Room for a view: its id and name.
@@ -92,6 +94,7 @@ struct Piece: Equatable {
     case .block(.user(let entry)): opened.isEmpty ? min(entry.content.text.utf8.count, entry.isFolded ? 0 : 1_200) + 200 : entry.content.text.utf8.count + 200
     case .block(.work(let stretch)): opened.isEmpty && stretch.fold != nil ? 100 : stretch.entries.count * 100
     case .steps(let entries): entries.count * 100
+    case .looked: 1
     case .block(.plan(let entry)): entry.content.text.utf8.count + 200
     case .block(.changes(_, let files, _)): min(files.count, 13) * 60 + 60
     default: 200
@@ -128,6 +131,11 @@ struct BlockRenderer {
     if case .steps(let entries) = piece.content {
       let out = NSMutableAttributedString()
       for entry in entries { append(entry, piece.opened, indent: 24, to: out) }
+      out.append(gap)
+      return out
+    }
+    if case .looked(let entries) = piece.content {
+      let out = NSMutableAttributedString(attributedString: looked(entries, piece.pictures))
       out.append(gap)
       return out
     }
