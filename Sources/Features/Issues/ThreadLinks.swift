@@ -167,9 +167,10 @@ struct LinkedIssues: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
       let refs = links.compactMap { link in IssueRef(link, server: thread.serverId).map { (ref: $0, link: link) } }
-      ForEach(expanded ? refs : Array(refs.prefix(1)), id: \.ref) { row(ref: $0.ref, link: $0.link) }
+      if let first = refs.first { row(ref: first.ref, link: first.link) }
       if refs.count > 1 {
-        Button(expanded ? "Show Fewer" : "\(refs.count - 1) More") { withAnimation(Motion.fold) { expanded.toggle() } }.buttonStyle(.link)
+        CardMoreRow(refs.count - 1, isOpen: expanded) { expanded.toggle() }
+        if expanded { ForEach(refs.dropFirst(), id: \.ref) { row(ref: $0.ref, link: $0.link) } }
       }
       if let problem {
         Text(problem).font(.caption).textSelection(.enabled)
@@ -194,6 +195,7 @@ struct LinkedIssues: View {
     .onReceive(NotificationCenter.default.publisher(for: .issueStep)) { event in
       let step = IssueStep(event)
       switch step.what {
+      case "unfold": withAnimation(Motion.fold) { expanded.toggle() }
       case "row": print("[\(step.argument)] linked issues", links.map { $0.text("displayKey") }, "| problem", problem ?? "none")
       default: break
       }
@@ -204,9 +206,9 @@ struct LinkedIssues: View {
     let url = link.text("url"), key = link.text("displayKey"), state = states[ref]
     return HStack {
       Button { model.show(Panel(.issue, ref.panelValue, title: key)) } label: {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
           Image(systemName: state?.symbol ?? Page.issues.symbol)
-            .foregroundStyle(state.map { $0.isOpen ? Color.green : $0.isDropped ? .gray : .purple } ?? .secondary)
+            .foregroundStyle(state.map { $0.isOpen ? Color.green : $0.isDropped ? .gray : .purple } ?? .secondary).frame(width: 18)
             .accessibilityLabel(state?.title ?? "Issue")
           VStack(alignment: .leading, spacing: 2) {
             Text(link.text("title")).lineLimit(2)

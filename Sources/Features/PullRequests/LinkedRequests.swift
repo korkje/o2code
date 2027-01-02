@@ -26,13 +26,8 @@ struct LinkedRequests: View {
           .help("The agent wakes when checks finish, someone comments, or the branch conflicts")
       }
       if let current = ordered.first { row(current) }
-      // It stays above the rows it shows, so the same place folds them again.
       if ordered.count > 1 {
-        Button { withAnimation(Motion.fold) { unfold(!isOpen) } } label: {
-          Label(isOpen ? "Show Less" : "Show \(ordered.count - 1) More", systemImage: isOpen ? "chevron.up" : "chevron.down")
-            .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-        }
-        .buttonStyle(CardButtonStyle()).foregroundStyle(.secondary)
+        CardMoreRow(ordered.count - 1, isOpen: isOpen) { unfold(!isOpen) }
         if isOpen { ForEach(ordered.dropFirst(), id: \.self) { row($0) } }
       }
       if let problem {

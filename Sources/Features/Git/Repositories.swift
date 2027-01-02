@@ -138,15 +138,14 @@ struct RepositoryRows: View {
       ? Repositories.pinnable(here.folders, sections: sections, threadCwd: model.folder)
       : task.map { Repositories.addable(here.folders, taskFolder: $0) } ?? []
     VStack(alignment: .leading, spacing: 2) {
+      let hidden = sections.count - Repositories.visibleCount
       ForEach(showsAll ? sections : Array(sections.prefix(Repositories.visibleCount))) { section in
         RepositoryRow(
           section: section, place: place(section), isOpen: open.contains(section.path),
           toggle: { withAnimation(Motion.fold) { open.formSymmetricDifference([section.path]) } },
           remove: section.origin == .pinned ? { setPins(pinnedPaths.filter { $0 != section.path }) } : nil)
       }
-      if !showsAll && sections.count > Repositories.visibleCount {
-        Button("Show \(sections.count - Repositories.visibleCount) More") { withAnimation(Motion.fold) { showsAll = true } }
-      }
+      if !showsAll, hidden > 0 { CardMoreRow(hidden, isOpen: false) { showsAll = true } }
       if !pinnable.isEmpty {
         Menu {
           ForEach(pinnable) { repository in

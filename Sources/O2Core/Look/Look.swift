@@ -63,6 +63,23 @@ package struct CardButtonStyle: ButtonStyle {
   }
 }
 
+/// Shows the rest of a list in the details card. It stands above what it shows, so the same place folds it again.
+package struct CardMoreRow: View {
+  private let count: Int
+  private let isOpen: Bool
+  private let toggle: () -> Void
+
+  package init(_ count: Int, isOpen: Bool, toggle: @escaping () -> Void) { (self.count, self.isOpen, self.toggle) = (count, isOpen, toggle) }
+
+  package var body: some View {
+    Button { withAnimation(Motion.fold, toggle) } label: {
+      Label(isOpen ? "Show Less" : "Show \(count) More", systemImage: isOpen ? "chevron.up" : "chevron.down")
+        .frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+    }
+    .buttonStyle(CardButtonStyle()).foregroundStyle(.secondary)
+  }
+}
+
 package struct CardLabelStyle: LabelStyle {
   package init() {}
   package func makeBody(configuration: Configuration) -> some View {
