@@ -407,9 +407,9 @@ import T3Kit
   }
 
   package func open(_ path: String, in editor: String, line: Int? = nil) {
-    let connection = server?.connection
+    let server = server
     Task {
-      do { try await connection?.open(path, in: editor, line: line) } catch { problem = error.localizedDescription }
+      do { try await server?.open(path, in: editor, line: line) } catch { problem = error.localizedDescription }
     }
   }
 

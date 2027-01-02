@@ -97,6 +97,9 @@ struct Studio {
       }
       if value == "splits", let content = window.contentView { splits(content, 0) }
     case "calm": Motion.pretendsReduced = true
+    case "editor":  // The one used last.
+      print("editors:", model.server?.editors ?? [])
+      Choices.shared.lastEditor = value
     case "details": model.detailsAreOpen.toggle()
     case "terminal": model.showsTerminal.toggle()
     case "sidebar": _ = window.contentView?.first(NSOutlineView.self)?.tryToPerform(#selector(NSSplitViewController.toggleSidebar), with: nil) ?? window.contentView?.first(NSSplitView.self)?.tryToPerform(#selector(NSSplitViewController.toggleSidebar), with: nil)

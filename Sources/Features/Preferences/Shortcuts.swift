@@ -129,9 +129,9 @@ private struct ShortcutList: View {
   private var file: String? { store.configs[server.id]?["keybindingsConfigPath"]?.string }
 
   private func openFile() {
-    guard let file, let editor = server.editor, let connection = server.connection else { return }
+    guard let file, let editor = server.editor, server.connection != nil else { return }
     Task {
-      do { try await connection.open(file, in: editor, line: nil) } catch { store.failure = "Unable to open keybindings file: \(Failures.describe(error))" }
+      do { try await server.open(file, in: editor) } catch { store.failure = "Unable to open keybindings file: \(Failures.describe(error))" }
     }
   }
 

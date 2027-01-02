@@ -231,6 +231,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ No way to add a project from the palette or by URL
 - ✅ The palette opens on a much shorter list
 - ✅ No nested steps or key hints in the palette
+- ➖ Plainview is among the editors when it is on this Mac: T3 only offers those it knows itself
 - ➖ File links open in the side panel, not a dialog: the panel keeps the conversation in view
 - ✅ Notification sounds: one, and only in the background
 - ✅ No "Sound only"

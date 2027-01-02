@@ -64,7 +64,9 @@ extension Project {
   /// The agents as the server reports them, with their versions.
   package private(set) var providers: [JSON] = []
   /// Editors installed on the server's machine, in the server's order.
-  package private(set) var editors: [String] = []
+  package var editors: [String] { knownEditors + (isThisMac ? ownEditors : []) }
+  private var knownEditors: [String] = []
+  private var ownEditors: [String] = []
   /// The settings the server keeps, by T3's names. Values it leaves out are the defaults.
   package private(set) var settings: JSON = [:]
   /// Until they arrive, nothing is known about what the person chose.
@@ -168,7 +170,8 @@ extension Project {
         if let config = event["config"] {
           agents = Agent.list(config["providers"])
           providers = config["providers"]?.array ?? []
-          editors = (config["availableEditors"]?.array ?? []).compactMap(\.string)
+          knownEditors = (config["availableEditors"]?.array ?? []).compactMap(\.string)
+          ownEditors = Editors.own
           ownName = config["environment"]?["label"]?.string ?? ownName
           environmentId = config["environment"]?["environmentId"]?.string
           kind = config["environment"]?["machine"]?.string
