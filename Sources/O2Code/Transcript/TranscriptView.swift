@@ -488,8 +488,8 @@ struct TranscriptView: NSViewRepresentable {
       case .failed: notes.append(.init(text: "Not sent", isBad: true))
       case .cancelled: notes.append(.init(symbol: arrow, text: "Cancelled", help: "Stopped before the agent confirmed reading this. It may not have been delivered.", isBad: true))
       case .unread:
-        notes.append(.init(symbol: arrow, text: "Waiting to be read", help: "The agent reads this between steps, after a running command finishes."))
-      case .steered: if !continuesSteer { notes.append(.init(symbol: arrow, text: "Sent while it worked", help: "Given to the turn that was running")) }
+        notes.append(.init(symbol: arrow, text: "Steer · Waiting to be read", help: "The agent reads this between steps, after a running command finishes."))
+      case .steered: if !continuesSteer { notes.append(.init(symbol: arrow, text: "Steer", help: "Given to the turn that was running")) }
       case nil: break
       }
       if entry.sender == .t3Code { notes.append(.init(text: "Sent by T3 Code")) }
