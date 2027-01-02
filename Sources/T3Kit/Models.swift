@@ -104,6 +104,11 @@ public struct Agent: Identifiable, Hashable, Sendable {
       public let id: String
       public var label: String
       public var isDefault: Bool
+      public var detail: String?
+
+      public init(id: String, label: String, isDefault: Bool, detail: String? = nil) {
+        (self.id, self.label, self.isDefault, self.detail) = (id, label, isDefault, detail)
+      }
     }
     public let id: String
     public var label: String
@@ -136,12 +141,22 @@ public struct Agent: Identifiable, Hashable, Sendable {
             id: id, label: option["label"]?.string ?? id,
             choices: (option["options"]?.array ?? []).compactMap { choice in
               choice["id"]?.string.map {
-                .init(id: $0, label: choice["label"]?.string ?? $0, isDefault: choice["isDefault"]?.bool ?? false)
+                .init(id: $0, label: choice["label"]?.string ?? $0, isDefault: choice["isDefault"]?.bool ?? false, detail: choice["description"]?.string)
               }
             },
             isReasoning: option["role"]?.string == "reasoning" || ["effort", "reasoningEffort"].contains(id))
         })
     }
+  }
+
+  /// Up to two letters that tell this agent from others of the same kind, such as "W" for "Claude Work".
+  public func badge(among agents: [Agent]) -> String? {
+    let alike = agents.filter { $0.driver == driver }
+    guard alike.count > 1 else { return nil }
+    func words(_ name: String) -> [String] { name.split { !$0.isLetter && !$0.isNumber }.map(String.init) }
+    let shared = alike.map { Set(words($0.name)) }.reduce(Set(words(name))) { $0.intersection($1) }
+    let letters = words(name).filter { !shared.contains($0) }.compactMap(\.first).prefix(2)
+    return letters.isEmpty ? nil : String(letters).uppercased()
   }
 
   public static func list(_ json: JSON?) -> [Agent] { (json?.array ?? []).compactMap(Agent.init) }

@@ -108,7 +108,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ Project picker on the new-thread screen is a bare menu
 - ✅ A started thread can be switched to another provider
 - ➖ Pending approval or question is not answered from the box: its card does that, so a message stays a message
-- ➖ Model picker structure: opens on Favorites and names the agents that are not ready, as in T3; a menu instead of a rail of logos
+- ✅ Model picker structure: a rail of agents, their models and the levels side by side, with speed and permissions below, as in T3. Usage limits are shown there too
 - ➖ Extra "Plan" control: a quiet menu item
 - ➖ Queued messages live inside the box as compact rows: kept next to where they are edited
 - ✅ Send button says less

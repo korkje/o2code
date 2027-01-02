@@ -52,7 +52,8 @@ import ObjectiveC
     }
     replace(#selector(NSApplication.runModal(for:)), in: NSApplication.self) { _ in modal }
 
-    let show: @convention(block) (NSPopover, NSRect, NSView, UInt) -> Void = { popover, _, _, _ in
+    let show: @convention(block) (NSPopover, NSRect, NSView, UInt) -> Void = { popover, _, view, _ in
+      popover.appearance = view.effectiveAppearance
       kept.removeAll { $0 === popover }
       kept.append(popover)
     }
@@ -82,6 +83,8 @@ import ObjectiveC
     watch()
   }
 
+  /// The windows that pictured popovers live in, kept since a view that loses its window starts over.
+  private static var hosts: [NSWindow] = []
   private static var answers: [ObjectIdentifier: (Int) -> Void] = [:]
 
   private static func open(_ sheet: NSWindow, over parent: NSWindow, done: ((Int) -> Void)?) {
@@ -109,7 +112,9 @@ import ObjectiveC
     if view.window == nil || view.frame.isEmpty {
       // A popover's view has no window until it is shown.
       let host = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: .borderless, backing: .buffered, defer: true)
+      host.appearance = (top as? NSPopover)?.appearance
       host.contentView = view
+      hosts.append(host)
     }
     view.layoutSubtreeIfNeeded()
     guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
@@ -122,6 +127,18 @@ import ObjectiveC
       view.cacheDisplay(in: view.bounds, to: image)
     }
     return image
+  }
+
+  /// A key by its code, or a letter, for the text field on the sheet or popover that was last pictured.
+  static func press(_ key: String) {
+    guard let top = kept.last, let window = (top as? NSWindow) ?? (top as? NSPopover)?.contentViewController?.view.window else { return print("nothing on top") }
+    if !(window.firstResponder is NSTextView), let field = window.contentView?.first(NSTextField.self) { window.makeFirstResponder(field) }
+    let named: [String: (UInt16, Int)] = ["up": (126, NSUpArrowFunctionKey), "down": (125, NSDownArrowFunctionKey), "left": (123, NSLeftArrowFunctionKey), "right": (124, NSRightArrowFunctionKey), "return": (36, 13), "esc": (53, 27)]
+    let (code, character) = named[key].map { ($0.0, String(UnicodeScalar($0.1)!)) } ?? (0, key)
+    for kind in [NSEvent.EventType.keyDown, .keyUp] {
+      if let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: (123...126).contains(code) ? [.function, .numericPad] : [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: code) { window.sendEvent(event) }
+    }
   }
 
   /// The app stays in the background, but its window gets the colours of the one in front.

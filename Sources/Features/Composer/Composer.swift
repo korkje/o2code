@@ -91,9 +91,6 @@ private struct ComposerBox: View {
     .glassEffect(isTargeted ? .regular.tint(.accentColor.opacity(0.15)) : .regular, in: .rect(cornerRadius: 20))
     .onDrop(of: [.fileURL, .png, .tiff, Self.threadType], isTargeted: $isTargeted, perform: drop)
     .popover(isPresented: draft.popover("composer.mode")) { Permissions(draft: draft).frame(width: 260).padding() }
-    .popover(isPresented: draft.popover("composer.effort")) {
-      VStack(alignment: .leading) { Options(draft: draft, isOpen: true) }.toggleStyle(.switch).padding().frame(minWidth: 180)
-    }
     .onChange(of: model.destination, initial: true) { _, _ in draft.appear(model) }
     .onChange(of: model.contexts) { _, _ in draft.anchor(model) }
     // The keyboard was in the terminal that just closed. Text in another field keeps it.

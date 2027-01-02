@@ -315,6 +315,7 @@ struct Studio {
     // Sheets and popovers are not opened in a test; this draws the one on top.
     case "shot-top":
       if let image = Unseen.picture() { try? image.representation(using: .png, properties: [:])?.write(to: URL(filePath: value)) } else { print("no sheet or popover") }
+    case "top-key": Unseen.press(value)
     case "pair": do { try await model.pair(link: value) } catch { print("pairing failed:", error.localizedDescription) }
     case "decide", "answer":
       guard let thread = model.openThread, let request = thread.pending.first else { return print("nothing pending") }

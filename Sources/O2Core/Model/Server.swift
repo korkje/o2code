@@ -242,6 +242,8 @@ extension Project {
   // MARK: Reading
 
   package func project(_ id: String?) -> Project? { shell.projects.first { $0.id == id } }
+  /// For tests: other agents than the machine has.
+  package func pretend(_ providers: JSON) { (agents, self.providers) = (Agent.list(providers), providers.array ?? []) }
   package func agent(_ id: String?) -> Agent? { agents.first { $0.id == id } }
 
   package func startDefaults(projectId: String) -> StartDefaults { StartDefaults(settings: settings, project: project(projectId)) }

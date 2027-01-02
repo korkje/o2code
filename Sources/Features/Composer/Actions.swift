@@ -32,7 +32,7 @@ extension ComposerFeature {
         if let next = option.choices[safe: index + delta] { draft.set(option, to: next.id, model) }
       }
       add(up ? "modelPicker.nextProvider" : "modelPicker.previousProvider", up ? "Next Agent" : "Previous Agent",
-        up ? "\u{f701}" : "\u{f700}", when: { Draft.current($0).popup == "modelPicker.toggle" }) { model, draft in
+        up ? "\u{f701}" : "\u{f700}", when: { ["modelPicker.toggle", "composer.effort"].contains(Draft.current($0).popup) }) { model, draft in
         draft.switchAgent(delta, model: model)
       }
     }
@@ -133,6 +133,18 @@ extension ComposerFeature {
     }
     app.studioSteps["composer-clear"] = { _, _, model in Draft.current(model).clear(model) }
     app.studioSteps["composer-popup"] = { value, _, model in Draft.current(model).popup = value.isEmpty ? nil : value }
+    /// Agents from a file, for what the test servers don't have, and favorites as agent/model.
+    app.studioSteps["composer-agents"] = { path, _, model in
+      guard let text = try? String(contentsOfFile: path, encoding: .utf8), let providers = try? JSON.parse(text) else { return print("no agents") }
+      model.server?.pretend(providers)
+      Draft.current(model).config = ["providers": providers]
+    }
+    app.studioSteps["composer-favorites"] = { ids, _, _ in Draft.favorites = Set(ids.split(separator: ",").map(String.init)) }
+    app.studioSteps["composer-agent"] = { id, _, model in Draft.current(model).providerId = id }
+    app.studioSteps["composer-model"] = { id, _, model in
+      let parts = id.split(separator: "/", maxSplits: 1).map(String.init)
+      model.choice = ModelChoice(agentId: parts[0], model: parts[1])
+    }
     app.studioSteps["composer-undo"] = { value, window, _ in
       let manager = window.contentView?.first(PromptTextView.self)?.undoManager
       if value == "redo" { manager?.redo() } else { manager?.undo() }

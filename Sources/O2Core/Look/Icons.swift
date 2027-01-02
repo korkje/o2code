@@ -165,14 +165,16 @@ package struct AgentMark: View {
   @Environment(\.colorScheme) private var colorScheme
   package let driver: String
   package let name: String
-  package init(driver: String, name: String) {
+  private let size: CGFloat
+  package init(driver: String, name: String, size: CGFloat = 12) {
     self.driver = driver
     self.name = name
+    self.size = size
   }
 
   package var body: some View {
     if let logo = IconSet.agent(driver, dark: colorScheme == .dark) {
-      Image(nsImage: logo).resizable().interpolation(.high).scaledToFit().frame(width: 12, height: 12).help(name).accessibilityLabel(name)
+      Image(nsImage: logo).resizable().interpolation(.high).scaledToFit().frame(width: size, height: size).help(name).accessibilityLabel(name)
     } else if !driver.isEmpty {
       Image(systemName: "cpu").imageScale(.small).help(name).accessibilityLabel(name)
     }

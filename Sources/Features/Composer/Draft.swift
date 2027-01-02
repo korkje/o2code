@@ -97,7 +97,10 @@ extension AppModel {
       shortName: details?["shortName"]?.string ?? "", subProvider: details?["subProvider"]?.string ?? "",
       isFavorite: Self.favorites.contains(agent.id + "/" + model.id))
   }
-  static var favorites: Set<String> { Set(UserDefaults.standard.stringArray(forKey: "composer.favorites") ?? []) }
+  /// Models as agent/model. A test keeps its own.
+  static var favorites: Set<String> = AppModel.isStudio ? [] : Set(UserDefaults.standard.stringArray(forKey: "composer.favorites") ?? []) {
+    didSet { if !AppModel.isStudio { UserDefaults.standard.set(Array(favorites), forKey: "composer.favorites") } }
+  }
 
   private var loaded = false
   private var saveTask: Task<Void, Never>?
