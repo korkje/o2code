@@ -616,7 +616,7 @@ extension ProjectFolder.Dot {
     case .attention: .orange
     case .failed: .red
     case .working: .accentColor
-    case .unread: .green
+    case .unread: .softGreen
     }
   }
 

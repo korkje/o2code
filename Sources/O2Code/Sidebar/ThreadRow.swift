@@ -57,13 +57,15 @@ struct ThreadRow: View {
   private var terminals: Int { model.server(thread.serverId)?.runningTerminals[thread.id]?.count ?? 0 }
 
   private var title: some View {
-    Text(thread.title).fontWeight(recedes ? .regular : .medium).opacity(thread.isRetitling ? 0.5 : recedes ? 0.75 : 1)
+    // Being selected does not change the weight, or the title would shift at every click.
+    Text(thread.title).fontWeight(recedes ? .regular : .medium).opacity(thread.isRetitling ? 0.5 : recedes && !isSelected ? 0.75 : 1)
   }
+
+  private var isSelected: Bool { model.picked.contains(thread.ref) || model.destination == .thread(thread.ref) }
 
   /// Rows that are busy, or read with nothing new, step back for those that want something.
   private var recedes: Bool {
-    if model.picked.contains(thread.ref) || model.destination == .thread(thread.ref) { return false }
-    return switch thread.rowStatus {
+    switch thread.rowStatus {
     case .working, .waiting: true
     case .ready: !thread.isUnread && !thread.hasWoken(at: now)
     default: false
@@ -178,7 +180,7 @@ struct ThreadRow: View {
       .buttonStyle(.plain).help(thread.issues.map { "\($0.key) \($0.title)" }.joined(separator: "\n"))
     }
     if choices.rowShowsPullRequest, !thread.pullRequests.isEmpty {
-      Button { open(thread.pullRequests) } label: { PullRequestMark(requests: thread.pullRequests).contentShape(.rect) }.buttonStyle(.plain)
+      Button { open(thread.pullRequests) } label: { PullRequestMark(requests: thread.pullRequests, isQuiet: shelf == .settled && !isHovered).contentShape(.rect) }.buttonStyle(.plain)
     }
     if choices.rowShowsAgent {
       AgentMark(driver: agent?.driver ?? thread.model?.agentId ?? "", name: agent?.name ?? thread.model?.agentId ?? "")
@@ -203,14 +205,14 @@ struct ThreadRow: View {
     case .approval: Label("Approval", systemImage: "exclamationmark.shield").foregroundStyle(.orange)
     case .question where thread.needsAction: Label("Needs You", systemImage: "hand.raised").foregroundStyle(.orange)
     case .question: Label("Input", systemImage: "questionmark.bubble").foregroundStyle(.orange)
-    case .plan: Label("Plan", systemImage: "list.clipboard").foregroundStyle(.purple)
+    case .plan: Label("Plan", systemImage: "list.clipboard").foregroundStyle(Color.softPurple)
     case .failed: Label("Failed", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
     case .limited: Label("Limited", systemImage: "gauge.with.dots.needle.100percent").foregroundStyle(.red)
     case .waiting: busy("Waiting", "hourglass", since: thread.waitingSince).foregroundStyle(.secondary)
     case .working:
       busy(thread.isPreparing ? "Setting Up" : thread.hasGoal ? "Goal" : "Working", "ellipsis", since: thread.workingSince).symbolEffect(.variableColor.iterative).foregroundStyle(.tint)
     case .ready where thread.hasWoken(at: now): Label("Woke", systemImage: "sun.max").foregroundStyle(.tint)
-    case .ready where thread.isUnread: Label("Done", systemImage: "checkmark.circle").foregroundStyle(.green)
+    case .ready where thread.isUnread: Label("Done", systemImage: "checkmark.circle").foregroundStyle(Color.softGreen)
     case .ready where shelf == .snoozed:
       Label(SnoozeChoice.remaining(until: thread.snoozedUntil ?? now, now: now), systemImage: "clock").foregroundStyle(.secondary).monospacedDigit()
     case .ready: Text(Self.age(from: shelf == .settled ? thread.settledAt ?? thread.activityAt : thread.activityAt, to: now)).foregroundStyle(.secondary).monospacedDigit()

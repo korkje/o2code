@@ -34,6 +34,21 @@ package struct SignalColor: ShapeStyle {
   }
 }
 
+/// For small marks that stand in every row, where the system's green and purple shout. T3's shades.
+extension Color {
+  package static let softGreen = soft(0x009966, 0x5EE9B5)
+  package static let softPurple = soft(0x7F22FE, 0xC4B4FF)
+  package static let softRed = soft(0xE7000B, 0xFFA2A2)
+
+  private static func soft(_ light: Int, _ dark: Int) -> Color {
+    Color(nsColor: NSColor(name: nil) { appearance in
+      let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua, value = isDark ? dark : light
+      let part = { (shift: Int) in CGFloat(value >> shift & 0xFF) / 255 }
+      return NSColor(srgbRed: part(16), green: part(8), blue: part(0), alpha: isDark ? 0.9 : 1)
+    })
+  }
+}
+
 /// Added and removed lines.
 package struct Counts: View {
   let added: Int

@@ -208,7 +208,7 @@ struct LinkedIssues: View {
       Button { model.show(Panel(.issue, ref.panelValue, title: key)) } label: {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
           Image(systemName: state?.symbol ?? Page.issues.symbol)
-            .foregroundStyle(state.map { $0.isOpen ? Color.green : $0.isDropped ? .gray : .purple } ?? .secondary).frame(width: 18)
+            .foregroundStyle(state.map { $0.isOpen ? Color.softGreen : $0.isDropped ? .gray : .softPurple } ?? .secondary).frame(width: 18)
             .accessibilityLabel(state?.title ?? "Issue")
           VStack(alignment: .leading, spacing: 2) {
             Text(link.text("title")).lineLimit(2)

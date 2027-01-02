@@ -69,21 +69,23 @@ struct ThreadCard: View {
 /// The pull requests of a thread, small enough for its row. A click opens the one, or the list of them.
 struct PullRequestMark: View {
   let requests: [LinkedPullRequest]
+  /// Grey, for a thread that is done with.
+  var isQuiet = false
 
   var body: some View {
     HStack(spacing: 2) {
       PullRequestIcon(size: 11)
       Text(requests.count == 1 ? "\(requests[0].number)" : "×\(requests.count)").monospacedDigit()
     }
-    .foregroundStyle(Self.color(requests)).fixedSize()
+    .foregroundStyle(isQuiet ? .secondary : Self.color(requests)).fixedSize()
     .accessibilityElement().accessibilityLabel(requests.count == 1 ? "Pull request \(requests[0].number), \(Self.state(requests[0]))" : "\(requests.count) pull requests")
   }
 
   static func color(_ requests: [LinkedPullRequest]) -> Color {
     let states = requests.compactMap(\.state)
-    if requests.contains(where: { $0.state == .open && !$0.isDraft }) { return .green }
+    if requests.contains(where: { $0.state == .open && !$0.isDraft }) { return .softGreen }
     if states.isEmpty || states.contains(.open) { return .secondary }
-    return states.contains(.merged) ? .purple : .red
+    return states.contains(.merged) ? .softPurple : .softRed
   }
 
   private static func state(_ request: LinkedPullRequest) -> String {

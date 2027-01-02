@@ -584,7 +584,7 @@ struct StateLabel: View {
   let state: IssueState
   var body: some View {
     HStack(spacing: 4) {
-      Image(systemName: state.symbol).foregroundStyle(SignalColor(state.isOpen ? .green : state.isDropped ? .gray : .purple))
+      Image(systemName: state.symbol).foregroundStyle(SignalColor(state.isOpen ? .softGreen : state.isDropped ? .gray : .softPurple))
       Text(state.title)
     }
     .accessibilityElement(children: .combine)

@@ -424,11 +424,11 @@ struct SuggestionList: View {
 
   @ViewBuilder private func icon(_ item: Mentions.Suggestion) -> some View {
     switch (item.kind, item.state) {
-    case ("issue", "open"): Image(systemName: "smallcircle.filled.circle").foregroundStyle(.green).accessibilityLabel("Open issue")
-    case ("issue", _): Image(systemName: "checkmark.circle").foregroundStyle(.purple).accessibilityLabel("Closed issue")
-    case ("change-request", "merged"): Image(systemName: "arrow.triangle.merge").foregroundStyle(.purple).accessibilityLabel("Merged")
-    case ("change-request", "closed"): Image(systemName: "xmark.circle").foregroundStyle(.red).accessibilityLabel("Closed")
-    case ("change-request", _): Image(systemName: "arrow.triangle.pull").foregroundStyle(.green).accessibilityLabel("Open")
+    case ("issue", "open"): Image(systemName: "smallcircle.filled.circle").foregroundStyle(Color.softGreen).accessibilityLabel("Open issue")
+    case ("issue", _): Image(systemName: "checkmark.circle").foregroundStyle(Color.softPurple).accessibilityLabel("Closed issue")
+    case ("change-request", "merged"): Image(systemName: "arrow.triangle.merge").foregroundStyle(Color.softPurple).accessibilityLabel("Merged")
+    case ("change-request", "closed"): Image(systemName: "xmark.circle").foregroundStyle(Color.softRed).accessibilityLabel("Closed")
+    case ("change-request", _): Image(systemName: "arrow.triangle.pull").foregroundStyle(Color.softGreen).accessibilityLabel("Open")
     default: Image(systemName: "person.crop.circle").foregroundStyle(.secondary).accessibilityHidden(true)
     }
   }
