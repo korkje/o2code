@@ -33,6 +33,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ A thread can't be dragged into the composer
 - ➖ No sweep across Settle buttons: selecting several rows does it
 - ✅ No back/forward buttons in the sidebar
+- ➖ Settings and the pages are left with Done at the top right, where a Mac app has it, and not with a button below the threads
 - ✅ Empty states offer no way out
 - ✅ Footer entries can't be hidden
 - ✅ No warnings in the footer

@@ -92,6 +92,11 @@ private struct DetailArea: View {
       }
       // Where the window draws no title, nothing else keeps the buttons on the right.
       if hasTitleMenu { ToolbarSpacer(.flexible) }
+      // Pages lie in front of the thread. The arrows go through them one at a time, and this leads out.
+      if isPage {
+        ToolbarItem(placement: .primaryAction) { Button("Done") { model.leavePage() }.help("Back to the thread (Esc)") }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+      }
       ToolbarItemGroup(placement: .primaryAction) {
         if !isPage {
           Toggle("Details", systemImage: "list.bullet.rectangle", isOn: $model.detailsAreOpen).help("Show or hide details")

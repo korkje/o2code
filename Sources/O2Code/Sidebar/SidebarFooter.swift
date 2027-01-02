@@ -21,12 +21,6 @@ struct SidebarFooter: View {
       }
       UpdateNotice()
       HStack(spacing: 10) {
-        if model.destination?.isPage == true {
-          // Leads back to the thread, in the place where T3 has it.
-          Button("Back", systemImage: "chevron.left") { model.leavePage() }
-            .buttonStyle(BarButtonStyle()).labelStyle(.iconOnly).glassEffect(.regular, in: .capsule)
-            .help("Back to the thread (Esc)")
-        }
         HStack(spacing: 0) {
           pageButton(.settings, hasFailedTools ? "Settings. A tool server did not start" : "Settings") {
             Image(systemName: "gearshape").overlay(alignment: .topTrailing) {
