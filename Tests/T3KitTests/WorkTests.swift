@@ -18,6 +18,8 @@ import Testing
   @Test func namesEachStep() throws {
     #expect(try command("/bin/zsh -lc 'git status'").label == "git status")
     #expect(try command("git push", ["description": "Push the branch", "exitCode": 1]).label == "Failed · Push the branch")
+    #expect(try command("git push", ["description": "Push the branch", "status": "failed", "exitCode": .null]).label == "Failed · Push the branch")
+    #expect(try !command("cat notes", ["status": "completed", "exitCode": .null, "outputIndicatesFailure": true]).failed)
     #expect(try command("git push", ["description": "Push the branch", "status": "running", "exitCode": .null]).live == "Running · Push the branch")
     #expect(try command("cd src && FOO=1 sudo -n pnpm test", ["status": "running", "exitCode": .null]).live == "Running pnpm")
     #expect(try tool("Read", ["file_path": "/p/src/a.swift"]).label == "Read /p/src/a.swift")

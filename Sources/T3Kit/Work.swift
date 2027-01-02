@@ -48,7 +48,9 @@ public struct Work: Equatable, Sendable {
       if label.isEmpty { label = "Thought" }
     case "command_execution":
       (action, symbol) = (.command, .command)
-      if let code = json["exitCode"]?.int { failed = code != 0 } else if json["outputIndicatesFailure"]?.bool == true { failed = true }
+      // The server also guesses from words in the output (`outputIndicatesFailure`), which takes a search
+      // that prints "no such file" for a failure. An agent that knows better says so in the status.
+      if let code = json["exitCode"]?.int { failed = code != 0 }
       let command = Entry.unwrapShell(json["input"]?.string ?? "")
       let verb = isRunning ? "Running" : failed ? "Failed" : stopped ? "Stopped" : "Ran"
       if let words = json["description"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty {

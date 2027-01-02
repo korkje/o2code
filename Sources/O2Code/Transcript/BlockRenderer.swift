@@ -662,7 +662,8 @@ struct BlockRenderer {
     let all = NSRange(location: 0, length: out.length), line = NSRange(location: 0, length: out.length - 1)
     out.addAttribute(.paragraphStyle, value: rowStyle(indent: indent), range: all)
     if let action { out.addAttribute(.link, value: action.url, range: line) }
-    if let help { out.addAttribute(.toolTip, value: help, range: line) }
+    let hint = [failed ? "Failed" : nil, help].compactMap { $0 }.joined(separator: " · ")
+    if !hint.isEmpty { out.addAttribute(.toolTip, value: hint, range: line) }
     return out
   }
 

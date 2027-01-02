@@ -61,6 +61,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ Steered, unsent and system messages are not marked
 - ✅ Goal of the thread is missing
 - ✅ Subagent approvals cannot be answered from the parent
+- ➖ A command is red only when it really failed. T3 also guesses from words in its output, such as "no such file"
 - ✅ Feedback, link and created-thread items show as raw type names
 - ✅ No sign-in button in the thread for an MCP server
 - ✅ Worktree setup lives only in the details card
@@ -185,6 +186,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ➖ Only one PR or issue open at a time: others open in the side panel, which has tabs
 - ➖ Usage chart is a different chart: bars, with a split by model
 - ✅ Limit bars do not name the accounts
+- ➖ Several accounts of one agent go by their address, or the name given to them. T3 shows initials, or "Claude" twice
 - ➖ Workflows opens on another view: what waits comes first
 - ✅ No Definitions editor
 - ✅ Needs you has no queue keys or queue filters
