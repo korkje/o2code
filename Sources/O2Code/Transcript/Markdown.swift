@@ -124,9 +124,16 @@ struct Markdown {
 
     private mutating func endParagraph() {
       guard leaf != nil else { return }
-      if let code { Syntax.colorize(out, in: NSRange(location: code.start, length: out.length - code.start), code.language) }
+      var end: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: paragraph]
+      if let code {
+        Syntax.colorize(out, in: NSRange(location: code.start, length: out.length - code.start), code.language)
+        // To the right of the last line one points at its end, which is where the copy button is.
+        if code.start < out.length {
+          for key in [NSAttributedString.Key.codeToCopy, .codeLanguage] { end[key] = out.attribute(key, at: code.start, effectiveRange: nil) }
+        }
+      }
       code = nil
-      out.append(NSAttributedString(string: "\n", attributes: [.font: font, .paragraphStyle: paragraph]))
+      out.append(NSAttributedString(string: "\n", attributes: end))
       leaf = nil
     }
 

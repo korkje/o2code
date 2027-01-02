@@ -252,7 +252,12 @@ final class TranscriptTextView: NSTextView {
       if index < textStorage.length {
         owner = self.owner(index)
         var range = NSRange()
-        if let text = textStorage.attribute(.codeToCopy, at: index, longestEffectiveRange: &range, in: NSRange(location: 0, length: textStorage.length)) as? NSObject { code = (range, text) }
+        if let text = textStorage.attribute(.codeToCopy, at: index, longestEffectiveRange: &range, in: NSRange(location: 0, length: textStorage.length)) as? NSObject {
+          // The same code twice in a row is still two blocks.
+          let style = textStorage.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle
+          if text is String, let block = style?.textBlocks.last { range = NSIntersectionRange(range, textStorage.range(of: block, at: index)) }
+          code = (range, text)
+        }
       }
     }
     if owner != pointedAt {
@@ -300,6 +305,24 @@ final class TranscriptTextView: NSTextView {
       NSPasteboard.general.setString(text, forType: .string)
     }
     show("checkmark")
+  }
+
+  /// Goes over the first block of code and tells where its button shows, from top to bottom and left to right.
+  func studioCode() {
+    guard let textStorage, let layoutManager, let textContainer else { return }
+    textStorage.enumerateAttribute(.codeToCopy, in: NSRange(location: 0, length: textStorage.length)) { value, range, stop in
+      guard value is String else { return }
+      stop.pointee = true
+      let rect = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: textContainer)
+      for y in stride(from: rect.minY - 6, through: rect.maxY + 6, by: 4) {
+        let shown = stride(from: 4.0, to: textContainer.size.width, by: 20).map { x in
+          point(at: NSPoint(x: x + textContainerOrigin.x, y: y + textContainerOrigin.y))
+          return copyButton.isHidden ? "." : "#"
+        }
+        print(Int(y - rect.minY), shown.joined())
+      }
+      point(at: nil)
+    }
   }
 
   func studio(_ step: String) { (delegate as? TranscriptView.Coordinator)?.studio(step) }

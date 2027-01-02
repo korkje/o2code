@@ -1101,6 +1101,7 @@ struct TranscriptView: NSViewRepresentable {
           if value != nil { (place, stop.pointee) = (range.location, true) }
         }
         text.point(at: NSPoint(x: text.textContainerOrigin.x + 40, y: text.top(ofCharacter: place) + 8))
+      case "code-all": text.studioCode()
       case "links":
         text.textStorage?.enumerateAttribute(.link, in: NSRange(location: 0, length: text.textStorage!.length)) { value, _, _ in if let url = value as? URL { print(url) } }
       case let step where step.hasPrefix("o2://"): _ = URL(string: step).map { textView(text, clickedOnLink: $0, at: 0) }
