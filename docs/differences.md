@@ -60,6 +60,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ No line for background work, waiting on you, or a Stop that hangs
 - ✅ The line for background work, and pictures the agent looked at, are missing while it works
 - ✅ The thread list stays in a narrow window
+- ✅ What comes in at the end of a thread jumps into place
 - ✅ Lists and headings in your own messages are not rendered (code is)
 - ✅ Steered, unsent and system messages are not marked
 - ✅ Goal of the thread is missing

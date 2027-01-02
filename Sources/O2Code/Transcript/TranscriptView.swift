@@ -154,7 +154,7 @@ struct TranscriptView: NSViewRepresentable {
       if changesInsets { quietly { scroll.contentInsets = next } }
       self.reserve = reserve
       if opens { moving { refresh() } } else if !isSame || all.isEmpty { refresh() } else if isOpening, available > 100 { quietly { openWhenReady() } }
-      if changesInsets, followsEnd { scrollToEnd() }
+      if changesInsets, followsEnd, gliding == nil { scrollToEnd() }
     }
 
     private static func lastQuestion(_ blocks: [Block]) -> String? { blocks.last { if case .user = $0 { true } else { false } }?.id }
@@ -162,6 +162,7 @@ struct TranscriptView: NSViewRepresentable {
     /// The person went elsewhere. A search does not wait for them.
     func left() {
       if let find { Task { find.reset() } }
+      stopGliding()
       guard map != nil, !pieces.isEmpty else { return }
       Self.places[thread.id] = followsEnd ? nil : place
       if Self.places.count > 100, let any = Self.places.keys.first(where: { $0 != thread.id }) { Self.places[any] = nil }
@@ -728,7 +729,7 @@ struct TranscriptView: NSViewRepresentable {
       Task { [find] in find?.refresh() }
 
       if follow {
-        scrollToEnd()
+        glideToEnd()
       } else if editEnd < storage.length, text.top(ofCharacter: editEnd) - (text.frame.height - oldHeight) <= oldTop {
         // The change was above what is on screen: keep what the reader sees in place.
         move(to: oldTop + text.frame.height - oldHeight)
@@ -792,6 +793,46 @@ struct TranscriptView: NSViewRepresentable {
 
     private func scrollToEnd() { move(to: end) }
 
+    // What an agent adds at the end slides in, as in T3. More can come while it does, so each frame
+    // goes a part of the way that is left to wherever the end is then.
+    private var gliding: CADisplayLink?
+    private var glidedAt = 0.0
+    private var isFolding = false
+    /// For a test, whose window is never on screen: where each frame came to.
+    private var glides: [Double]?
+
+    private func glideToEnd() {
+      let way = end - scroll.contentView.bounds.minY
+      let isSeen = scroll.window?.occlusionState.contains(.visible) == true || glides != nil
+      guard isSeen, !isOpening, !isFolding, !Motion.isReduced, thread.detail.activeRun != nil, way > 1, way < scroll.contentView.bounds.height,
+        let screen = scroll.window?.screen ?? NSScreen.main
+      else { return scrollToEnd() }
+      guard gliding == nil else { return }
+      let link = screen.displayLink(target: self, selector: #selector(glide))
+      (gliding, glidedAt) = (link, 0)
+      link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func glide(_ link: CADisplayLink) {
+      let y = scroll.contentView.bounds.minY
+      guard followsEnd else { return stopGliding() }
+      let time = glidedAt == 0 ? link.duration : min(link.targetTimestamp - glidedAt, 1 / 30)
+      glidedAt = link.targetTimestamp
+      let next = Glide.next(from: y, to: end, after: time)
+      glides?.append(next)
+      if next == end { return scrollToEnd() }
+      quietly {
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: next))
+        scroll.reflectScrolledClipView(scroll.contentView)
+      }
+      readingTop = next
+    }
+
+    private func stopGliding() {
+      gliding?.invalidate()
+      gliding = nil
+    }
+
     /// Puts a place in the middle, unless it is well in view already.
     private func reveal(_ range: NSRange) {
       let y = text.top(ofCharacter: range.location)
@@ -803,6 +844,7 @@ struct TranscriptView: NSViewRepresentable {
     }
 
     private func move(to y: Double) {
+      stopGliding()
       quietly {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
         scroll.reflectScrolledClipView(scroll.contentView)
@@ -828,12 +870,14 @@ struct TranscriptView: NSViewRepresentable {
     @objc private func scrolled() {
       guard !isMoving, scroll.frame.size == fittedSize else { return }
       let y = scroll.contentView.bounds.minY
+      // Someone who goes on scrolling down has not turned away from the end that is still coming up.
+      let keepsFollowing = gliding != nil && y >= readingTop
       readingTop = y
       // Growing text and resizing move the view too. Only a person's own scrolling, with the end
       // where it was, says whether they want to follow it.
       defer { knownEnd = end }
       guard end == knownEnd else { return }
-      followsEnd = y >= end - 30
+      followsEnd = keepsFollowing || y >= end - 30
       if map != nil { updatePlace() }
       if hasOlder, waiting == 0, y < 2 * scroll.contentView.bounds.height, !thread.isLoadingOlder, thread.olderProblem == nil { Task { await thread.loadOlder() } }
     }
@@ -1003,6 +1047,8 @@ struct TranscriptView: NSViewRepresentable {
 
     /// Makes a change that opens or folds something, with what is below sliding along.
     private func moving(_ change: () -> Void) {
+      isFolding = true
+      defer { isFolding = false }
       guard let before = FoldMove.before(scroll, text) else { return change() }
       change()
       // Folded from its lower end, it would leave the reader at something further on.
@@ -1034,6 +1080,12 @@ struct TranscriptView: NSViewRepresentable {
         }
         if case .live(_, let entries)? = blocks.last, !entries.isEmpty { toggle(BlockRenderer.group(entries), moves: false) }
       case "scroll": Studio.measureScroll(scroll)
+      case "glide":  // Once to let it glide unseen, and again to tell where it has been.
+        if let glides { print("glide:", glides.map { Int($0) }, "end", Int(end), "at", Int(scroll.contentView.bounds.minY), "still going", gliding != nil) }
+        glides = []
+      case "up":  // A person scrolls up a bit.
+        knownEnd = end
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.contentView.bounds.minY - 60))
       case "point":  // At the first message a person wrote, then its answer.
         if let index = pieces.firstIndex(where: { $0.footer != nil }) {
           text.point(at: NSPoint(x: text.textContainerOrigin.x + 40, y: text.top(ofCharacter: lengths[..<index].reduce(0, +)) + 10))
