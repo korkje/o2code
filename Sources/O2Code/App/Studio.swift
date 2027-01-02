@@ -315,6 +315,9 @@ struct Studio {
     // Sheets and popovers are not opened in a test; this draws the one on top.
     case "shot-top":
       if let image = Unseen.picture() { try? image.representation(using: .png, properties: [:])?.write(to: URL(filePath: value)) } else { print("no sheet or popover") }
+    case "picture-shot":  // The window of a picture that was clicked: a file, and how close.
+      let parts = value.split(separator: "@").map(String.init)
+      if let image = PictureWindow.studio(zoom: parts.count > 1 ? Double(parts[1]) ?? 1 : 1) { try? image.representation(using: .png, properties: [:])?.write(to: URL(filePath: parts[0])) } else { print("no picture window") }
     case "top-key": Unseen.press(value)
     case "pair": do { try await model.pair(link: value) } catch { print("pairing failed:", error.localizedDescription) }
     case "decide", "answer":

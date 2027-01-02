@@ -931,6 +931,12 @@ struct TranscriptView: NSViewRepresentable {
     func textView(_ view: NSTextView, clickedOnLink link: Any, at index: Int) -> Bool {
       guard let url = link as? URL else { return true }
       guard let action = TranscriptAction(url) else {
+        // A picture in an answer is a file with a file's menu, but a click shows it large, like any other picture.
+        let key = "file:" + url.path(percentEncoded: false)
+        if view.textStorage?.attribute(.attachment, at: index, effectiveRange: nil) != nil, pictures[key] != nil {
+          showPicture(key)
+          return true
+        }
         model.open(link: url)
         return true
       }
@@ -960,12 +966,15 @@ struct TranscriptView: NSViewRepresentable {
       case .thread: model.show(.thread(action.value, title: model.server(thread.id.server)?.shell.threads[action.value]?.title))
       case .play:
         if let file = files(action.value) { Extensions.app.playAttachment?(file, model) }
-      case .picture:
-        // Those of the same message come along, for the arrow keys.
-        let all = gallery(with: action.value)
-        PictureWindow.show(all.compactMap { key in pictures[key].map { ($0, self.name(of: key)) } }, at: all.filter { pictures[$0] != nil }.firstIndex(of: action.value) ?? 0)
+      case .picture: showPicture(action.value)
       }
       return true
+    }
+
+    /// Those of the same message come along, for the arrow keys.
+    private func showPicture(_ key: String) {
+      let all = gallery(with: key).filter { pictures[$0] != nil }
+      PictureWindow.show(all.compactMap { key in pictures[key].map { ($0, self.name(of: key)) } }, at: all.firstIndex(of: key) ?? 0)
     }
 
     private func files(_ id: String) -> Entry.Attachment? {
@@ -981,6 +990,7 @@ struct TranscriptView: NSViewRepresentable {
           switch block {
           case .user(let entry): if case .user(_, let files) = entry.content { files.filter(\.isImage).map { "attachment:\($0.id)" } } else { [] }
           case .work(let stretch): stretch.entries.compactMap { $0.work?.image.map { "file:\($0)" } }
+          case .answer(let entry), .plan(let entry): Markdown.files(in: entry.content.text)
           default: []
           }
         if keys.contains(key) { return keys.reduce(into: []) { if !$0.contains($1) { $0.append($1) } } }
@@ -1037,7 +1047,8 @@ struct TranscriptView: NSViewRepresentable {
       for case .user(let entry) in blocks {
         if case .user(_, let attachments) = entry.content, let match = attachments.first(where: { "attachment:\($0.id)" == picture }) { return match.name }
       }
-      return "Picture"
+      let path = picture.hasPrefix("file:") ? (picture.dropFirst(5) as Substring).split(separator: "/").last : nil
+      return path.map(String.init) ?? "Picture"
     }
 
     private func owner(of character: Int) -> String? {
@@ -1124,6 +1135,12 @@ struct TranscriptView: NSViewRepresentable {
         }
         if case .live(_, let entries)? = blocks.last, !entries.isEmpty { toggle(BlockRenderer.group(entries), moves: false) }
       case "scroll": Studio.measureScroll(scroll)
+      case "picture":  // The last one, as a click does it.
+        var last: (URL, Int)?
+        text.textStorage?.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.textStorage?.length ?? 0)) { value, range, _ in
+          if value != nil, let url = text.textStorage?.attribute(.link, at: range.location, effectiveRange: nil) as? URL, url.scheme == nil || url.isFileURL || TranscriptAction(url)?.kind == .picture { last = (url, range.location) }
+        }
+        if let last { _ = textView(text, clickedOnLink: last.0, at: last.1) } else { print("no picture") }
       case "glide":  // Once to let it glide unseen, and again to tell where it has been.
         if let glides { print("glide:", glides.map { Int($0) }, "end", Int(end), "at", Int(scroll.contentView.bounds.minY), "still going", gliding != nil) }
         glides = []
