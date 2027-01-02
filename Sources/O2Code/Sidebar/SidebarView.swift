@@ -66,7 +66,7 @@ struct SidebarView: View {
   /// One row of the list. It is a single run of rows, headers included, because a list takes no
   /// drop after the last row of a run that something else follows.
   fileprivate enum Row: Identifiable {
-    case header(ThreadSummary.Shelf)
+    case header(ThreadSummary.Shelf, Closeness = .init())
     case thread(ThreadSummary, ThreadSummary.Shelf, Place = .list)
     case group(ThreadGroup, [ThreadSummary])
     case folder(ProjectFolder)
@@ -83,6 +83,16 @@ struct SidebarView: View {
 
     enum Place: Equatable { case list, folder, group(ThreadGroup) }
 
+    /// Headers with nothing between them stand closer, as lines of one list.
+    struct Closeness: Equatable {
+      static let step = 4.0
+      var above = false, below = false
+      var less: Double { (above ? Self.step : 0) + (below ? Self.step : 0) }
+    }
+
+    /// How much lower this row is than others of its kind.
+    var less: Double { if case .header(_, let closeness) = self { closeness.less } else { 0 } }
+
     enum ID: Hashable {
       /// A thread that starts or finishes a run can cross the whole list. It counts as another row
       /// then, which fades from one place to the other, as in T3.
@@ -91,7 +101,7 @@ struct SidebarView: View {
 
     var id: ID {
       switch self {
-      case .header(let shelf): .header(shelf)
+      case .header(let shelf, _): .header(shelf)
       case .thread(let thread, let shelf, _): .thread(thread.ref, isWorking: shelf == .working)
       case .group(let group, _): .group(group.id)
       case .folder(let folder): .folder(folder.id)
@@ -148,7 +158,12 @@ struct SidebarView: View {
     }
     let bottom = [ThreadSummary.Shelf.working, .snoozed, .settled].filter { !shelves[$0].isEmpty || ($0 == .settled && isDragging) }
     if !bottom.isEmpty { rows.append(.gap) }
-    for shelf in bottom { rows += [.header(shelf)] + threads(model.rows(of: shelf, in: shelves), shelf) }
+    var isBelowClosed = false
+    for shelf in bottom {
+      let shown = threads(model.rows(of: shelf, in: shelves), shelf)
+      rows += [.header(shelf, .init(above: isBelowClosed, below: shown.isEmpty && shelf != bottom.last))] + shown
+      isBelowClosed = shown.isEmpty
+    }
     let hidden = shelves.settled.count - model.settledLimit
     if hidden > 0, model.openShelves.contains(.settled), model.search.isEmpty { rows.append(.more(min(25, hidden))) }
     return rows
@@ -173,7 +188,7 @@ struct SidebarView: View {
     var place = (shelf: ThreadSummary.Shelf.active, index: 0)
     for row in rows.prefix(index) {
       switch row {
-      case .header(let shelf): place = (shelf, 0)
+      case .header(let shelf, _): place = (shelf, 0)
       case .thread(_, _, .list): if place.shelf != .active || !forGroup { place.index += 1 }
       case .group: if place.shelf != .active || forGroup { place.index += 1 }
       case .thread, .gap, .more, .folder, .rest, .draft, .result, .filter, .recent, .recentHeader: break
@@ -190,7 +205,7 @@ struct SidebarView: View {
     return List(selection: selection) {
       ForEach(rows) { row in
         switch row {
-        case .header(let shelf): header(shelf, shelves)
+        case .header(let shelf, let closeness): header(shelf, shelves, closeness)
         case .thread(let thread, let shelf, let place): self.row(thread, on: shelf, place, now, number: numbers[.thread(thread.ref)])
         case .group(let group, let members): GroupHeader(group: group, members: members).itemProvider { drag(group, members) }
         case .folder(let folder): FolderHeader(folder: folder)
@@ -248,14 +263,14 @@ struct SidebarView: View {
     return .inApp(.sidebarGroup)
   }
 
-  @ViewBuilder private func header(_ shelf: ThreadSummary.Shelf, _ shelves: ThreadShelves) -> some View {
+  @ViewBuilder private func header(_ shelf: ThreadSummary.Shelf, _ shelves: ThreadShelves, _ closeness: Row.Closeness) -> some View {
     switch shelf {
     case .pinned: ShelfHeader(title: "Pinned").modifier(DropTarget(shelf: shelf))
     case .active: ShelfHeader(title: Choices.shared.groupsByProject ? "Projects" : "Threads").modifier(DropTarget(shelf: shelf))
     case .working, .snoozed, .settled:
       let header = ShelfHeader(
         title: shelf.rawValue.capitalized, count: shelves[shelf].count,
-        isOpen: model.openShelves.contains(shelf) || !model.search.isEmpty
+        isOpen: model.openShelves.contains(shelf) || !model.search.isEmpty, closeness: closeness
       ) { toggle(shelf, among: shelves) }
       if shelf == .settled { header.modifier(DropTarget(shelf: shelf)) } else { header }
     }
@@ -423,6 +438,7 @@ private struct ShelfHeader: View {
   let title: String
   var count: Int?
   var isOpen = true
+  var closeness = SidebarView.Row.Closeness()
   var toggle: (() -> Void)?
 
   var body: some View {
@@ -445,6 +461,8 @@ private struct ShelfHeader: View {
     }
     .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
     .frame(height: 28)
+    .padding(.top, closeness.above ? -SidebarView.Row.Closeness.step : 0)
+    .padding(.bottom, closeness.below ? -SidebarView.Row.Closeness.step : 0)
     .contentShape(.rect)
   }
 }
@@ -692,7 +710,7 @@ private struct ShelfGap: View {
   func show(row: Int) { (list?.documentView as? NSTableView)?.scrollRowToVisible(row) }
 
   func gap(in rows: [SidebarView.Row]) -> Double {
-    max(1, room - rows.reduce(0) { $0 + ($1.id == .gap ? 0 : known[$1.id] ?? usual[$1.kind] ?? 0) })
+    max(1, room - rows.reduce(0) { $0 + ($1.id == .gap ? 0 : (known[$1.id] ?? usual[$1.kind] ?? $1.less) - $1.less) })
   }
 
   func note(_ table: NSTableView, of rows: [SidebarView.Row]) {
@@ -706,7 +724,7 @@ private struct ShelfGap: View {
     if abs(room - visible) > 0.5 { room = visible }
     var (known, usual) = (known, usual)
     for (index, row) in rows.enumerated() where row.id != .gap {
-      let height = table.rect(ofRow: index).height
+      let height = table.rect(ofRow: index).height + row.less
       known[row.id] = height
       usual[row.kind] = height
     }

@@ -361,6 +361,11 @@ struct Studio {
       Choices.shared[parts[0]] = (try? JSON.parse(parts[1])) ?? JSON(parts[1])
     case "leave": model.leavePage()
     case "shelf": ThreadSummary.Shelf(rawValue: value).map(model.toggle)
+    // Until tomorrow, or awake again.
+    case "snooze", "wake":
+      if let ref = model.servers.flatMap(\.shell.threads.values).first(where: { $0.title.localizedStandardContains(value) })?.ref {
+        if name == "wake" { model.wake([ref]) } else { model.snooze([ref], until: .now + 86400) }
+      }
     case "settle":
       if let thread = model.servers.flatMap(\.shell.threads.values).first(where: { !$0.isSettled && $0.title.localizedStandardContains(value) }) {
         model.settle([thread.ref])
