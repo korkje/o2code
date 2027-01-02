@@ -41,10 +41,12 @@ import Testing
 
   @Test func placesReferencesWithSpaces() {
     let thread = DraftContext.thread("a", title: "One", environment: "env")
-    let (text, records) = Message.compose("see now", contexts: [thread], offsets: [thread.id: 3])
-    #expect(text == "see " + thread.reference + " now")
-    #expect(records?["records"]?.array?.count == 1)
-    #expect(Message.compose("see", contexts: [thread], offsets: [:]).0 == "see " + thread.reference)
+    let picture = DraftContext(id: "p", kind: "image", label: "image.png")
+    let (text, records) = Message.compose("see " + thread.reference + " now", contexts: [picture, thread])
+    #expect(text == "see " + thread.reference + " now " + picture.reference)
+    #expect(records?["records"]?.array?.map { $0["kind"]?.string } == ["thread", "image"])
+    // A picture that was taken away leaves nothing behind.
+    #expect(Message.compose("see " + picture.reference + " now", contexts: []).0 == "see now")
   }
 
   @Test func titlesReadLikeText() {

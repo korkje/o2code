@@ -31,23 +31,24 @@ enum Message {
     return "[\(label)](\(prefix)\(encoded))"
   }
 
-  /// The draft with each chip's reference where the chip stands, and the records of those that have one.
-  static func compose(_ draft: String, contexts: [DraftContext], offsets: [String: Int]) -> (String, JSON?) {
-    let text = NSMutableString(string: draft)
-    let length = draft.utf16.count
-    let ordered = contexts.enumerated().sorted {
-      (offsets[$0.element.id] ?? length, $0.offset) < (offsets[$1.element.id] ?? length, $1.offset)
-    }.map(\.element)
-    for item in ordered.reversed() {
-      let position = min(max(0, offsets[item.id] ?? length), length)
-      let spaces = CharacterSet.whitespacesAndNewlines as NSCharacterSet
-      let left = position > 0 && !spaces.characterIsMember(text.character(at: position - 1))
-      let right = position < text.length && !spaces.characterIsMember(text.character(at: position))
-      text.insert((left ? " " : "") + item.reference + (right ? " " : ""), at: position)
+  /// The draft as it is sent, and the records of what it refers to. What stands only above the text, such as a picture,
+  /// gets its reference at the end.
+  static func compose(_ draft: String, contexts: [DraftContext]) -> (String, JSON?) {
+    var text = draft
+    let known = Set(contexts.map(\.key))
+    // A picture that is gone can leave its name behind, as when Undo brings back words only.
+    for reference in Recall.references(in: text).reversed() where DraftContext.onShelf(reference.kind) && !known.contains(reference.id) {
+      Recall.remove(reference.range, from: &text)
     }
+    let places = Recall.places(in: text)
+    for item in contexts where places[item.key] == nil && !item.reference.isEmpty {
+      text += (text.isEmpty || text.last?.isWhitespace == true ? "" : " ") + item.reference
+    }
+    let ordered = contexts.enumerated().sorted { (places[$0.element.key] ?? .max, $0.offset) < (places[$1.element.key] ?? .max, $1.offset) }.map(\.element)
     let records = ordered.filter { $0.kind != "quote" }.map(\.record)
-    let context: JSON? = records.isEmpty ? nil : ["version": 1, "records": .array(records)]
-    return (trimmed(text as String), context)
+    let sent = NSMutableString(string: text)
+    for mark in Recall.marks(in: sent).reversed() where mark.kind == "quote" { sent.replaceCharacters(in: mark.label, with: "Assistant quote") }
+    return (trimmed(sent as String), records.isEmpty ? nil : ["version": 1, "records": .array(records)])
   }
 
   static func isSlashCommand(_ text: String) -> Bool { text.firstMatch(of: /^\/[^\s\/]+(?:\s|$)/) != nil }
@@ -113,7 +114,18 @@ enum Message {
 
 extension DraftContext {
   var cleanLabel: String { Message.label(label, fallback: kind) }
-  /// What stands in the message where the chip stands. A quote carries its own link.
+  /// Pictures and files stand above the text. Other things are only in it.
+  static func onShelf(_ kind: String) -> Bool { kind == "image" || kind == "file" }
+  /// What tells its reference from others in the text.
+  var key: String { kind == "quote" ? target ?? id : id }
+  /// Where a quote's link leads.
+  private var target: String? {
+    guard let link = fields["link"]?.string, let start = link.range(of: "](")?.upperBound, link.hasSuffix(")") else { return nil }
+    return String(link[start...].dropLast())
+  }
+  /// Its reference in the box. T3 only knows a quote whose link reads "Assistant quote", which says little to a person.
+  var inBox: String { kind == "quote" ? target.map { "[\(cleanLabel)](\($0))" } ?? "" : reference }
+  /// What stands for it in the message. A quote carries its own link.
   var reference: String {
     if kind == "quote" { return fields["link"]?.string ?? "" }
     return "\(kind == "image" ? "!" : "")[\(cleanLabel)](t3-context://v1/\(kind)/\(id))"

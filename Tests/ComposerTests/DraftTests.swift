@@ -12,22 +12,52 @@ private func model() -> AppModel { AppModel(store: .init(url: URL(filePath: "/tm
   @Test func aDraftIsThereAfterARelaunch() {
     let first = model()
     let draft = Draft(key: first.composerKey)
+    let other = DraftContext.thread("a", title: "Other", environment: "env")
     first.draft = "half a thought"
-    first.contexts = [DraftContext.thread("a", title: "Other", environment: "env")]
-    draft.offsets = [first.contexts[0].id: 4]
+    first.contexts = [other]
+    draft.cursor = 4
+    draft.anchor(first)
     draft.save(first, immediate: true)
 
     let second = model()
     let again = Draft(key: second.composerKey)
     again.appear(second)
-    #expect(second.draft == "half a thought")
+    #expect(second.draft == "half \(other.reference) a thought")
     #expect(second.contexts.map(\.label) == ["Other"])
-    #expect(again.offsets[second.contexts[0].id] == 4)
     again.clear(second)
 
     let third = model()
     Draft(key: third.composerKey).appear(third)
     #expect(third.draft.isEmpty && third.contexts.isEmpty)
+  }
+
+  @Test func whatIsDeletedFromTheTextIsNoLongerAttachedUntilUndo() {
+    let model = model()
+    let draft = Draft(key: model.composerKey)
+    defer { draft.clear(model) }
+    let other = DraftContext.thread("a", title: "Other", environment: "env")
+    let picture = DraftContext(id: "p", kind: "image", label: "image.png")
+    model.contexts = [other, picture]
+    draft.anchor(model)
+    #expect(model.draft == other.reference + " ")
+    draft.follow("", model)
+    #expect(model.contexts.map(\.id) == ["p"])
+    draft.follow(other.reference, model)
+    #expect(model.contexts.map(\.id) == ["p", other.id])
+    // Taken away somewhere else, as a comment beside the code is.
+    model.draft = "See \(other.reference) first"
+    model.contexts = [picture]
+    draft.anchor(model)
+    #expect(model.draft == "See first")
+  }
+
+  @Test func pastedNamesOfUnknownThingsAreWords() {
+    let model = model()
+    let draft = Draft(key: model.composerKey)
+    let (here, there) = (DraftContext.thread("a", title: "Here", environment: "e"), DraftContext.thread("b", title: "There", environment: "e"))
+    model.contexts = [here]
+    defer { model.contexts = [] }
+    #expect(draft.adopted("\(here.reference) and \(there.reference)", model) == "\(here.reference) and There")
   }
 
   @Test func stashPutsAwayAndBringsBack() {

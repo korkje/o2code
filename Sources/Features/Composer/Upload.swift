@@ -17,6 +17,12 @@ nonisolated struct FileInfo {
   var size: Int
   var image: Bool { ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mime) }
 
+  /// Whether a file of this name is sent as a picture.
+  static func becomesImage(_ name: String) -> Bool {
+    let mime = UTType(filenameExtension: (name as NSString).pathExtension)?.preferredMIMEType ?? ""
+    return ["image/png", "image/jpeg", "image/gif", "image/webp", "image/heic", "image/heif"].contains(mime)
+  }
+
   /// T3 offers larger uploads only on a direct route, up to the machine's own limit.
   static func fileLimit(host: String, capability: JSON?) -> Int {
     let mib = 1024 * 1024
@@ -121,8 +127,8 @@ nonisolated private final class UploadProgress: NSObject, URLSessionTaskDelegate
   private var task: Task<Void, Never>?
   private var temporary: [URL] = []
 
-  init(url: URL, data: Data?, server: Server) {
-    id = UUID().uuidString.lowercased()
+  init(url: URL, data: Data?, id: String? = nil, server: Server) {
+    self.id = id ?? UUID().uuidString.lowercased()
     source = url
     self.data = data
     name = url.lastPathComponent
@@ -154,6 +160,12 @@ nonisolated private final class UploadProgress: NSObject, URLSessionTaskDelegate
     guard var fields = attachment?.object, let kind = fields.removeValue(forKey: "type")?.string else { return nil }
     fields["attachmentId"] = fields.removeValue(forKey: "id")
     return DraftContext(id: id, kind: kind, label: name, fields: fields)
+  }
+
+  /// What stands for it in the text, also before it is uploaded.
+  var reference: String {
+    let kind = attachment?["type"]?.string ?? (FileInfo.becomesImage(name) ? "image" : "file")
+    return DraftContext(id: id, kind: kind, label: name).reference
   }
 
   func start(on server: Server, fileLimit: Int, others: @escaping () -> Int, changed: @escaping () -> Void) {

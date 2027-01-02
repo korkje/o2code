@@ -80,7 +80,7 @@ private let saved = Secrets.reference("API_KEY", file: "/x/secrets/files/" + hex
     #expect(Secrets.saved(in: "API_KEY (saved in `/tmp/elsewhere`; read it inside commands and never print it)").isEmpty)
     let links = Links.find(text as NSString)
     #expect(links.map(\.isSecret) == [true])
-    #expect(links.first?.lock == 11)
+    #expect(links.first?.icon == 11)
   }
 
   @Test func offersTheCommandWhereAKeyCanBeKept() {

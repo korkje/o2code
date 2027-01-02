@@ -68,6 +68,7 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ No dividers for a fresh session, a model switch or a moved thread
 - ✅ Fork, handoff and interrupt lines say less
 - ✅ Attached files are only a line of text
+- ✅ Pictures, files, threads and quotes put in the middle of a message were not named there, though the agent was told the place
 - ✅ Proposed plan has no collapse and fewer actions
 - ✅ File and web links look and act like plain text links (menu and inline paths; no site icons, which would tell every site what is being read)
 - ✅ Tables cannot be copied

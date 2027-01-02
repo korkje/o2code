@@ -157,6 +157,11 @@ extension ComposerFeature {
           threadId: model.selectedThread?.id ?? "studio", messageId: "studio") else { return }
       model.attach(DraftContext(kind: "quote", label: quote.label, fields: ["link": JSON(quote.markdown)]))
     }
+    /// Backspace, as often as given, or `show` for a click on the first name in the text.
+    app.studioSteps["composer-chip"] = { value, window, _ in
+      guard let view = window.contentView?.first(PromptTextView.self) else { return }
+      if let times = Int(value) { for _ in 0..<times { view.deleteBackward(nil) } } else { print("shown:", view.showFirst()) }
+    }
     app.studioSteps["composer-worktree"] = { _, _, model in model.inNewWorktree = true }
     app.studioSteps["composer-also"] = { id, _, model in
       guard let agent = model.choice?.agentId else { return }

@@ -11,6 +11,7 @@ extension PromptTextView {
       return true
     }
     if var value = board.string(forType: .string) {
+      value = draft.adopted(value, model)
       // Pasting as is, with ⌘⇧V, leaves keys in the text.
       if !inline, let paste = Secrets.detectAll(value) {
         // A single key goes to the agent that asks for one.
@@ -57,7 +58,9 @@ extension PromptTextView {
   func currentTrigger() -> Trigger? {
     guard !hasMarkedText(), selectedRange().length == 0, let text = textStorage?.mutableString,
       let trigger = Trigger.detect(text, at: selectedRange().location),
-      !Trigger.inCode(text, at: selectedRange().location) else { return nil }
+      !Trigger.inCode(text, at: selectedRange().location),
+      // What a reference is called can look like the start of one.
+      !links.all.contains(where: { NSIntersectionRange($0.range, trigger.range).length > 0 }) else { return nil }
     return trigger
   }
 
@@ -137,7 +140,9 @@ extension PromptTextView {
     case .insert(let text): replace(trigger.range, with: text + " ")
     case .context(let context):
       replace(trigger.range, with: "")
-      addChip(context, at: trigger.range.location)
+      draft.cursor = trigger.range.location
+      model.attach(context)
+      draft.anchor(model)
     case .unavailable: NSSound.beep()
     case .model:
       replace(trigger.range, with: "")

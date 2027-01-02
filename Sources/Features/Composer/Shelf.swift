@@ -5,38 +5,31 @@ import T3Kit
 
 struct Shelf: View {
   @Environment(AppModel.self) private var model
-  let draft: Draft
-  @State private var preview: URL?
-  @State private var inspect: DraftContext?
+  @Bindable var draft: Draft
 
   var body: some View {
-    if !model.contexts.isEmpty || !draft.files.isEmpty || draft.fresh {
+    if !above.isEmpty || !draft.files.isEmpty || draft.fresh {
       ScrollView(.horizontal) {
         HStack(spacing: 10) {
           if draft.fresh {
             Label("New session", systemImage: "sparkles")
             remove("New session") { draft.fresh = false; draft.save(model) }
           }
-          ForEach(model.contexts) { context in
+          ForEach(above) { context in
             HStack(spacing: 4) {
-              Button(context.label, systemImage: symbol(context)) { inspect = context }
-                .help(quote(context) ?? context.label)
-                .accessibilityLabel(context.kind == "quote" ? "Quote, \(context.label)" : context.label)
-              remove(context.label) {
-                if let field = draft.field, field.draft === draft { field.removeChip(context) }
-                else { model.contexts.removeAll { $0.id == context.id } }
-              }
+              Label(context.label, systemImage: ContextCard.symbol(context.kind)).help(context.label)
+              remove(context.label) { model.contexts.removeAll { $0.id == context.id } }
             }
           }
           ForEach(draft.files) { file in
             HStack(spacing: 5) {
               if let image = file.thumbnail {
-                Button { preview = file.source } label: {
+                Button { draft.preview = file.source } label: {
                   Image(nsImage: image).resizable().scaledToFit().frame(width: 36, height: 36)
                 }.accessibilityLabel("Preview \(file.name)")
               }
               VStack(alignment: .leading, spacing: 2) {
-                Button(file.name) { preview = file.source }.disabled(file.source == nil)
+                Button(file.name) { draft.preview = file.source }.disabled(file.source == nil)
                 if file.serverId != model.server?.id {
                   Text("Attached on a different machine").foregroundStyle(.secondary)
                 } else if file.failure != nil || file.expired {
@@ -55,29 +48,42 @@ struct Shelf: View {
         }.lineLimit(1).truncationMode(.middle).buttonStyle(.borderless).font(.callout)
       }
       .scrollIndicators(.hidden).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 14).padding(.top, 12)
-      .quickLookPreview($preview)
-      .popover(item: $inspect) { item in
-        VStack(alignment: .leading, spacing: 10) {
-          Text(item.label).font(.headline)
-          ScrollView {
-            VStack(alignment: .leading) {
-              ForEach(["text", "comment", "diff", "htmlPreview", "path", "pageUrl"], id: \.self) { field in
-                if let text = item.fields[field]?.string, !text.isEmpty { Text(text).textSelection(.enabled) }
-              }
-              if let quote = item.fields["citation"]?["text"]?.string ?? quote(item) { Text(quote).textSelection(.enabled) }
-            }
-          }.frame(maxHeight: 240)
-          if let panel = source(item) {
-            Button("Open Source") { inspect = nil; model.show(panel) }
-          }
-        }.padding().frame(width: 360)
-      }
+      .quickLookPreview($draft.preview)
     }
   }
+
+  /// Pictures and files that came back with an earlier message. Other things are named in the text.
+  private var above: [DraftContext] { model.contexts.filter { DraftContext.onShelf($0.kind) } }
 
   private func remove(_ name: String, _ action: @escaping () -> Void) -> some View {
     Button("Remove \(name)", systemImage: "xmark.circle.fill", action: action)
       .labelStyle(.iconOnly).foregroundStyle(.secondary).help("Remove")
+  }
+}
+
+/// What a reference in the text stands for.
+struct ContextCard: View {
+  @Environment(AppModel.self) private var model
+  let item: DraftContext
+  let close: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text(item.label).font(.headline)
+      if !words.isEmpty {
+        ScrollView {
+          VStack(alignment: .leading) { ForEach(words, id: \.self) { Text($0).textSelection(.enabled) } }.frame(maxWidth: .infinity, alignment: .leading)
+        }.frame(maxHeight: 240)
+      }
+      if let panel = source(item) {
+        Button("Open Source") { close(); model.show(panel) }
+      }
+    }.padding().frame(width: 360)
+  }
+
+  private var words: [String] {
+    let own = ["text", "comment", "diff", "htmlPreview", "path", "pageUrl"].compactMap { item.fields[$0]?.string }
+    return (own + [item.fields["citation"]?["text"]?.string ?? quote(item)].compactMap(\.self)).filter { !$0.isEmpty && $0 != item.label }
   }
 
   /// All the words of a quote, which its link carries.
@@ -87,8 +93,9 @@ struct Shelf: View {
     return Quote(link: String(match.1))?.text
   }
 
-  private func symbol(_ item: DraftContext) -> String {
-    switch item.kind {
+  static func symbol(_ kind: String) -> String {
+    switch kind {
+    case "image": "photo"
     case "quote": "text.quote"
     case "review-comment": "text.bubble"
     case "thread": "bubble.left"

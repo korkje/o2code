@@ -54,23 +54,29 @@ private func review(_ note: String) -> String {
     let thread = DraftContext.thread("abc", title: "Fix sync", environment: "env")
     let sent = "Compare with " + thread.reference + " please"
     let restored = Recall.restore(sent, records: [thread.record], removingUnknown: true)
-    #expect(restored.text == "Compare with please")
+    #expect(restored.text == sent)
     #expect(restored.contexts.map(\.label) == ["Fix sync"])
-    #expect(restored.offsets[thread.id] == "Compare with ".utf16.count)
     #expect(!Recall.restore(sent, removingUnknown: true).text.contains("t3-context"))
     #expect(Recall.restore(sent, removingUnknown: false).text == sent)
+  }
+
+  @Test func picturesWithoutWordsStandAboveAnEmptyBox() {
+    let picture = DraftContext(id: "p", kind: "image", label: "image.png")
+    #expect(Recall.restore(picture.reference, records: [picture.record], removingUnknown: true).text == "")
+    let named = "Why is " + picture.reference + " blue"
+    #expect(Recall.restore(named, records: [picture.record], removingUnknown: true).text == named)
   }
 
   @Test func restoresQuotesFromTheirLink() throws {
     let quote = try #require(Quote(NSRange(location: 0, length: 9), of: "The queue is kept in order.", environmentId: "e",
       threadId: "t", messageId: "m"))
     let restored = Recall.restore("Why " + quote.markdown + " ?", removingUnknown: true)
-    #expect(restored.text == "Why ?")
+    #expect(restored.text == "Why [The queue](\(quote.link)) ?")
     let chip = try #require(restored.contexts.first)
     #expect(chip.kind == "quote")
     #expect(chip.label == "The queue")
     #expect(chip.fields["link"]?.string == quote.markdown)
-    let (text, records) = Message.compose(restored.text, contexts: restored.contexts, offsets: restored.offsets)
+    let (text, records) = Message.compose(restored.text, contexts: restored.contexts)
     #expect(text == "Why " + quote.markdown + " ?")
     #expect(records == nil)
   }

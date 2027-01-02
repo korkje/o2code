@@ -65,10 +65,13 @@ struct PromptField: NSViewRepresentable {
       // Text that was set from outside makes the ranges of earlier steps wrong.
       context.coordinator.undo.removeAllActions()
       field.links.refresh(field)
-      // A message put back from the transcript still has its links; they become chips.
-      if draft.recalled == nil
-        && (text.contains("](t3-context://") || text.contains("](t3-citation://") || text == Message.attachmentsOnly) {
+      // A message put back from the transcript refers to things this draft does not have yet.
+      let known = Set(model.contexts.map(\.key) + draft.files.map(\.id))
+      let places = Recall.places(in: text)
+      if draft.recalled == nil, text == Message.attachmentsOnly || places.keys.contains(where: { !known.contains($0) }) {
         Task { await draft.absorb(model) }
+      } else if model.contexts.contains(where: { !DraftContext.onShelf($0.kind) && places[$0.key] == nil }) {
+        Task { draft.anchor(model) }
       }
     }
     field.prompt = prompt
@@ -80,8 +83,8 @@ struct PromptField: NSViewRepresentable {
     guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
     let font = Self.font
     let line = ceil(font.ascender - font.descender + font.leading)
-    // A saved secret takes the room of its name and lock, not of the whole reference.
-    let shown = Secrets.readable(text, after: "   ")
+    // Links take the room of their names, not of all that is sent.
+    let shown = Links.shown(text)
     // A trailing newline needs a line of its own, which measuring only gives with a character on it.
     if shown.utf16.count > 3000 { return CGSize(width: width, height: line * 12) }
     let size = ((shown + " ") as NSString).boundingRect(
@@ -109,16 +112,10 @@ struct PromptField: NSViewRepresentable {
       last.makeContiguousUTF8()
       parent.text = last
       draft.cursor = field.selectedRange().location
+      draft.follow(last, parent.model)
       draft.save(parent.model)
       field.links.refresh(field)
       field.updateMenu()
-    }
-
-    func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString replacement: String?) -> Bool {
-      if let field = textView as? PromptTextView, let replacement, range.location != NSNotFound {
-        field.draft?.edited(range, change: replacement.utf16.count - range.length)
-      }
-      return true
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
@@ -171,21 +168,34 @@ final class PromptTextView: NSTextView {
     if !removeLink(where: { $0.location == selectedRange().location }) { super.deleteForward(sender) }
   }
 
-  /// Adds a chip as one step that undo takes back.
-  func addChip(_ context: DraftContext, at offset: Int) {
-    guard let model, let draft else { return }
-    draft.offsets[context.id] = offset
-    model.attach(context)
-    draft.save(model)
-    undoManager?.registerUndo(withTarget: self) { $0.removeChip(context) }
+  /// A click on a reference shows what it stands for.
+  override func mouseDown(with event: NSEvent) {
+    let point = convert(event.locationInWindow, from: nil)
+    guard event.clickCount == 1, event.modifierFlags.intersection([.shift, .command, .option, .control]).isEmpty,
+      let (link, place) = links.chip(at: point, in: self), let key = link.key, show(key, at: place) else { return super.mouseDown(with: event) }
   }
 
-  func removeChip(_ context: DraftContext) {
-    guard let model, let draft else { return }
-    let offset = draft.offsets[context.id] ?? string.utf16.count
-    model.contexts.removeAll { $0.id == context.id }
-    draft.save(model)
-    undoManager?.registerUndo(withTarget: self) { $0.addChip(context, at: offset) }
+  func showFirst() -> Bool {
+    guard let first = links.all.first(where: { $0.key != nil }), let layout = layoutManager, let container = textContainer else { return false }
+    let box = layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: first.label, actualCharacterRange: nil), in: container)
+      .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+    guard let (link, place) = links.chip(at: NSPoint(x: box.midX, y: box.midY), in: self), let key = link.key else { return false }
+    return show(key, at: place)
+  }
+
+  private func show(_ key: String, at place: NSRect) -> Bool {
+    guard let model, let draft else { return false }
+    if let file = draft.files.first(where: { $0.id == key }) {
+      guard let source = file.source else { return false }
+      draft.preview = source
+      return true
+    }
+    guard let context = model.contexts.first(where: { $0.key == key }) else { return false }
+    let card = NSPopover()
+    card.behavior = .transient
+    card.contentViewController = NSHostingController(rootView: ContextCard(item: context) { [weak card] in card?.close() }.environment(model))
+    card.show(relativeTo: place, of: self, preferredEdge: .minY)
+    return true
   }
 
   /// Where Paste takes from. A test has its own.
@@ -244,7 +254,7 @@ final class PromptTextView: NSTextView {
   override func draw(_ dirty: NSRect) {
     links.drawChips(in: self)
     super.draw(dirty)
-    links.drawLocks(in: self)
+    links.drawIcons(in: self)
     guard string.isEmpty, !hasMarkedText() else { return }
     prompt.draw(at: textContainerOrigin, withAttributes: [.font: font as Any, .foregroundColor: NSColor.placeholderTextColor])
     if let promptKey { drawKey(promptKey, after: prompt) }

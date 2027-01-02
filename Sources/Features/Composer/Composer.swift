@@ -55,7 +55,7 @@ private struct ComposerBox: View {
       Shelf(draft: draft).id(draft.key).disabled(draft.sending)
       PendingKeys(draft: draft).id(draft.key)
       PromptField(text: $model.draft, prompt: prompt) { Task { await draft.send(model) } }
-        .padding(.horizontal, 14).padding(.top, draft.files.isEmpty && model.contexts.isEmpty && draft.keys.isEmpty ? 12 : 6)
+        .padding(.horizontal, 14).padding(.top, draft.files.isEmpty && !model.contexts.contains { DraftContext.onShelf($0.kind) } && draft.keys.isEmpty ? 12 : 6)
         .popover(isPresented: $draft.stashOpen) { StashList(draft: draft) }
       if model.composingNew { StartOptions(draft: draft) }
       HStack(spacing: 0) {
@@ -198,7 +198,6 @@ private struct ComposerBox: View {
         let environment = model.server(ref.server)?.environmentId,
         let thread = model.server(ref.server)?.shell.threads[ref.id] else { return false }
       let context = DraftContext.thread(ref.id, title: thread.title, environment: environment)
-      draft.offsets[context.id] = draft.cursor
       model.attach(context)
       return true
     }

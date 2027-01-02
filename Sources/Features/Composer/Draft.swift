@@ -43,7 +43,12 @@ extension AppModel {
 
   let key: String
   var files: [Upload] = []
-  var offsets: [String: Int] = [:]
+  /// The references in the text, as last seen.
+  @ObservationIgnored private var placed: [DraftContext] = []
+  /// What was deleted from the text. Undo brings back only the words.
+  @ObservationIgnored private var setAside: [String: DraftContext] = [:]
+  /// What Quick Look shows.
+  var preview: URL?
   var fresh = false
   var sending = false
   /// Something, such as dictation, still has words for the message that is about to go.
@@ -143,20 +148,83 @@ extension AppModel {
     anchor(model)
   }
 
-  /// Gives chips that arrived from elsewhere their place: where the caret is.
+  // MARK: References
+
+  /// The field, while it shows this draft.
+  private var shownField: PromptTextView? { field.flatMap { $0.draft === self && $0.window != nil && !$0.hasMarkedText() ? $0 : nil } }
+
+  /// Puts what was attached elsewhere in the text, where the caret is, and takes out what was removed elsewhere.
   func anchor(_ model: AppModel) {
     guard model.composerKey == key else { return }
-    let ids = Set(model.contexts.map(\.id) + files.map(\.id))
-    offsets = offsets.filter { ids.contains($0.key) }
-    for item in model.contexts where offsets[item.id] == nil { offsets[item.id] = min(cursor, model.draft.utf16.count) }
+    let keys = Set(model.contexts.map(\.key))
+    for gone in placed where !keys.contains(gone.key) { unplace(gone.key, model) }
+    for item in model.contexts where !DraftContext.onShelf(item.kind) && !item.inBox.isEmpty {
+      let text = (shownField?.string ?? model.draft) as NSString
+      if let mark = Recall.marks(in: text).first(where: { $0.key == item.key }) {
+        // A comment that was changed can have another name.
+        if text.substring(with: mark.range) != item.inBox { replace(mark.range, with: item.inBox, model) }
+      } else {
+        place(item.inBox, at: NSRange(location: min(cursor, text.length), length: 0), model)
+      }
+    }
+    placed = model.contexts.filter { !DraftContext.onShelf($0.kind) }
     save(model)
   }
 
-  /// Keeps chips beside the words they were put next to.
-  func edited(_ range: NSRange, change: Int) {
-    for (id, offset) in offsets where offset > range.location {
-      offsets[id] = max(range.location, offset + change)
+  /// What is deleted from the text is no longer attached, until Undo brings it back. What stands above the text stays there.
+  func follow(_ text: String, _ model: AppModel) {
+    guard !placed.isEmpty || !setAside.isEmpty else { return }
+    let there = Recall.places(in: text)
+    let gone = placed.filter { there[$0.key] == nil }
+    for item in gone { setAside[item.key] = item }
+    let back = setAside.values.filter { there[$0.key] != nil }
+    for item in back { setAside[item.key] = nil }
+    guard !gone.isEmpty || !back.isEmpty else { return }
+    let keys = Set(gone.map(\.key))
+    placed.removeAll { keys.contains($0.key) }
+    placed += back
+    model.contexts.removeAll { keys.contains($0.key) }
+    for item in back { model.attach(item) }
+  }
+
+  /// Pasted text with the references this draft knows, as after Cut. Others, copied from another thread, are only their names.
+  func adopted(_ text: String, _ model: AppModel) -> String {
+    let marks = Recall.marks(in: text as NSString)
+    guard !marks.isEmpty else { return text }
+    let known = Set(model.contexts.map(\.key) + files.map(\.id) + setAside.keys)
+    let value = NSMutableString(string: text)
+    for mark in marks.reversed() where mark.kind != "quote" && !known.contains(mark.key) {
+      value.replaceCharacters(in: mark.range, with: (text as NSString).substring(with: mark.label))
     }
+    return value as String
+  }
+
+  private func place(_ reference: String, at range: NSRange, _ model: AppModel) {
+    let text = (shownField?.string ?? model.draft) as NSString
+    func isSpace(_ index: Int) -> Bool { UnicodeScalar(text.character(at: index)).map(CharacterSet.whitespacesAndNewlines.contains) ?? false }
+    let (start, end) = (min(range.location, text.length), min(NSMaxRange(range), text.length))
+    let before = start > 0 && !isSpace(start - 1) ? " " : ""
+    replace(NSRange(location: start, length: end - start), with: before + reference + (end < text.length && isSpace(end) ? "" : " "), model)
+  }
+
+  private func unplace(_ key: String, _ model: AppModel) {
+    let text = (shownField?.string ?? model.draft) as NSString
+    for mark in Recall.marks(in: text).reversed() where mark.key == key {
+      var range = mark.range
+      if NSMaxRange(range) < text.length, text.character(at: NSMaxRange(range)) == 32 { range.length += 1 }
+      replace(range, with: "", model)
+    }
+  }
+
+  private func replace(_ range: NSRange, with text: String, _ model: AppModel) {
+    guard let field = shownField, field.isEditable else {
+      model.draft = (model.draft as NSString).replacingCharacters(in: range, with: text)
+      return
+    }
+    // A step of its own for Undo, apart from the words typed around it.
+    field.breakUndoCoalescing()
+    field.insertText(text, replacementRange: range)
+    field.breakUndoCoalescing()
   }
 
   // MARK: Keeping
@@ -164,7 +232,7 @@ extension AppModel {
   func snapshot(_ model: AppModel) -> JSON {
     var value: [String: JSON] = [
       "text": JSON(model.draft), "contexts": .array(model.contexts.map(\.record)), "files": .array(files.map(\.saved)),
-      "offsets": .object(offsets.mapValues { .number(Double($0)) }), "fresh": .bool(fresh),
+      "fresh": .bool(fresh),
     ]
     if let secretServer { value["secretServer"] = JSON(secretServer) }
     return .object(value)
@@ -214,7 +282,7 @@ extension AppModel {
   func restore(_ saved: JSON, _ model: AppModel) {
     model.draft = saved["text"]?.string ?? ""
     model.contexts = saved["contexts"]?.array?.compactMap(DraftContext.init(record:)) ?? []
-    offsets = saved["offsets"]?.object?.compactMapValues(\.int) ?? [:]
+    (placed, setAside) = ([], [:])
     files = saved["files"]?.array?.compactMap(Upload.init(saved:)) ?? []
     fresh = saved["fresh"]?.bool == true
     secretServer = saved["secretServer"]?.string
@@ -284,7 +352,7 @@ extension AppModel {
 
   // MARK: Attaching
 
-  func attach(_ url: URL, data: Data? = nil, model: AppModel) {
+  func attach(_ url: URL, data: Data? = nil, id: String? = nil, model: AppModel) {
     guard let server = model.server, !sending else { return }
     if url.hasDirectoryPath {
       guard server.isThisMac else { model.problem = "Folders can only be added on this Mac."; return }
@@ -302,11 +370,21 @@ extension AppModel {
       return
     }
     guard files.count + Self.attachments(of: model.contexts).count < 100 else { model.problem = "Attach up to 100 files per message."; return }
-    let file = Upload(url: url, data: data, server: server)
+    let file = Upload(url: url, data: data, id: id, server: server)
     files.append(file)
-    offsets[file.id] = cursor
+    if id != nil { return retry(file, model) }
+    // As in T3: among words it gets a name where the caret is. In an empty box the picture above says enough.
+    let selection = shownField?.selectedRange()
+    if selection.map({ $0.length > 0 }) == true || hasWords(model) { place(file.reference, at: selection ?? NSRange(location: cursor, length: 0), model) }
     retry(file, model)
     save(model)
+  }
+
+  private func hasWords(_ model: AppModel) -> Bool {
+    let text = (shownField?.string ?? model.draft) as NSString
+    let rest = NSMutableString(string: text)
+    for mark in Recall.marks(in: text).reversed() { rest.deleteCharacters(in: mark.range) }
+    return !(rest as String).allSatisfy(\.isWhitespace)
   }
 
   func retry(_ file: Upload, _ model: AppModel) {
@@ -321,7 +399,7 @@ extension AppModel {
   func remove(_ file: Upload, _ model: AppModel) {
     file.remove(from: model.server(file.serverId))
     files.removeAll { $0 === file }
-    offsets[file.id] = nil
+    unplace(file.id, model)
     save(model)
   }
 
@@ -377,14 +455,14 @@ extension AppModel {
     let again = restored.contexts.filter { ["image", "file"].contains($0.kind) }
     restored.contexts.removeAll { ["image", "file"].contains($0.kind) }
     model.draft = restored.text
-    for context in restored.contexts { offsets[context.id] = restored.offsets[context.id]; model.attach(context) }
+    for context in restored.contexts { model.attach(context) }
     for attachment in attachments {
       let context = again.first { $0.fields["attachmentId"] == attachment["id"] }
       guard let id = attachment["id"], let name = attachment["name"]?.string, let server = model.server,
         let data = try? await server.connection?.asset(["_tag": "attachment", "attachmentId": id]),
         model.composerKey == key else { continue }
-      cursor = context.flatMap { restored.offsets[$0.id] } ?? model.draft.utf16.count
-      attach(FileInfo.temporary(name), data: data, model: model)
+      // With the id it had, its reference in the text still stands for it.
+      attach(FileInfo.temporary(name), data: data, id: context?.id ?? UUID().uuidString.lowercased(), model: model)
     }
     save(model)
   }
@@ -424,7 +502,6 @@ extension AppModel {
       recalled = nil
       model.draft = ""
       model.contexts = []
-      offsets = [:]
       save(model)
       return true
     case .stay:
@@ -444,7 +521,6 @@ extension AppModel {
     let restored = Recall.restore(source, removingUnknown: true)
     model.draft = restored.text
     model.contexts = restored.contexts
-    offsets = restored.offsets
     recalled = Recalled(back: back, source: source, text: restored.text, chips: Set(restored.contexts.map(\.id)))
     save(model)
     guard !Recall.references(in: source).isEmpty, let thread = model.openThread else { return }
@@ -456,8 +532,9 @@ extension AppModel {
       guard model.openThread === thread, recalled?.source == source, active(model) != nil,
         let records = message?["context"]?["records"]?.array else { return }
       let full = Recall.restore(source, records: records, removingUnknown: true)
-      offsets = full.offsets
+      recalled?.text = full.text
       recalled?.chips = Set(full.contexts.map(\.id))
+      model.draft = full.text
       model.contexts = full.contexts
       save(model)
     }
@@ -493,7 +570,6 @@ extension AppModel {
       fresh = false
       model.draft = restored.text
       model.contexts = restored.contexts
-      offsets = restored.offsets
       editing = Editing(run: run, saved: saved, keys: keys)
       (keys, secretServer) = ([], nil)
       field?.window?.makeFirstResponder(field)
@@ -522,7 +598,7 @@ extension AppModel {
   private func saveEdit(_ model: AppModel) async {
     guard let editing, let thread = model.selectedThread, let server = model.server, canSend(model) else { return }
     let contexts = model.contexts + files.compactMap(\.context)
-    var (text, records) = Message.compose(model.draft, contexts: contexts, offsets: offsets)
+    var (text, records) = Message.compose(model.draft, contexts: contexts)
     let attachments = Self.attachments(of: contexts)
     if text.isEmpty && !attachments.isEmpty { text = Message.attachmentsOnly }
     guard fits(text, contexts, model) else { return }
@@ -746,7 +822,7 @@ extension AppModel {
     let destination = model.destination
     let running = model.openThread?.detail.activeRun != nil
     let contexts = model.contexts + files.compactMap(\.context)
-    let (text, records) = Message.compose(model.draft, contexts: contexts, offsets: offsets)
+    let (text, records) = Message.compose(model.draft, contexts: contexts)
     guard !text.isEmpty, fits(text, contexts, model) else { return }
     if await runCommand(text, model) { return }
     let input = snapshot(model)

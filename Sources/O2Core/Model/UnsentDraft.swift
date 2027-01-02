@@ -34,7 +34,7 @@ package struct UnsentDraft: Codable, Hashable, Identifiable {
 
   /// The first line, with links as their words.
   static func preview(_ text: String, attachments: Int) -> String {
-    let plain = text.replacing(/\[([^\]]*)\]\([^)\s]*\)/) { $0.1 }.trimmingCharacters(in: .whitespacesAndNewlines)
+    let plain = text.replacing(/!?\[([^\]]*)\]\([^)\s]*\)/) { $0.1 }.trimmingCharacters(in: .whitespacesAndNewlines)
     if let line = plain.split(whereSeparator: \.isNewline).first { return String(line) }
     return attachments == 1 ? "1 attachment" : "\(attachments) attachments"
   }

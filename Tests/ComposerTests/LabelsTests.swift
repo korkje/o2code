@@ -39,10 +39,10 @@ private func labels(_ view: some View) async throws -> [String] {
 @Suite(.serialized) struct LabelsTests {
   @Test func everyControlOfTheBoxHasAName() async throws {
     let model = AppModel(store: .init(url: URL(filePath: "/tmp/o2code-tests-no-session.json")))
-    model.contexts = [DraftContext(kind: "quote", label: "Edits replay", fields: ["link": "x"])]
+    model.contexts = [DraftContext(kind: "image", label: "image.png")]
     defer { model.contexts = [] }
     let found = try await labels(ComposerView(isRunning: false).environment(model))
-    for name in ["Message", "Add", "Send", "Quote, Edits replay", "Remove Edits replay"] {
+    for name in ["Message", "Add", "Send", "Remove image.png"] {
       #expect(found.contains(name), "\(name) in \(found)")
     }
     #expect(!found.contains(""))

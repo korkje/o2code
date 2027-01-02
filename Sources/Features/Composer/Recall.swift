@@ -23,8 +23,35 @@ enum Recall {
     }
   }
 
+  private static let pattern = try! NSRegularExpression(
+    pattern: #"!?\[([^\[\]\n]{0,512})\]\(t3-context://v1/([a-z][a-z0-9-]{0,39})/([a-zA-Z0-9_-]{1,128})\)|\[((?:\\.|[^\]\\\n])*)\]\((t3-citation://v1/[^\s()]+)\)"#)
+
+  /// A reference as it stands in the message box. `key` is that of its `DraftContext`.
+  struct Mark {
+    var range: NSRange
+    var label: NSRange
+    var kind: String
+    var key: String
+  }
+
+  /// Every reference in the box, also in code, where it is no less attached.
+  static func marks(in text: NSString) -> [Mark] {
+    guard text.range(of: "](t3-").location != NSNotFound else { return [] }
+    return pattern.matches(in: text as String, range: NSRange(location: 0, length: text.length)).map { match in
+      if match.range(at: 2).location == NSNotFound {
+        return Mark(range: match.range, label: match.range(at: 4), kind: "quote", key: text.substring(with: match.range(at: 5)))
+      }
+      return Mark(range: match.range, label: match.range(at: 1), kind: text.substring(with: match.range(at: 2)), key: text.substring(with: match.range(at: 3)))
+    }
+  }
+
+  /// Where each reference first stands, by its key.
+  static func places(in text: String) -> [String: Int] {
+    Dictionary(marks(in: text as NSString).map { ($0.key, $0.range.location) }, uniquingKeysWith: min)
+  }
+
   /// Takes a link out of the text with one of the spaces around it.
-  private static func without(_ range: Range<String.Index>, in text: inout String) {
+  static func remove(_ range: Range<String.Index>, from text: inout String) {
     var (start, end) = (range.lowerBound, range.upperBound)
     if end < text.endIndex, text[end] == " " { end = text.index(after: end) }
     else if start > text.startIndex, text[text.index(before: start)] == " " { start = text.index(before: start) }
@@ -37,7 +64,7 @@ enum Recall {
     if text.hasPrefix("Ultrathink:\n") { text.removeFirst("Ultrathink:\n".count) }
     text = withoutAppendedContext(text)
     for reference in references(in: text).reversed() where !["thread", "environment"].contains(reference.kind) {
-      without(reference.range, in: &text)
+      remove(reference.range, from: &text)
     }
     text = Message.trimmed(text)
     return text == Message.attachmentsOnly || text.hasPrefix("PLEASE IMPLEMENT THIS PLAN:\n") ? "" : text
@@ -87,11 +114,10 @@ enum Recall {
   struct Restored {
     var text = ""
     var contexts: [DraftContext] = []
-    var offsets: [String: Int] = [:]
   }
 
-  /// Text with its links turned into chips. A quote says all it needs in its link; other chips
-  /// need the message's records. Links without one go when `removingUnknown`, and stay otherwise.
+  /// What the references of a message stand for. A quote says all it needs in its link; others need
+  /// the message's records. Those without one go when `removingUnknown`, and stay otherwise.
   static func restore(_ source: String, records: [JSON] = [], removingUnknown: Bool) -> Restored {
     var found: [(Range<String.Index>, DraftContext?)] = references(in: source).map { reference in
       let record = records.first { $0["contextId"]?.string == reference.id }
@@ -110,20 +136,23 @@ enum Recall {
       if context == nil && !removingUnknown { continue }
       output += source[start..<range.lowerBound]
       start = range.upperBound
+      if let context {
+        output += context.inBox
+        if !result.contexts.contains(where: { $0.key == context.key }) { result.contexts.append(context) }
+        continue
+      }
       if start < source.endIndex, source[start] == " ", output.isEmpty || output.last?.isWhitespace == true {
         start = source.index(after: start)
       } else if output.last == " ", start == source.endIndex || source[start] == " " || source[start] == "\n" {
         output.removeLast()
       }
-      if let context, result.offsets[context.id] == nil {
-        result.offsets[context.id] = output.utf16.count
-        result.contexts.append(context)
-      }
     }
     output += source[start...]
     result.text = Message.trimmed(output)
-    let dropped = result.text.isEmpty ? 0 : (output as NSString).range(of: result.text).location
-    result.offsets = result.offsets.mapValues { min(max($0 - dropped, 0), result.text.utf16.count) }
+    // Pictures sent without words stood above an empty box.
+    var words = result.text
+    for reference in references(in: words).reversed() where DraftContext.onShelf(reference.kind) { remove(reference.range, from: &words) }
+    if words.allSatisfy(\.isWhitespace) { result.text = "" }
     return result
   }
 }
