@@ -168,12 +168,24 @@ struct Studio {
       if name == "hover" { hover(point, in: window) } else {
         click(point, in: window, modifiers: name == "cmd-click" ? .command : name == "shift-click" ? .shift : [], count: name == "double-click" ? 2 : 1)
       }
-    // The card of the nth thread in the sidebar, as when the pointer rests on it.
-    case "card":
+    // The card of the nth thread in the sidebar, as when the pointer rests on it, or is clicked before it opens.
+    case "card", "card-click":
       func all(_ view: NSView) -> [CardOnHover.Anchor] { (view as? CardOnHover.Anchor).map { [$0] } ?? view.subviews.flatMap(all) }
       let anchors = window.contentView.map(all)?.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY } ?? []
-      anchors[safe: (Int(value) ?? 1) - 1]?.studio()
+      let anchor = anchors[safe: (Int(value) ?? 1) - 1]
+      anchor?.studio()
+      if name == "card-click", let anchor {
+        try? await Task.sleep(for: .milliseconds(150))
+        // Through the queue, where the app looks at clicks.
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+          let event = NSEvent.mouseEvent(
+            with: type, location: anchor.convert(NSPoint(x: anchor.bounds.midX, y: anchor.bounds.midY), to: nil), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+          if let event { NSApp.postEvent(event, atStart: false) }
+        }
+      }
       try? await Task.sleep(for: .seconds(1))
+      print(name, value, CardOnHover.Anchor.isShown ? "shown" : "not shown", "| open:", model.selectedThread?.title ?? "none")
     // Steps through the messages a person wrote.
     case "turn":
       ThreadMap.front?.step(Int(value) ?? 1)
