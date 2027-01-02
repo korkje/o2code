@@ -56,7 +56,7 @@ A row here says that something works. Where it still looks or behaves differentl
 | Handoff | Move a thread to another machine, linking the two and cloning the project there when needed. Linked machines are in Settings | ✅ |
 | Voice | Dictation and read aloud with Apple's own speech, a dictionary, clean-up by an agent. Speech from the cloud or a server stays in T3 Code | ✅ |
 | Visual replies and MCP apps | Pages an agent shows inside a thread, and apps that talk to their own server | ✅ |
-| Keeping up with T3 | A report of what changed between two T3 versions, our calls and the app run against the new server, a line under Machines when a server is newer than what is tested | ✅ |
+| Keeping up with T3 | A report of what changed between two T3 versions, our calls and the app run against the new server, a line under Machines when a server is newer than what is tested, a daily look at T3's releases and nightlies that writes issues | ✅ |
 | A signed app | Developer ID, notarised, downloads and updates without Xcode | ✅ |
 | Login in the Keychain | For released versions, instead of a file only the person can read | ⬜ |
 

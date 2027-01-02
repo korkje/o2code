@@ -86,6 +86,8 @@ dev/t3-try.py --accept      # follows it from now on, when nothing broke
 
 Both take `nightly` or a version, and run T3's own release from `.dev/versions`.
 
+Every day a workflow compares T3's latest release and nightly with the version we follow, and writes what changed in [our issues](https://github.com/korkje/o2code/issues?q=label%3At3).
+
 `dev/studio.sh` runs the app where nobody sees it: no Dock icon, no focus, a window beyond every screen. It can open threads, type, send, take pictures and measure. The steps are in `Sources/O2Code/App/Studio.swift`.
 
 ## Thanks
