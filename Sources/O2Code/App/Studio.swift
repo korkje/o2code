@@ -99,6 +99,7 @@ struct Studio {
     case "calm": Motion.pretendsReduced = true
     case "details": model.detailsAreOpen.toggle()
     case "terminal": model.showsTerminal.toggle()
+    case "sidebar": _ = window.contentView?.first(NSOutlineView.self)?.tryToPerform(#selector(NSSplitViewController.toggleSidebar), with: nil) ?? window.contentView?.first(NSSplitView.self)?.tryToPerform(#selector(NSSplitViewController.toggleSidebar), with: nil)
     case "inspector": model.showsInspector.toggle()
     case "map": ThreadMap.front?.pointed = Int(value)
     case "pretend":  // A thread from a file, for what the test servers never send.

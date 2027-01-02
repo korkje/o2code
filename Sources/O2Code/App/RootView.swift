@@ -8,6 +8,7 @@ struct RootView: View {
   @State private var isNarrow = false
   /// The width the panel opens with: T3's 540, or less where the thread needs the room.
   @State private var panelWidth = 540.0
+  @State private var columns = NavigationSplitViewVisibility.automatic
 
   var body: some View {
     @Bindable var model = model
@@ -15,8 +16,8 @@ struct RootView: View {
       if model.servers.isEmpty {
         WelcomeView().navigationTitle("O2 Code")
       } else {
-        NavigationSplitView {
-          SidebarView().navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 380)
+        NavigationSplitView(columnVisibility: $columns) {
+          SidebarView(isHidden: columns == .detailOnly).navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 380)
         } detail: {
           DetailArea(isNarrow: isNarrow).overlay { if isNarrow { InspectorSheet() } }
         }

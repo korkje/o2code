@@ -13,6 +13,7 @@ struct SidebarView: View {
   @State private var isFilled = false
   @FocusState private var isSearching: Bool
   @State private var isFolderOver = false
+  let isHidden: Bool
 
   var body: some View {
     @Bindable var model = model
@@ -34,7 +35,8 @@ struct SidebarView: View {
     .safeAreaBar(edge: .bottom, spacing: 0) { SidebarFooter() }
     .toolbar {
       ToolbarItemGroup {
-        FilterMenu()
+        // There is nothing to filter while the list is hidden, but a new thread can be started.
+        if !isHidden { FilterMenu() }
         Button("New Thread", systemImage: "square.and.pencil") { model.askForNewThread(here: NSEvent.modifierFlags.contains(.shift)) }.help("New thread. With ⇧ in the project that is open")
       }
     }
