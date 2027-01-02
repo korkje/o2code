@@ -179,6 +179,16 @@ final class TranscriptTextView: NSTextView {
   /// Copies text only: the reading colours and sizes would look wrong anywhere else.
   override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
 
+  /// The system's own only knows this type by its old name, and would copy nothing.
+  override func writeSelection(to board: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+    guard let textStorage else { return false }
+    let parts = selectedRanges.map(\.rangeValue).filter { $0.length > 0 }.map { (textStorage.string as NSString).substring(with: $0) }
+    let text = CopiedText.plain(parts.joined(separator: "\n"))
+    guard !text.isEmpty else { return false }
+    board.clearContents()
+    return board.setString(text, forType: .string)
+  }
+
   override func menu(for event: NSEvent) -> NSMenu? {
     let menu = event.type == .rightMouseDown || event.type == .leftMouseDown ? super.menu(for: event) : NSMenu()
     guard let menu else { return nil }
@@ -322,6 +332,18 @@ final class TranscriptTextView: NSTextView {
         print(Int(y - rect.minY), shown.joined())
       }
       point(at: nil)
+    }
+  }
+
+  /// Selects in the first block of code, all of it, before it, and across both.
+  func studioSelect(_ name: String) {
+    guard let textStorage else { return }
+    window?.makeFirstResponder(self)
+    textStorage.enumerateAttribute(.codeToCopy, in: NSRange(location: 0, length: textStorage.length)) { value, range, stop in
+      guard value is String else { return }
+      stop.pointee = true
+      let before = NSRange(location: max(0, range.location - 20), length: min(20, range.location))
+      setSelectedRange(["part": NSRange(location: range.location, length: min(12, range.length)), "code": range, "before": before][name] ?? NSUnionRange(before, range))
     }
   }
 

@@ -9,6 +9,10 @@ import ObjectiveC
   private(set) static var kept: [NSObject] = []
 
   static func start() {
+    // What a test copies is not for the person who sits at the Mac.
+    let board = NSPasteboard.withUniqueName()
+    let general: @convention(block) (AnyObject) -> NSPasteboard = { _ in board }
+    replace(#selector(getter: NSPasteboard.general), in: object_getClass(NSPasteboard.self)!) { _ in general }
     // Whatever else happens, no window but the main one can be seen or come up.
     replace(#selector(setter: NSWindow.alphaValue)) { original in
       let call = unsafeBitCast(original, to: (@convention(c) (NSWindow, Selector, CGFloat) -> Void).self)

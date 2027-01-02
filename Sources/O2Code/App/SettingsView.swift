@@ -28,6 +28,7 @@ struct SettingsView: View {
         VStack(spacing: 0) {
           if Extensions.app.settingsSearch != nil {
             SearchField("Search Settings", text: $model.settingsQuery, focus: $searches)
+              .help("Search settings (/ or ⌘F)")
               .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 4)
               .onExitCommand { if model.settingsQuery.isEmpty { model.leavePage() } else { model.settingsQuery = "" } }
           }

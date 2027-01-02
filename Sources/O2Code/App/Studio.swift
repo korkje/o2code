@@ -326,6 +326,11 @@ struct Studio {
           characters: text, charactersIgnoringModifiers: plain.characters(byApplyingModifiers: flags.intersection(.shift)) ?? text, isARepeat: false, keyCode: code)
       else { return print("no such key") }
       print("key \(value):", KeyRouter(model: model, window: window).handles(event) ? "shortcut" : NSApp.mainMenu?.performKeyEquivalent(with: event) == true ? "menu" : "nobody")
+    case "copy":  // As Edit > Copy does, which an unseen window doesn't get since it is never the key window.
+      let first = window.firstResponder
+      print("copy from", first.map { String(describing: type(of: $0)) } ?? "nobody", "| key window", window.isKeyWindow, "| menu finds", NSApp.target(forAction: #selector(NSText.copy(_:))).map { String(describing: type(of: $0)) } ?? "nobody")
+      first?.tryToPerform(#selector(NSText.copy(_:)), with: nil)
+    case "clipboard": print("clipboard:", (NSPasteboard.general.string(forType: .string) ?? "nothing").debugDescription)
     case "notices": Notices.shared.mode = Notices.Mode(rawValue: value) ?? .quiet
     case "shortcuts":
       print("shortcuts:", model.shortcuts.map { "\($0.key) \($0.value.modifiers.rawValue >> 17) \($0.value.key)" }.sorted().joined(separator: ", "))

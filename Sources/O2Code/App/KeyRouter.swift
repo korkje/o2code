@@ -23,6 +23,11 @@ final class KeyRouter {
     guard event.window === window, window.attachedSheet == nil else { return false }
     if (window.firstResponder as? NSTextInputClient)?.hasMarkedText() == true { return false }
     if QuestionKeys.handles(event, isWriting: holds("editableFocus"), isInMessageBox: holds("composerFocus")) { return true }
+    // The character counts, since it is on another key in many languages.
+    if event.characters == "/", event.modifierFlags.isDisjoint(with: [.command, .option, .control]), model.destination == .settings, !holds("editableFocus") {
+      model.settingsSearchRequest += 1
+      return true
+    }
     let presses = Self.presses(event)
     let rules = Choices.shared.sendNeedsCommand(model.draft) ? Self.rules(model).withCommandReturnFree : Self.rules(model)
     guard rules.knows(presses) else { return false }
