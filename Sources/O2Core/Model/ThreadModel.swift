@@ -116,6 +116,8 @@ import T3Kit
 
   /// Pictures in messages: `attachment:<id>` or `file:<path>`. A missing one stays out.
   package private(set) var pictures: [String: NSImage] = [:]
+  /// The same as they came, for showing one in full.
+  @ObservationIgnored package private(set) var pictureData: [String: Data] = [:]
   @ObservationIgnored private var picturesAsked: Set<String> = []
 
   package func loadPicture(_ key: String) async {
@@ -126,7 +128,7 @@ import T3Kit
     let resource: JSON = key.hasPrefix("attachment:")
       ? ["_tag": "attachment", "attachmentId": .string(value)] : ["_tag": "media-file", "threadId": .string(id.id), "path": .string(value)]
     do {
-      if let data = try await connection.asset(resource), let image = NSImage(data: data) { pictures[key] = image }
+      if let data = try await connection.asset(resource), let image = NSImage(data: data) { (pictureData[key], pictures[key]) = (data, image) }
     } catch ConnectionError.closed {
       picturesAsked.remove(key)
     } catch {}

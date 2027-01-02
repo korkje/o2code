@@ -953,7 +953,7 @@ struct TranscriptView: NSViewRepresentable {
       case .reply: if let entry { reply(to: entry) }
       case .savePlan: if let entry { save(plan: entry) }
       case .attachment:
-        if let file = files(action.value) { AttachmentGlance.show(file, of: thread, model) }
+        if let file = files(action.value) { Glance.show(file, of: thread, model) }
       case .edit: model.rewinding = entry
       case .implement: if let entry { model.implement(entry, in: thread) }
       case .implementElsewhere: if let entry { model.implementElsewhere(entry, from: thread) }
@@ -974,7 +974,26 @@ struct TranscriptView: NSViewRepresentable {
     /// Those of the same message come along, for the arrow keys.
     private func showPicture(_ key: String) {
       let all = gallery(with: key).filter { pictures[$0] != nil }
-      PictureWindow.show(all.compactMap { key in pictures[key].map { ($0, self.name(of: key)) } }, at: all.firstIndex(of: key) ?? 0)
+      let items = all.compactMap { key -> Glance.Item? in
+        let name = name(of: key)
+        guard let image = pictures[key], let data = thread.pictureData[key], let file = try? Glance.keep(data, as: name) else { return nil }
+        return Glance.Item(file, title: name, image: image) { [weak self] in self?.place(ofPicture: key) }
+      }
+      Glance.show(items, at: all.firstIndex(of: key) ?? 0)
+    }
+
+    /// Where a picture stands on the screen, if it is in sight.
+    private func place(ofPicture key: String) -> NSRect? {
+      guard let storage = text.textStorage, let layout = text.layoutManager, let container = text.textContainer, let window = text.window else { return nil }
+      var found: NSRange?
+      storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, stop in
+        guard value != nil, let url = storage.attribute(.link, at: range.location, effectiveRange: nil) as? URL else { return }
+        if (TranscriptAction(url)?.value ?? "file:" + url.path(percentEncoded: false)) == key { (found, stop.pointee) = (range, true) }
+      }
+      guard let found else { return nil }
+      var frame = layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: found, actualCharacterRange: nil), in: container)
+      frame = frame.offsetBy(dx: text.textContainerOrigin.x, dy: text.textContainerOrigin.y)
+      return frame.intersects(text.visibleRect) ? window.convertToScreen(text.convert(frame, to: nil)) : nil
     }
 
     private func files(_ id: String) -> Entry.Attachment? {
