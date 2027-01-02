@@ -42,6 +42,14 @@ struct Studio {
   private func perform(_ name: String, _ value: String, _ window: NSWindow, _ model: AppModel) async {
     switch name {
     case "wait": try? await Task.sleep(for: .seconds(Double(value) ?? 1))
+    // How much higher the thread list is than the room it has, and whether its rows are where the gap expects them.
+    case "list-fit":
+      guard let table = window.contentView?.first(NSTableView.self), let scroll = table.enclosingScrollView else { break }
+      let room = scroll.contentView.bounds.height - scroll.contentInsets.top - scroll.contentInsets.bottom
+      let last = table.numberOfRows - 1
+      print("[\(value)] list-fit over:", table.frame.height - room, "| room", room, "top", table.rect(ofRow: 0).minY, "below", table.frame.height - table.rect(ofRow: last).maxY,
+        "spacing", table.intercellSpacing.height, "y", scroll.contentView.bounds.minY, "insets", scroll.contentInsets.top, scroll.contentInsets.bottom, "elastic", scroll.verticalScrollElasticity.rawValue,
+        "| rows", (0...max(last, 0)).map { table.rect(ofRow: $0).height })
     case "size":
       let numbers = value.split(separator: "x").compactMap { Double($0) }
       window.setContentSize(NSSize(width: numbers[0], height: numbers[1]))

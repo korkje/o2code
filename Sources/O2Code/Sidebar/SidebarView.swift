@@ -217,6 +217,8 @@ struct SidebarView: View {
     .onChange(of: model.foundIndex) { if let index = model.foundIndex { heights.show(row: index + (isFiltered ? 1 : 0)) } }
     .animation(Self.moves && isFilled && !reducesMotion && model.dragged == nil && model.draggedGroup == nil ? .easeOut(duration: 0.15) : nil, value: rows.map(\.id))
     .environment(\.defaultMinListRowHeight, 1)
+    // A list that fits stays still.
+    .scrollBounceBehavior(.basedOnSize)
     .contextMenu(forSelectionType: Ref.self) { refs in
       if refs.count == 1, let draft = refs.first.flatMap(draft) {
         if let path = model.project(draft.projectRef)?.path { Button("Copy Path", systemImage: "doc.on.doc") { model.copy(path) } }
@@ -695,7 +697,10 @@ private struct ShelfGap: View {
     guard let scroll = table.enclosingScrollView, table.numberOfRows == rows.count, !rows.isEmpty else { return }
     list = scroll
     let insets = scroll.contentInsets
-    let visible = scroll.contentView.bounds.height - insets.top - insets.bottom - 2 * table.rect(ofRow: 0).minY
+    // The list leaves room above its first row and below its last. A table with few rows is as high as
+    // the window, so what is below them then says nothing.
+    let margins = table.rect(ofRow: 0).minY + min(table.frame.height - table.rect(ofRow: rows.count - 1).maxY, 10)
+    let visible = scroll.contentView.bounds.height - insets.top - insets.bottom - margins
     if abs(room - visible) > 0.5 { room = visible }
     var (known, usual) = (known, usual)
     for (index, row) in rows.enumerated() where row.id != .gap {
