@@ -58,6 +58,8 @@ package nonisolated final class QuoteBlock: NSTextBlock {
 
 extension NSAttributedString.Key {
   /// Text that shows only while the pointer is on the message with this id.
+  /// On what a person or an agent said, which is what Find in Thread looks in.
+  package nonisolated static let said = NSAttributedString.Key("o2.said")
   package nonisolated static let shownWithPointerOn = NSAttributedString.Key("o2.shownWithPointerOn")
 }
 

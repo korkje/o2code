@@ -41,8 +41,9 @@ import SwiftUI
 
   func step(_ by: Int) {
     guard !matches.isEmpty else { return isShown ? () : show() }
+    let last = index
     index = (index + by + matches.count) % matches.count
-    mark()
+    for place in [last, index] { mark(place) }
     reveal(matches[index])
   }
 
@@ -54,7 +55,7 @@ import SwiftUI
     let wanted = isShown ? query.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     let current = matches.indices.contains(index) ? matches[index].location : nil
     let hadNone = matches.isEmpty
-    matches = Self.ranges(of: wanted, in: storage.string as NSString)
+    matches = Self.ranges(of: wanted, in: storage)
     if moving {
       // The first one from where the reader is.
       let start = text.firstVisibleCharacter
@@ -74,15 +75,20 @@ import SwiftUI
     if moving || hadNone, matches.indices.contains(index) { reveal(matches[index]) }
   }
 
-  nonisolated static func ranges(of wanted: String, in text: NSString) -> [NSRange] {
+  /// As in T3, only in what was said. The commands an agent ran would drown that.
+  nonisolated static func ranges(of wanted: String, in storage: NSAttributedString) -> [NSRange] {
     guard !wanted.isEmpty else { return [] }
+    let text = storage.string as NSString
     var found: [NSRange] = []
-    var place = 0
-    while place < text.length {
-      let range = text.range(of: wanted, options: [.caseInsensitive, .diacriticInsensitive], range: NSRange(location: place, length: text.length - place))
-      guard range.length > 0 else { break }
-      found.append(range)
-      place = NSMaxRange(range)
+    storage.enumerateAttribute(.said, in: NSRange(location: 0, length: text.length)) { value, said, _ in
+      guard value != nil else { return }
+      var place = said.location
+      while place < NSMaxRange(said) {
+        let range = text.range(of: wanted, options: [.caseInsensitive, .diacriticInsensitive], range: NSRange(location: place, length: NSMaxRange(said) - place))
+        guard range.length > 0 else { break }
+        found.append(range)
+        place = NSMaxRange(range)
+      }
     }
     return found
   }
@@ -90,9 +96,16 @@ import SwiftUI
   private func mark() {
     guard let text, let layout = text.layoutManager, let length = text.textStorage?.length else { return }
     for key in [NSAttributedString.Key.backgroundColor, .foregroundColor] { layout.removeTemporaryAttribute(key, forCharacterRange: NSRange(location: 0, length: length)) }
-    for (place, range) in matches.enumerated() {
-      layout.addTemporaryAttribute(.backgroundColor, value: NSColor.findHighlightColor.withAlphaComponent(place == index ? 1 : 0.35), forCharacterRange: range)
-      if place == index { layout.addTemporaryAttribute(.foregroundColor, value: NSColor.black, forCharacterRange: range) }
+    for place in matches.indices { mark(place) }
+  }
+
+  private func mark(_ place: Int) {
+    guard let layout = text?.layoutManager, let length = text?.textStorage?.length, NSMaxRange(matches[place]) <= length else { return }
+    layout.addTemporaryAttribute(.backgroundColor, value: NSColor.findHighlightColor.withAlphaComponent(place == index ? 1 : 0.35), forCharacterRange: matches[place])
+    if place == index {
+      layout.addTemporaryAttribute(.foregroundColor, value: NSColor.black, forCharacterRange: matches[place])
+    } else {
+      layout.removeTemporaryAttribute(.foregroundColor, forCharacterRange: matches[place])
     }
   }
 }

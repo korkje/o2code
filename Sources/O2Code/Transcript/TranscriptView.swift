@@ -34,7 +34,7 @@ struct TranscriptView: NSViewRepresentable {
 
   func updateNSView(_ view: NSScrollView, context: Context) {
     let choices = Choices.shared
-    // While searching, there is more to find than answers.
+    // What an agent said while it worked can be found too.
     let toolCalls = find?.isShown == true && choices.toolCalls == .answersOnly ? .none : choices.toolCalls
     context.coordinator.update(
       blocks: Transcript.blocks(thread.blocks, showing: toolCalls, isRunning: thread.detail.activeRun != nil), size: choices.textSize, width: Column.text, outputs: thread.outputs, pictures: thread.pictures, hasOlder: thread.detail.olderCursor != nil, insets: insets,
@@ -408,7 +408,7 @@ struct TranscriptView: NSViewRepresentable {
           for row in stretch.rows {
             switch row {
             case .steps(let entries):
-              if case let group = BlockRenderer.group(entries), isOpen(group) { piece.opened[group] = "" }
+              if case let group = BlockRenderer.group(entries), opened.contains(group) { piece.opened[group] = "" }
             case .agents(let entries):
               if case let id = "agents:\(entries[0].id)", opened.contains(id) { piece.opened[id] = "" }
             case .other: break

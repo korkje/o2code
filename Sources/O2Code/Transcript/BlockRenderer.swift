@@ -112,7 +112,7 @@ struct BlockRenderer {
 
   func render(_ piece: Piece) -> NSAttributedString {
     if case .answer(let text, let isLast) = piece.content {
-      let out = Markdown(size: size, pictures: piece.pictures).render(text)
+      let out = Self.said(Markdown(size: size, pictures: piece.pictures).render(text))
       if let footer = piece.footer { out.append(self.footer(footer, alignment: .left)) }
       if isLast { out.append(gap) }
       return out
@@ -355,7 +355,7 @@ struct BlockRenderer {
     let style = NSMutableParagraphStyle()
     style.lineSpacing = 4
     let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style]
-    let message = MessageText.render(text, attributes) { kind, id, name in
+    let message = Self.said(MessageText.render(text, attributes) { kind, id, name in
       switch entry.references[id] {
       case .thread(let id): return TranscriptAction(.thread, id).url
       case .page(let page): return URL(string: page)
@@ -366,7 +366,7 @@ struct BlockRenderer {
         if file.isImage, pictures["attachment:\(file.id)"] != nil { return TranscriptAction(.picture, "attachment:\(file.id)").url }
         return TranscriptAction(file.isPlayable ? .play : .attachment, file.id).url
       }
-    }
+    })
     if let (sender, _) = sender {
       message.insert(NSAttributedString(string: "\n", attributes: attributes), at: 0)
       message.insert(folded(entry, sender, isOpen: true, widest: width * 0.82 - 28), at: 0)
@@ -478,7 +478,7 @@ struct BlockRenderer {
   private func plan(_ entry: Entry, isOpen: Bool) -> NSMutableAttributedString {
     let whole = entry.content.text
     let isLong = Self.isLong(plan: whole) && !entry.isStreaming
-    let text = Markdown(size: size).render(isLong && !isOpen ? Self.beginning(ofPlan: whole) : whole)
+    let text = Self.said(Markdown(size: size).render(isLong && !isOpen ? Self.beginning(ofPlan: whole) : whole))
     if isLong { text.append(link(isOpen ? "Show Less" : "Show Whole Plan", .init(.toggle, entry.id), chevron: isOpen ? "chevron.up" : "chevron.down")) }
     if entry.planId != nil, !entry.isStreaming {
       let buttons = NSMutableAttributedString()
@@ -556,6 +556,11 @@ struct BlockRenderer {
     if opened[id] != nil { for entry in entries { append(entry, opened, indent: 24, to: out) } }
   }
 
+  private static func said(_ text: NSMutableAttributedString) -> NSMutableAttributedString {
+    text.addAttribute(.said, value: true, range: NSRange(location: 0, length: text.length))
+    return text
+  }
+
   /// A group keeps its name while steps are added to it.
   static func group(_ entries: [Entry]) -> String { "group:\(entries.first?.id ?? "")" }
 
@@ -614,7 +619,7 @@ struct BlockRenderer {
       }
     case .assistant(let text):
       if out.length > 0 { out.append(gap) }
-      out.append(Markdown(size: size).render(text))
+      out.append(Self.said(Markdown(size: size).render(text)))
       out.append(gap)
     case .notice(let text): out.append(line(text, symbol: entry.isCompaction ? "arrow.down.right.and.arrow.up.left" : "info.circle", color: .secondaryLabelColor))
     case .unknown(let type): out.append(step("questionmark.square.dashed", type.replacing("_", with: " ").capitalized))

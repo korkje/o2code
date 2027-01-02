@@ -173,6 +173,23 @@ struct Studio {
       ThreadFind.front?.show()
       ThreadFind.front?.query = value
       print("find", ThreadFind.front.map { "\($0.index + 1) of \($0.matches.count)" } ?? "no thread")
+    case "find-walk":  // Through all of them, telling how long a step takes and which are not in sight after it.
+      guard let find = ThreadFind.front, let text = find.text, let layout = text.layoutManager, let container = text.textContainer else { break }
+      var (times, unseen): ([Duration], [Int]) = ([], [])
+      for _ in find.matches.indices {
+        times.append(ContinuousClock().measure {
+          find.step(1)
+          window.displayIfNeeded()
+        })
+        try? await Task.sleep(for: .milliseconds(5))
+        guard find.matches.indices.contains(find.index) else { break }
+        let place = layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: find.matches[find.index], actualCharacterRange: nil), in: container).offsetBy(dx: text.textContainerOrigin.x, dy: text.textContainerOrigin.y)
+        let insets = text.enclosingScrollView?.contentInsets ?? .init()
+        let seen = NSRect(x: 0, y: text.visibleRect.minY + insets.top, width: text.bounds.width, height: text.visibleRect.height - insets.top - insets.bottom)
+        if !seen.contains(place) { unseen.append(find.index) }
+      }
+      times.sort()
+      print("find*:", find.matches.count, "median", times.isEmpty ? "-" : "\(times[times.count / 2])", "worst", times.last.map { "\($0)" } ?? "-", "unseen", unseen.count, unseen.prefix(12), "characters", text.textStorage?.length ?? 0)
     case "find-step": ThreadFind.front?.step(Int(value) ?? 1)
     case "transcript": window.contentView?.first(TranscriptTextView.self)?.studio(value)
     // In a seen run, through the app's queue as from a real mouse and keyboard, to whatever is on top.
