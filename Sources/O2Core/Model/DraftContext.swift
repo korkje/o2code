@@ -12,6 +12,21 @@ package struct DraftContext: Identifiable, Hashable {
   /// The other fields of T3's record for this kind.
   package var fields: [String: JSON]
 
+  /// What stands before its name.
+  package static func symbol(_ kind: String) -> String {
+    switch kind {
+    case "image": "photo"
+    case "quote": "text.quote"
+    case "review-comment": "text.bubble"
+    case "thread": "bubble.left"
+    case "environment": "desktopcomputer"
+    case "terminal": "terminal"
+    case "response": "quote.opening"
+    case "element", "preview-annotation": "safari"
+    default: "doc"
+    }
+  }
+
   package init(id: String = UUID().uuidString.lowercased(), kind: String, label: String, fields: [String: JSON] = [:]) {
     self.id = id
     self.kind = kind

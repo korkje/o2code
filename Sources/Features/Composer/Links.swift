@@ -32,7 +32,7 @@ final class Links: NSObject, NSLayoutManagerDelegate, NSTextStorageDelegate {
 
   private static func references(_ text: NSString) -> [Link] {
     Recall.marks(in: text).map {
-      Link(range: $0.range, label: $0.label, path: text.substring(with: $0.label), symbol: ContextCard.symbol($0.kind), key: $0.key)
+      Link(range: $0.range, label: $0.label, path: text.substring(with: $0.label), symbol: DraftContext.symbol($0.kind), key: $0.key)
     }
   }
 

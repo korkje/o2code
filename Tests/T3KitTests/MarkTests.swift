@@ -38,6 +38,12 @@ import Testing
   }
 
   @Test func knowsAGuestAndAMove() throws {
+    let named = try entry(["type": "user_message", "text": "a", "context": ["version": 1, "records": [
+      ["contextId": "c1", "kind": "image", "attachmentId": "a1"], ["contextId": "c2", "kind": "thread", "threadId": "t1"],
+      ["contextId": "c3", "kind": "review-comment", "filePath": "a.swift"], ["contextId": "c4", "kind": "skill", "name": "x"],
+      ["contextId": "c5", "kind": "review-comment", "filePath": "a.swift", "pullRequest": ["url": "https://example.com/pull/1"]],
+    ]]])
+    #expect(named.references == ["c1": .attachment("a1"), "c2": .thread("t1"), "c3": .file("a.swift"), "c5": .page("https://example.com/pull/1")])
     let guest = try entry(["type": "user_message", "text": "wrapped", "createdBy": "agent", "context": ["guest": ["name": "Robin", "text": "Hi"]]])
     #expect(guest.guest == "Robin" && guest.sender == nil && guest.content == .user("Hi", attachments: []))
     let moved = try entry(["type": "user_message", "text": "", "messageId": "thread:import:0af1:continue", "linkedSender": ["threadId": "t1", "title": "Before"]])

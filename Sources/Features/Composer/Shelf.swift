@@ -17,7 +17,7 @@ struct Shelf: View {
           }
           ForEach(above) { context in
             HStack(spacing: 4) {
-              Label(context.label, systemImage: ContextCard.symbol(context.kind)).help(context.label)
+              Label(context.label, systemImage: DraftContext.symbol(context.kind)).help(context.label)
               remove(context.label) { model.contexts.removeAll { $0.id == context.id } }
             }
           }
@@ -91,20 +91,6 @@ struct ContextCard: View {
     guard item.kind == "quote", let link = item.fields["link"]?.string,
       let match = link.firstMatch(of: /\((t3-citation:\/\/[^\s()]+)\)$/) else { return nil }
     return Quote(link: String(match.1))?.text
-  }
-
-  static func symbol(_ kind: String) -> String {
-    switch kind {
-    case "image": "photo"
-    case "quote": "text.quote"
-    case "review-comment": "text.bubble"
-    case "thread": "bubble.left"
-    case "environment": "desktopcomputer"
-    case "terminal": "terminal"
-    case "response": "quote.opening"
-    case "element", "preview-annotation": "safari"
-    default: "doc"
-    }
   }
 
   private func source(_ item: DraftContext) -> Panel? {

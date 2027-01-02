@@ -24,6 +24,21 @@ public struct Entry: Identifiable, Equatable, Sendable {
     public var isPlayable: Bool { mimeType.hasPrefix("video/") || mimeType.hasPrefix("audio/") }
   }
 
+  /// What a name in the person's message stands for, by the id in its link.
+  public enum Reference: Equatable, Sendable {
+    case attachment(String), thread(String), page(String)
+    /// A file, with the line when there is one.
+    case file(String)
+
+    init?(_ record: JSON) {
+      if let id = record["attachmentId"]?.string { self = .attachment(id)
+      } else if let page = record["pullRequest"]?["url"]?.string ?? record["pageUrl"]?.string { self = .page(page)
+      } else if let path = record["path"]?.string ?? record["filePath"]?.string { self = .file(path)
+      } else if let id = record["threadId"]?.string ?? record["citation"]?["threadId"]?.string { self = .thread(id)
+      } else { return nil }
+    }
+  }
+
   public enum Content: Equatable, Sendable {
     case user(String, attachments: [Attachment])
     case assistant(String)
@@ -86,6 +101,7 @@ public struct Entry: Identifiable, Equatable, Sendable {
   /// Who wrote it, when that was a guest.
   public var guest: String?
   public var delivery: Delivery?
+  public var references: [String: Reference] = [:]
   /// The agent starts afresh with this message and remembers nothing from before.
   public var startsFresh = false
   public var modelSwitch: ModelSwitch?
@@ -162,6 +178,9 @@ public struct Entry: Identifiable, Equatable, Sendable {
       let guestWords = json["context"]?["guest"]
       guest = guestWords?["name"]?.string
       delivery = Self.delivery(json, status: status)
+      for record in json["context"]?["records"]?.array ?? [] {
+        if let id = record["contextId"]?.string { references[id] = Reference(record) }
+      }
       startsFresh = json["freshContext"]?.bool == true
       if let from = json["modelSwitch"]?["from"].flatMap(ModelChoice.init), let to = json["modelSwitch"]?["to"].flatMap(ModelChoice.init) { modelSwitch = ModelSwitch(from: from, to: to) }
       if messageId?.wholeMatch(of: /thread:import:[0-9a-f]+:continue/) != nil { movedFrom = Related(json["linkedSender"]) }

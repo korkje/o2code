@@ -323,7 +323,7 @@ struct BlockRenderer {
     let name = cut(sender.name, to: isScript ? widest - 60 : widest / 2)
     let room = widest - 68 - (name as NSString).size(withAttributes: [.font: font]).width
     let first = isScript ? "" : entry.content.text.split(whereSeparator: \.isNewline).first { !$0.allSatisfy(\.isWhitespace) }.map(String.init) ?? ""
-    let plain = MessageText.render(String(first.prefix(400)), [:]).string.replacing("\t", with: " ").trimmingCharacters(in: .whitespaces)
+    let plain = MessageText.render(String(first.prefix(400)), [:]).string.replacing("\t", with: " ").filter { !"\u{FFFC}\u{2009}\u{2060}".contains($0) }.trimmingCharacters(in: .whitespaces)
     let toggle = TranscriptAction(.toggle, entry.id).url
     let out = NSMutableAttributedString(attributedString: Self.symbol(isScript ? "point.3.connected.trianglepath.dotted" : entry.sender == .schedule ? "calendar.badge.clock" : "bubble.left.and.bubble.right", color: .secondaryLabelColor))
     out.append(NSAttributedString(string: "  "))
@@ -355,7 +355,18 @@ struct BlockRenderer {
     let style = NSMutableParagraphStyle()
     style.lineSpacing = 4
     let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: style]
-    let message = MessageText.render(text, attributes)
+    let message = MessageText.render(text, attributes) { kind, id, name in
+      switch entry.references[id] {
+      case .thread(let id): return TranscriptAction(.thread, id).url
+      case .page(let page): return URL(string: page)
+      case .file(let path): return path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed).flatMap(URL.init)
+      case .attachment, nil:
+        let known = if case .attachment(let id) = entry.references[id] { id } else { String?.none }
+        guard let file = attachments.first(where: { $0.id == known }) ?? attachments.first(where: { $0.name == name && $0.isImage == (kind == "image") }) else { return nil }
+        if file.isImage, pictures["attachment:\(file.id)"] != nil { return TranscriptAction(.picture, "attachment:\(file.id)").url }
+        return TranscriptAction(file.isPlayable ? .play : .attachment, file.id).url
+      }
+    }
     if let (sender, _) = sender {
       message.insert(NSAttributedString(string: "\n", attributes: attributes), at: 0)
       message.insert(folded(entry, sender, isOpen: true, widest: width * 0.82 - 28), at: 0)

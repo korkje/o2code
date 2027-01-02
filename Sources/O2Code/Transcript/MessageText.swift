@@ -6,7 +6,24 @@ import T3Kit
 /// other context shown as small chips. Lists, headings, quotes and bold words look like what they
 /// are, line by line, so every line break stays where it was put.
 enum MessageText {
-  static func render(_ text: String, _ attributes: [NSAttributedString.Key: Any]) -> NSMutableAttributedString {
+  /// Where the chips lead is found with the kind, id and name of what they stand for.
+  static func render(
+    _ text: String, _ attributes: [NSAttributedString.Key: Any], target: (_ kind: String, _ id: String, _ name: String) -> URL? = { _, _, _ in nil }
+  ) -> NSMutableAttributedString {
+    let out = chips(text, attributes)
+    out.enumerateAttribute(reference, in: NSRange(location: 0, length: out.length)) { value, range, _ in
+      guard let parts = value as? [String], let url = target(parts[0], parts[1], parts[2]) else { return }
+      out.addAttribute(.link, value: url, range: range)
+      if ["image", "file"].contains(parts[0]) { out.addAttribute(.toolTip, value: "Look at \(parts[2])", range: range) }
+    }
+    out.removeAttribute(reference, range: NSRange(location: 0, length: out.length))
+    return out
+  }
+
+  /// On a chip until it is known where it leads: its kind, id and name.
+  private static let reference = NSAttributedString.Key("o2.reference")
+
+  private static func chips(_ text: String, _ attributes: [NSAttributedString.Key: Any]) -> NSMutableAttributedString {
     let out = NSMutableAttributedString()
     var rest = text[...]
     // Code between fences stands as code, without the fences.
@@ -90,7 +107,7 @@ enum MessageText {
   private static func chip(_ name: String, _ attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
     let out = NSMutableAttributedString(string: name + " ", attributes: attributes)
     out.append(BlockRenderer.symbol("lock.fill", color: .systemGreen, size: 10))
-    out.addAttributes([.backgroundColor: ChipLayoutManager.chip, .toolTip: Secrets.note], range: NSRange(location: 0, length: out.length))
+    out.addAttributes([.backgroundColor: ChipLayoutManager.chipInBubble, .toolTip: Secrets.note], range: NSRange(location: 0, length: out.length))
     if let style = attributes[.paragraphStyle] { out.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: out.length)) }
     return out
   }
@@ -138,6 +155,11 @@ enum MessageText {
       attributes[.toolTip] = quote.text
     } else if target.hasPrefix("t3-context://") {
       attributes[.toolTip] = title
+      let parts = target.split(separator: "/")
+      if parts.count == 4 {
+        attributes[reference] = [String(parts[2]), String(parts[3]), title]
+        return named(title, DraftContext.symbol(String(parts[2])), attributes)
+      }
     } else if let url = URL(string: target) {
       attributes[.link] = url
       attributes[.toolTip] = target.removingPercentEncoding ?? target
@@ -145,8 +167,18 @@ enum MessageText {
         attributes[.foregroundColor] = NSColor.linkColor
         return NSAttributedString(string: title, attributes: attributes)
       }
+      return named(title, DraftContext.symbol("file"), attributes)
     }
-    attributes[.backgroundColor] = ChipLayoutManager.chip
+    attributes[.backgroundColor] = ChipLayoutManager.chipInBubble
     return NSAttributedString(string: title, attributes: attributes)
+  }
+
+  /// A chip with a symbol, which stays on the line its name starts on.
+  private static func named(_ title: String, _ symbol: String, _ attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
+    let out = NSMutableAttributedString(attributedString: BlockRenderer.symbol(symbol, color: .secondaryLabelColor, size: 11))
+    out.append(NSAttributedString(string: "\u{2009}\u{2060}" + title))
+    out.addAttributes(attributes, range: NSRange(location: 0, length: out.length))
+    out.addAttribute(.backgroundColor, value: ChipLayoutManager.chipInBubble, range: NSRange(location: 0, length: out.length))
+    return out
   }
 }

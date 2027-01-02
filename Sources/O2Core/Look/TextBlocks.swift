@@ -64,6 +64,8 @@ extension NSAttributedString.Key {
 /// Draws inline code on a rounded chip.
 package nonisolated final class ChipLayoutManager: NSLayoutManager {
   package static let chip = NSColor.quaternarySystemFill
+  /// The same in a person's message, which has a background already.
+  package static let chipInBubble = NSColor.secondarySystemFill
   /// The message the pointer is on.
   package var pointedAt: String?
 
@@ -78,7 +80,7 @@ package nonisolated final class ChipLayoutManager: NSLayoutManager {
   }
 
   package override func fillBackgroundRectArray(_ rects: UnsafePointer<NSRect>, count: Int, forCharacterRange range: NSRange, color: NSColor) {
-    guard color == Self.chip else { return super.fillBackgroundRectArray(rects, count: count, forCharacterRange: range, color: color) }
+    guard color == Self.chip || color == Self.chipInBubble else { return super.fillBackgroundRectArray(rects, count: count, forCharacterRange: range, color: color) }
     color.setFill()
     // The text system fills by replacing, which would cut a hole in the bubble behind.
     NSGraphicsContext.current?.compositingOperation = .sourceOver
