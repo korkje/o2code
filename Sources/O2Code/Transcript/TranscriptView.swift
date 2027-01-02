@@ -9,6 +9,8 @@ struct TranscriptView: NSViewRepresentable {
   let thread: ThreadModel
   let insets: EdgeInsets
   let reserve: Double
+  /// The width it is on its way to, while a panel beside it moves.
+  var ahead: Double?
   var find: ThreadFind?
   var map: ThreadMap?
 
@@ -36,7 +38,7 @@ struct TranscriptView: NSViewRepresentable {
     let toolCalls = find?.isShown == true && choices.toolCalls == .answersOnly ? .none : choices.toolCalls
     context.coordinator.update(
       blocks: Transcript.blocks(thread.blocks, showing: toolCalls, isRunning: thread.detail.activeRun != nil), size: choices.textSize, width: Column.text, outputs: thread.outputs, pictures: thread.pictures, hasOlder: thread.detail.olderCursor != nil, insets: insets,
-      reserve: reserve)
+      reserve: reserve, ahead: ahead)
     context.coordinator.follow(spoken: Extensions.app.spoken?())
   }
 
@@ -131,7 +133,7 @@ struct TranscriptView: NSViewRepresentable {
       }
     }
 
-    func update(blocks: [Block], size: Double, width: Double, outputs: [String: String], pictures: [String: NSImage], hasOlder: Bool, insets: EdgeInsets, reserve: Double) {
+    func update(blocks: [Block], size: Double, width: Double, outputs: [String: String], pictures: [String: NSImage], hasOlder: Bool, insets: EdgeInsets, reserve: Double, ahead: Double?) {
       let isSearching = find?.isShown == true
       defer { wasSearching = isSearching }
       let isSame = isSearching == wasSearching && size == renderer.size && width == widest && blocks == self.blocks && outputs == self.outputs && pictures == self.pictures && reserve == self.reserve
@@ -153,6 +155,7 @@ struct TranscriptView: NSViewRepresentable {
       let changesInsets = scroll.contentInsets.top != next.top || scroll.contentInsets.bottom != next.bottom
       if changesInsets { quietly { scroll.contentInsets = next } }
       self.reserve = reserve
+      follow(ahead)
       if opens { moving { refresh() } } else if !isSame || all.isEmpty { refresh() } else if isOpening, available > 100 { quietly { openWhenReady() } }
       if changesInsets, followsEnd, gliding == nil { scrollToEnd() }
     }
@@ -190,6 +193,12 @@ struct TranscriptView: NSViewRepresentable {
       return last
     }
 
+    /// Where the text is now, for following a move: the room, its left edge, its width, and what is at the top.
+    var studioPlace: String {
+      let first = text.firstVisibleCharacter
+      return "wrapped in \(Int(wrapTime / .milliseconds(1))) ms of \(text.textStorage?.length ?? 0), room \(Int(scroll.frame.width)) text at \(Int(text.frame.minX)) wide \(Int(column)) reserve \(Int(reserve)) top \(first) \(Int(text.top(ofCharacter: first) - scroll.contentView.bounds.minY)) from end \(Int(end - scroll.contentView.bounds.minY))"
+    }
+
     /// How often a change of size reached the text, for measuring.
     static var layouts = 0
 
@@ -206,7 +215,38 @@ struct TranscriptView: NSViewRepresentable {
       return summary.flatMap { $0.worktree ?? model.project($0.projectRef)?.path }
     }
 
-    private var available: Double { scroll.contentSize.width - reserve }
+    /// A panel beside the text moves. The text is wrapped for the end of that at once, and goes there with the panel.
+    private struct Slide {
+      let from: Double, to: Double
+      let left: Double
+    }
+    private var slide: Slide?
+
+    private func follow(_ ahead: Double?) {
+      let to = ahead.map { $0 - (scroll.frame.width - scroll.contentSize.width) }
+      guard to != slide?.to, column > 0, scroll.contentSize.width > 0 else { return }
+      // Turning around goes back the way it came.
+      let start = slide.map { ($0.to, goal) } ?? (scroll.contentSize.width, placedAt)
+      slide = to.map { Slide(from: start.0, to: $0, left: start.1) }
+      settling?.cancel()
+      settling = nil
+      if widthToWrapTo != column { wrap() } else { putText() }
+    }
+
+    private var available: Double { (slide?.to ?? scroll.contentSize.width) - reserve }
+    private var placedAt = 0.0
+    /// The left edge the text ends at, when it moves.
+    private var goal = 0.0
+
+    private func putText() {
+      var left = max(Column.margin, (available - (slide == nil ? column : widthToWrapTo)) / 2)
+      goal = left
+      if let slide, slide.from != slide.to {
+        left = slide.left + (left - slide.left) * min(1, max(0, (scroll.contentSize.width - slide.from) / (slide.to - slide.from)))
+      }
+      placedAt = left
+      text.place(column: column, x: left)
+    }
 
     /// The size the position was last fitted to. Until then, moves come from the change of size.
     private var fittedSize = NSSize.zero
@@ -222,8 +262,12 @@ struct TranscriptView: NSViewRepresentable {
       let isFirst = seenWidth == 0
       seenWidth = scroll.contentSize.width
       // Someone pulling at the window's edge sees the text follow, when that is quick enough.
-      if isFirst || scroll.window?.inLiveResize == true && wrapTime < .milliseconds(6) { return wrap() }
-      text.place(column: column, x: max(Column.margin, (available - column) / 2))
+      if isFirst || slide == nil && scroll.window?.inLiveResize == true && wrapTime < .milliseconds(6) { return wrap() }
+      putText()
+      guard slide == nil else {
+        if followsEnd { scrollToEnd() }
+        return
+      }
       settling?.cancel()
       settling = Task { [weak self] in
         try? await Task.sleep(for: .milliseconds(140))
@@ -266,7 +310,7 @@ struct TranscriptView: NSViewRepresentable {
         column = next
         quietly {
           put(whole, parts, drawn)
-          text.place(column: next, x: max(Column.margin, (available - next) / 2))
+          putText()
         }
         refresh()
       }
@@ -281,7 +325,7 @@ struct TranscriptView: NSViewRepresentable {
 
     private func fill() {
       if settling == nil && wrapping == nil || column == 0 { column = widthToWrapTo }
-      text.place(column: column, x: max(Column.margin, (available - column) / 2))
+      putText()
 
       let isRunning = thread.detail.activeRun != nil
       var wanted: Set<String> = []

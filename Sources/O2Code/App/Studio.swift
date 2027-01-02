@@ -111,6 +111,17 @@ struct Studio {
       }
     case "draft": model.draft = value
     case "send": await model.send()
+    case "slide":  // Opens or closes the panel on the right, or the list with "list", and follows the text.
+      let (clock, text) = (ContinuousClock(), model.openThread.flatMap { ThreadTools.of($0).text })
+      let began = clock.now
+      var last = ""
+      if value == "list" { _ = window.contentView?.first(NSOutlineView.self)?.tryToPerform(#selector(NSSplitViewController.toggleSidebar), with: nil) } else { model.showsInspector.toggle() }
+      while clock.now - began < .milliseconds(1000) {
+        let place = "\(text?.studioPlace ?? "no text") card \(model.fitsDetails)"
+        if place != last { print(String(format: "%4d", Int((clock.now - began) / .milliseconds(1))), place) }
+        last = place
+        try? await Task.sleep(for: .milliseconds(12))
+      }
     case "smooth":  // Opens and closes a side panel and tells how evenly the window kept up.
       for turn in ["opens", "closes"] {
         await Self.measureStalls("\(value) \(turn)") {

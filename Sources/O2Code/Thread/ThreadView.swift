@@ -20,6 +20,7 @@ final class ThreadTools {
 /// this anew takes several frames.
 struct ThreadView: View {
   @Environment(AppModel.self) private var model
+  @Environment(Ahead.self) private var ahead: Ahead?
   let thread: ThreadModel
   private var find: ThreadFind { ThreadTools.of(thread).find }
   private var map: ThreadMap { ThreadTools.of(thread).map }
@@ -29,19 +30,21 @@ struct ThreadView: View {
   var body: some View {
     let (find, map) = (find, map)
     GeometryReader { outer in
-      let reserve = Column.reserve(for: outer.size.width, showsDetails: model.showsDetails)
+      let reserve = Column.reserve(for: ahead?.width ?? outer.size.width, showsDetails: model.showsDetails)
+      let showsCard = reserve > 0 && ahead?.showsCard(in: outer.size.width) != false
       GeometryReader { inner in
-        TranscriptView(thread: thread, insets: insets(inner.safeAreaInsets, belowFind: find.isShown && reserve == 0), reserve: reserve, find: find, map: map).id(thread.id)
+        TranscriptView(thread: thread, insets: insets(inner.safeAreaInsets, belowFind: find.isShown && reserve == 0), reserve: reserve, ahead: ahead?.width, find: find, map: map).id(thread.id)
           .ignoresSafeArea(edges: .vertical)
           .overlay(alignment: .top) { topFade.frame(height: inner.safeAreaInsets.top + 12).offset(y: -inner.safeAreaInsets.top) }
       }
-      .safeAreaInset(edge: .bottom, spacing: 0) { bottom.padding(.trailing, reserve).background { fade } }
+      .safeAreaInset(edge: .bottom, spacing: 0) { bottom.padding(.trailing, ahead?.reserve(in: outer.size.width, showsDetails: model.showsDetails) ?? reserve).background { fade } }
       .overlay(alignment: .topTrailing) {
         VStack(spacing: 10) {
           if find.isShown { ThreadFindBar(find: find).id(thread.id) }
-          if reserve > 0, let summary = model.selectedThread { DetailsCard(thread: summary, maxHeight: outer.size.height - 32 - (find.isShown ? 50 : 0)).transition(.asymmetric(insertion: .opacity, removal: .identity)) }
+          if showsCard, let summary = model.selectedThread { DetailsCard(thread: summary, maxHeight: outer.size.height - 32 - (find.isShown ? 50 : 0)).transition(.asymmetric(insertion: .opacity, removal: ahead?.width == nil ? .identity : .opacity)) }
         }
         .animation(Motion.fade, value: model.showsDetails)
+        .animation(ahead?.width == nil ? nil : Motion.fade, value: showsCard)
         .frame(width: Column.card).padding([.top, .trailing], 16)
       }
       .overlay { NewsPanels(thread: thread).id(thread.id) }

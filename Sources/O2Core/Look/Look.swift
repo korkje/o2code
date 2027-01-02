@@ -14,9 +14,12 @@ package enum Column {
   package nonisolated static let margin = 24.0
   package nonisolated static let card = 270.0
 
+  /// The least width with room for the card beside the text.
+  package nonisolated static let reserveFrom = 480 + card + 3 * margin
+
   /// Room kept free on the right for the details card. None when the window is too narrow for both.
   package nonisolated static func reserve(for width: Double, showsDetails: Bool) -> Double {
-    showsDetails && width >= 480 + card + 3 * margin ? card + margin : 0
+    showsDetails && width >= reserveFrom ? card + margin : 0
   }
 }
 

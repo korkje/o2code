@@ -11,6 +11,17 @@ struct RootView: View {
   @State private var columns = NavigationSplitViewVisibility.automatic
   /// The window became too small for the thread list, which comes back when there is room.
   @State private var hidList = false
+  @State private var ahead = Ahead()
+  /// Whether the panel beside the thread is out. The system loses a change that comes while it moves, so
+  /// that one waits for the move to end.
+  @State private var isOut: Bool?
+  private var isBeside: Bool { model.showsInspector && !isNarrow && !model.panels.isMaximized }
+
+  private func movePanel(from before: Bool) {
+    guard ahead.width == nil, (isOut ?? before) != isBeside else { return }
+    isOut = isBeside
+    ahead.go(by: (ahead.panel ?? panelWidth) * (isBeside ? -1 : 1))
+  }
 
   var body: some View {
     @Bindable var model = model
@@ -23,12 +34,17 @@ struct RootView: View {
         } detail: {
           DetailArea(isNarrow: isNarrow).overlay { if isNarrow { InspectorSheet() } }
         }
-        .inspector(isPresented: .init(get: { model.showsInspector && !isNarrow && !model.panels.isMaximized }, set: { if !isNarrow, !model.panels.isMaximized { model.showsInspector = $0 } })) {
+        .inspector(isPresented: .init(get: { isOut ?? isBeside }, set: { if !isNarrow, !model.panels.isMaximized, ahead.width == nil { (isOut, model.showsInspector) = ($0, $0) } })) {
           // Not kept alive behind the sheet, or two copies would share one terminal or web page.
-          Group { if isNarrow || model.panels.isMaximized { Color.clear } else { InspectorView() } }.inspectorColumnWidth(min: 360, ideal: panelWidth, max: 1400)
+          Group { if isNarrow || model.panels.isMaximized { Color.clear } else { InspectorView() } }
+            .onGeometryChange(for: Double.self) { $0.size.width } action: { if $0 >= 360 { ahead.panel = $0 } }
+            .inspectorColumnWidth(min: 360, ideal: panelWidth, max: 1400)
         }
       }
     }
+    .environment(ahead)
+    .onChange(of: isBeside) { before, _ in movePanel(from: before) }
+    .onChange(of: ahead.width == nil) { if let isOut { movePanel(from: isOut) } }
     .frame(minWidth: 720, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
     // Of the window, since the columns claim to be wider while one of them slides in.
     .onGeometryChange(for: Bool.self) { $0.size.width <= 980 } action: { (isNarrow, model.hasRoomBeside) = ($0, !$0) }
@@ -57,6 +73,7 @@ struct RootView: View {
 private struct DetailArea: View {
   let isNarrow: Bool
   @Environment(AppModel.self) private var model
+  @Environment(Ahead.self) private var ahead
   @State private var height = 600.0
   @State private var width = 800.0
 
@@ -86,7 +103,9 @@ private struct DetailArea: View {
       }
     }
     .background(Color(nsColor: .textBackgroundColor))
-    .onGeometryChange(for: Bool.self) { Column.reserve(for: $0.size.width, showsDetails: true) > 0 } action: { model.fitsDetails = $0 }
+    .onGeometryChange(for: Bool.self) { Column.reserve(for: $0.size.width, showsDetails: true) > 0 } action: { if ahead.width == nil { model.fitsDetails = $0 } }
+    .onChange(of: ahead.width) { model.fitsDetails = Column.reserve(for: ahead.width ?? ahead.now, showsDetails: true) > 0 }
+    .onGeometryChange(for: Double.self) { $0.size.width } action: { ahead.now = $0 }
     .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
     .onGeometryChange(for: Double.self) { ($0.size.width / 20).rounded() * 20 } action: { width = $0 }
     .onChange(of: model.destination) { model.dropsDetails = false }
