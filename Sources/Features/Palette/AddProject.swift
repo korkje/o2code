@@ -107,13 +107,21 @@ extension Palette {
       let scored = model.projects.filter { !$0.isScratch }.compactMap { project in ranking.score(project.title, more: [project.path]).map { (project, $0) } }
       let sorted = ranking.isEmpty ? scored : scored.enumerated().sorted { ($0.element.1, -$0.offset) > ($1.element.1, -$1.offset) }.map(\.element)
       var others: [Choice] = []
-      if let scratch = Extensions.app.commands.first(where: { $0.id == "chat.newWithoutProject" && $0.isAvailable(model) }) {
-        others.append(command(scratch, scratch.title(model), model))
+      var choices = sorted.map { project($0.0, model) }
+      // One row stands for every machine's home of such threads. It comes after the first project, which ↩ takes,
+      // or first when it is where the person already is.
+      if let scratch = Extensions.app.commands.first(where: { $0.id == "chat.newWithoutProject" && $0.isAvailable(model) }),
+        ranking.score("No project", more: ["without project", "none"]) != nil {
+        var choice = command(scratch, "No project", model)
+        choice.mark = .icon(.noProject)
+        var here = model.selectedThread?.projectRef
+        if case .newThread(let project, _) = model.destination { here = project }
+        choices.insert(choice, at: model.project(here)?.isScratch == true ? 0 : min(1, choices.count))
       }
       if model.servers.contains(where: { $0.status == .online }) {
         others.append(Choice(id: "add", title: "Add Project…", mark: .symbol("folder.badge.plus"), keepsOpen: true) { [weak self] in self?.addProject($0) })
       }
-      return group("Projects", sorted.map { project($0.0, model) }) + group("", found(others))
+      return group("Projects", choices) + group("", found(others))
 
     case .machine:
       let machines = model.servers.filter { $0.status == .online }.map { server in

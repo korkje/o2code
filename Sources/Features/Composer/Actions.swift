@@ -63,7 +63,8 @@ extension ComposerFeature {
       }
     }
     app.commands.append(AppCommand("chat.newWithoutProject", "New Thread Without Project", shortcut: .init("n", [.command, .option])) { model in
-      guard let server = model.server ?? model.servers.first else { return }
+      // As in T3, this Mac goes first. The box offers the other machines.
+      guard let server = [model.localServer, model.server].compactMap(\.self).first(where: { $0.status == .online }) ?? model.server ?? model.servers.first else { return }
       if !model.composingNew { model.newThread() }
       Draft.current(model).chooseMachine(server, scratch: true, model: model)
     })

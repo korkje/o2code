@@ -43,6 +43,8 @@ Found by reading T3 Code 0.1.18 against O2 Code, screen by screen: what shows by
 - ✅ Hover card does not say when another branch is checked out
 - ➖ Empty rename is silent: reverts, as in Finder
 - ✅ Settled "Show more" keeps its length
+- ✅ "No project" was listed once for every machine, and its new threads asked what to build "in No project"
+- ➖ Project name in the question of a new thread: has the mark of a menu beside it, where T3 underlines it under the pointer
 
 ## Conversation
 

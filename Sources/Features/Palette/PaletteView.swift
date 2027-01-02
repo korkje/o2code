@@ -147,6 +147,7 @@ struct PaletteView: View {
           switch choice.mark {
           case .symbol(let name): Image(systemName: name).foregroundStyle(.secondary)
           case .project(let project): ProjectBadge(picture: model.picture(of: project))
+          case .icon(let icon): ProjectBadge(picture: .icon(icon))
           }
         }
         .frame(width: 20)

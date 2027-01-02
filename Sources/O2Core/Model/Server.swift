@@ -71,6 +71,7 @@ extension Project {
   package private(set) var hasSettings = false
   /// What this version of T3 can do. Null until it is known.
   package private(set) var capabilities = JSON.null
+  private var scratchRoot: String?
   /// The version of T3 Code it runs, once it has said so.
   package private(set) var version: String?
   /// The shortcuts set in T3 Code. Empty until they arrive.
@@ -123,6 +124,7 @@ extension Project {
           // The shell of a lost connection stays on screen; its successor starts from a new snapshot.
           var shell = Shell(serverId: self.id)
           try await connection.stream(Shell.method, Shell.request) { items in
+            shell.scratchRoot = self.scratchRoot
             for item in items { shell.apply(item) }
             guard shell.isLoaded, !Task.isCancelled else { return }
             self.shell = shell
@@ -172,6 +174,9 @@ extension Project {
           kind = config["environment"]?["machine"]?.string
           version = config["environment"]?["serverVersion"]?.string
           capabilities = config["environment"]?["capabilities"] ?? [:]
+          scratchRoot = config["scratchWorkspaceRoot"]?.string
+          // The list of projects can come before this.
+          if shell.scratchRoot != scratchRoot { shell.scratchRoot = scratchRoot }
           settings = config["settings"] ?? [:]
           hasSettings = config["settings"] != nil
           keyRules = KeyRules(config["keybindings"])

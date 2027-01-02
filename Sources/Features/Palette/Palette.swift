@@ -7,6 +7,7 @@ struct Choice: Identifiable {
   enum Mark {
     case symbol(String)
     case project(Project)
+    case icon(ProjectIcon)
   }
 
   let id: String

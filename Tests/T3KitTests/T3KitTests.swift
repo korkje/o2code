@@ -420,6 +420,22 @@ func thread(_ name: String) throws -> ThreadDetail {
     #expect(try project(#","isScratch":true,"hasCustomTitle":true"#).title == "fieldnotes")
   }
 
+  /// Servers say which folder it is, in the settings, before or after the projects.
+  @Test func knowsTheHomeOfThreadsWithoutAProjectByItsFolder() {
+    let snapshot: JSON = ["kind": "snapshot", "snapshot": ["snapshotSequence": 1, "projects": [
+      ["id": "a", "title": "No project", "workspaceRoot": "/t3/scratch/"], ["id": "b", "title": "harbor", "workspaceRoot": "/dev/harbor"],
+    ]]]
+    var (before, after) = (Shell(), Shell())
+    before.scratchRoot = "/t3/scratch"
+    before.apply(snapshot)
+    after.apply(snapshot)
+    #expect(after.projects.map(\.isScratch) == [false, false])
+    after.scratchRoot = "/t3/scratch"
+    #expect(before.projects.map(\.isScratch) == [true, false])
+    #expect(after.projects.map(\.isScratch) == [true, false])
+    #expect(after.projects[0].icon == .noProject)
+  }
+
   /// Answers from T3 Code's own functions.
   @Test(arguments: [
     ("fieldnotes", "FS", "emerald"),

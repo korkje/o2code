@@ -263,9 +263,12 @@ extension NewThreadView {
     Text(chosen == nil ? "What should we build? " : "What should we build in ")
     Button { model.askToMoveDraft() } label: {
       HStack(alignment: .firstTextBaseline, spacing: 0) {
-        Text(chosen?.title ?? "Choose a project").underline(pattern: .dot, color: .secondary)
+        Text(chosen?.title ?? "Choose a project")
         if chosen != nil { Text("?") }
+        // The mark of a menu. A dotted line under the name breaks up at every letter that hangs below it.
+        Image(systemName: "chevron.down").font(.title3.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 8)
       }
+      .contentShape(.rect)
     }
     .buttonStyle(.plain).pointerStyle(.link).help("Choose another project")
     .accessibilityLabel("Project, \(chosen?.title ?? "none")")

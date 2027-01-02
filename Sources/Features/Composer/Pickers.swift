@@ -26,7 +26,7 @@ extension Draft {
     }
     if !scratch {
       let current = model.project(model.composerProject)
-      let projects = server.shell.projects.filter { !$0.isArchived }
+      let projects = server.shell.projects.filter { !$0.isArchived && !$0.isScratch }
       if let next = projects.first(where: { $0.repository != nil && $0.repository == current?.repository }) ?? projects.first {
         model.moveDraft(to: next.ref)
         popup = nil
@@ -67,7 +67,7 @@ struct StartOptions: View {
     HStack(spacing: 2) {
       Button(model.server?.name ?? "Machine", systemImage: "desktopcomputer") { draft.popup = "composer.host" }
         .popover(isPresented: draft.popover("composer.host")) {
-          let isScratch = model.project(model.composerProject)?.title == "No project"
+          let isScratch = model.project(model.composerProject)?.isScratch == true
           VStack(alignment: .leading, spacing: 8) {
             ForEach(model.servers) { server in
               choice(server.name, isChosen: server.id == model.server?.id) { draft.chooseMachine(server, scratch: isScratch, model: model) }

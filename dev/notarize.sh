@@ -6,6 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 entitlements=$PWD/dev/O2.entitlements
+look=$PWD/dev/image
 cd "$1"
 app="O2 Code.app"
 identity=$(security find-identity -v -p codesigning | awk '/Developer ID Application/ {print $2; exit}')
@@ -31,6 +32,9 @@ ditto -c -k --keepParent "$app" O2-Code.zip
 mkdir image
 ditto "$app" "image/$app"
 ln -s /Applications image/Applications
+# The layout of the window, made by dev/image/make.sh.
+cp "$look/DS_Store" image/.DS_Store
+cp "$look/background.tiff" image/.background.tiff
 hdiutil create -quiet -volname "O2 Code" -srcfolder image -format UDZO O2-Code.dmg
 rm -r image
 codesign --timestamp --sign "$identity" O2-Code.dmg

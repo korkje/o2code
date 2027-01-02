@@ -22,6 +22,14 @@ public struct Project: Identifiable, Hashable, Sendable {
   public private(set) var remote: String?
   public private(set) var repositoryRoot: String?
 
+  /// Few servers say that a project is the home of threads without one, but all of them say which folder that is.
+  mutating func isHome(at root: String) {
+    func trimmed(_ path: String) -> String { path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path }
+    guard !isScratch, trimmed(path) == trimmed(root) else { return }
+    isScratch = true
+    if icon == nil, imagePath == nil { icon = .noProject }
+  }
+
   /// Changes often come without the repository details, and a later snapshot adds them.
   mutating func takeRepository(from other: Project) {
     (repository, remote, repositoryRoot) = (other.repository, other.remote, other.repositoryRoot)

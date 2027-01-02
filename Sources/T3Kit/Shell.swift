@@ -9,6 +9,8 @@ public struct Shell: Sendable {
   public private(set) var projects: [Project] = []
   public private(set) var threads: [String: ThreadSummary] = [:]
   public private(set) var isLoaded = false
+  /// The folder of threads without a project, which the server's settings tell.
+  public var scratchRoot: String? { didSet { if let scratchRoot, scratchRoot != oldValue { for index in projects.indices { projects[index].isHome(at: scratchRoot) } } } }
   private var sequence = -1.0
 
   private let serverId: String
@@ -19,6 +21,7 @@ public struct Shell: Sendable {
   private func project(_ json: JSON) -> Project? {
     var project = Project(json)
     project?.serverId = serverId
+    if let scratchRoot { project?.isHome(at: scratchRoot) }
     return project
   }
 

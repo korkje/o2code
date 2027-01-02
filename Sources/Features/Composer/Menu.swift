@@ -194,7 +194,7 @@ enum Menus {
     guard !needle.isEmpty else { return [] }
     var exact: [Project] = []
     var partial: [Project] = []
-    for project in projects where !project.isArchived && project.title != "No project" {
+    for project in projects where !project.isArchived && !project.isScratch {
       let names = [Search.fold(project.title), Search.fold((project.path as NSString).lastPathComponent)]
       if names.contains(needle) { exact.append(project) } else if names.contains(where: { $0.contains(needle) }) { partial.append(project) }
     }
