@@ -11,7 +11,7 @@ package enum UsageFeature: FeatureModule {
     // T3's keys for these are bare letters, which its key settings give and a menu must not take.
     app.commands += Metric.allCases.map { metric in
       AppCommand(
-        "usage.\(metric.rawValue)", "Show \(metric.label)", symbol: metric == .limits ? "gauge.with.dots.needle.33percent" : "chart.bar",
+        "usage.\(metric.rawValue)", "Show \(metric.label)", symbol: metric == .limits ? "gauge.with.dots.needle.33percent" : "chart.bar.xaxis",
         menu: .view, group: 40, isAvailable: onPage
       ) { _ in UsageStore.shared.metric = metric }
     }

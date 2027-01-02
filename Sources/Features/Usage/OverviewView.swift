@@ -40,7 +40,7 @@ struct OverviewView: View {
         VStack(spacing: 24) {
           sharing
           ContentUnavailableView(
-            "No Activity", systemImage: "chart.bar", description: Text("No activity in this window.")
+            "No Activity", systemImage: "chart.bar.xaxis", description: Text("No activity in this window.")
           ).frame(maxWidth: .infinity).padding(.top, 40)
         }
       }
@@ -75,7 +75,7 @@ struct OverviewView: View {
       ProgressView("Reading usage…").frame(maxWidth: .infinity).padding(.top, 60)
     } else {
       ContentUnavailableView {
-        Label("Couldn’t Load Usage", systemImage: "chart.bar")
+        Label("Couldn’t Load Usage", systemImage: "chart.bar.xaxis")
       } description: {
         Text(
           online.compactMap { server in store.reading(server)?.error.map { online.count > 1 ? "\(server.name): \($0)" : $0 } }

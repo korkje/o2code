@@ -28,7 +28,13 @@ struct SidebarFooter: View {
             }
           }
           ForEach(pages.filter { !Choices.shared.hiddenPages.contains($0) }) { page in
-            pageButton(.page(page), page.title) { if page == .pullRequests { PullRequestIcon() } else { Image(systemName: page.symbol) } }
+            pageButton(.page(page), page.title) {
+              switch page {
+              case .pullRequests: PullRequestIcon()
+              case .usage: UsageIcon()
+              default: Image(systemName: page.symbol)
+              }
+            }
           }
         }
         .buttonStyle(BarButtonStyle()).labelStyle(.iconOnly)

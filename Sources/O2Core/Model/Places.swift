@@ -36,7 +36,7 @@ package enum Page: String, CaseIterable, Identifiable {
     switch self {
     case .pullRequests: "arrow.triangle.pull"
     case .issues: "smallcircle.filled.circle"
-    case .usage: "chart.bar"
+    case .usage: "chart.bar.xaxis"
     case .workflows: "point.3.connected.trianglepath.dotted"
     }
   }
